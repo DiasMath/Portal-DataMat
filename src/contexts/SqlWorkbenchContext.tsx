@@ -12,6 +12,7 @@ import type {
   DatabaseSchema,
   QueryHistoryEntry,
 } from '@/types/sql-workbench';
+import { cancelBrowserLive, executeLiveInBrowser } from '@/lib/sql/browser-live';
 
 const MAX_TABS = 20;
 const MAX_HISTORY = 100;
@@ -356,6 +357,17 @@ export function SqlWorkbenchProvider({ children }: { children: React.ReactNode }
     let data: Record<string, unknown> = {};
 
     try {
+      const browserLive = connectionId.startsWith('api:') && localStorage.getItem('live-api-browser') === 'true';
+      if (browserLive) {
+        data = await executeLiveInBrowser({
+          sourceId: connectionId.slice(4), sql: querySql,
+          parameters: activeTab?.liveParameters || {},
+          reuse: options?.liveReuse ?? (sessionStorage.getItem('live-api-reuse') !== 'false'),
+          onProgress: (message) => dispatch({ type: 'UPDATE_TAB', payload: {
+            id: s.activeTabId!, updates: { messages: [{ type: 'info', text: message }] },
+          } }),
+        });
+      } else {
       const res = await fetch('/api/sql/execute', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -388,6 +400,7 @@ export function SqlWorkbenchProvider({ children }: { children: React.ReactNode }
           if (statusData.status === 'failed' || statusData.status === 'cancelled') throw new Error(statusData.error || 'Execução interrompida');
         }
         if (data.pending) throw new Error('Tempo limite ao acompanhar execução Live SQL');
+      }
       }
       const executionTime = performance.now() - startTime;
 
@@ -502,6 +515,10 @@ export function SqlWorkbenchProvider({ children }: { children: React.ReactNode }
       const s = stateRef.current;
       const tab = s.tabs.find((t) => t.id === s.activeTabId);
       if (tab?.connectionId.startsWith('api:')) {
+        if (localStorage.getItem('live-api-browser') === 'true') {
+          cancelBrowserLive();
+          return;
+        }
         await fetch(`/api/sql/live/executions/${executionId}/cancel`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
         return;
       }

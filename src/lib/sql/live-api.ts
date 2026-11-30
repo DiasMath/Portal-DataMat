@@ -63,7 +63,7 @@ export async function liveApi(path: string, userId: string, method: 'GET' | 'POS
     },
     body: body === undefined ? undefined : JSON.stringify(body),
     cache: 'no-store',
-    signal: AbortSignal.timeout(process.env.NODE_ENV === 'production' ? 25_000 : 15_000),
+    signal: AbortSignal.timeout(path.endsWith('/page') ? 90_000 : process.env.NODE_ENV === 'production' ? 25_000 : 15_000),
   });
   const data = await response.json();
   return { status: response.status, data };

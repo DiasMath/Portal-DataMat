@@ -4,7 +4,7 @@ import { liveApi, liveApiFailureMessage } from '@/lib/sql/live-api';
 
 export const maxDuration = 120;
 
-const allowed = /^(?:sources(?:\/[0-9a-f]{32}(?:\/(?:execute|preview|sync|endpoints|datasets|auto-map|session))?)?|openapi\/preview|executions\/[0-9a-f]{32}(?:\/cancel)?)$/;
+const allowed = /^(?:sources(?:\/[0-9a-f]{32}(?:\/(?:execute|page|preview|sync|endpoints|datasets|auto-map|session))?)?|openapi\/preview|executions\/[0-9a-f]{32}(?:\/cancel)?)$/;
 
 async function forward(request: NextRequest, method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string[]) {
   const user = await validateMasterAdmin(request);

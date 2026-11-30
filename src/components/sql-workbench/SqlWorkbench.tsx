@@ -64,6 +64,10 @@ export function SqlWorkbench() {
   const [showSettings, setShowSettings] = useState(false);
   const [showReuseInfo, setShowReuseInfo] = useState(false);
   const [reuseLiveData, setReuseLiveData] = useState(true);
+  const [browserLive, setBrowserLive] = useState(false);
+  const [showLimits, setShowLimits] = useState(false);
+  const [gridRows, setGridRows] = useState(5000);
+  const [maxPages, setMaxPages] = useState(100000);
   const [showLivePreview, setShowLivePreview] = useState(false);
   const [livePreview, setLivePreview] = useState<LivePreview | null>(null);
   const [livePreviewError, setLivePreviewError] = useState('');
@@ -84,6 +88,11 @@ export function SqlWorkbench() {
 
   useEffect(() => {
     setReuseLiveData(sessionStorage.getItem('live-api-reuse') !== 'false');
+    setBrowserLive(localStorage.getItem('live-api-browser') === 'true');
+    const rows = Number(localStorage.getItem('live-api-grid-rows'));
+    const pages = Number(localStorage.getItem('live-api-max-pages'));
+    if (rows > 0) setGridRows(rows);
+    if (pages > 0) setMaxPages(pages);
   }, []);
 
   const adjustFontSize = (delta: number) => {
@@ -465,6 +474,8 @@ export function SqlWorkbench() {
             <div className="flex items-center gap-1 px-2 py-1 border-t border-border flex-wrap">
               <span className="text-xs text-muted-foreground px-1">{activeTab?.connectionId.startsWith('api:') ? 'DuckDB · API REST' : 'MySQL'}</span>
               {activeTab?.connectionId.startsWith('api:') && <div className="flex items-center gap-1 px-1 text-xs text-muted-foreground"><label className="flex items-center gap-1"><input type="checkbox" checked={reuseLiveData} onChange={(e) => { setReuseLiveData(e.target.checked); sessionStorage.setItem('live-api-reuse', String(e.target.checked)); }} />Reutilizar dados salvos</label><button type="button" onClick={() => setShowReuseInfo(true)} aria-label="O que significa reutilizar dados salvos?" className="rounded p-0.5 hover:bg-accent"><HelpCircle className="h-3.5 w-3.5" /></button></div>}
+              {activeTab?.connectionId.startsWith('api:') && <label className="flex items-center gap-1 px-1 text-xs text-muted-foreground" title="Coleta cada página da API pelo backend e executa o SQL no seu navegador"><input type="checkbox" checked={browserLive} onChange={(e) => { setBrowserLive(e.target.checked); localStorage.setItem('live-api-browser', String(e.target.checked)); }} />Executar no navegador</label>}
+              {activeTab?.connectionId.startsWith('api:') && browserLive && <button type="button" onClick={() => setShowLimits(true)} className="rounded px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-accent">Limites</button>}
               {state.isExecuting ? (
                 <button
                   onClick={cancelQuery}
@@ -620,10 +631,21 @@ export function SqlWorkbench() {
         onCancel={() => setPendingExecution(null)}
         onSubmit={handleVariablesSubmit}
       />
+      <Dialog open={showLimits} onOpenChange={setShowLimits}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader><DialogTitle>Limites da execução no navegador</DialogTitle><DialogDescription>As agregações SQL usam todas as páginas coletadas. O limite do grid controla apenas quantas linhas aparecem na tela.</DialogDescription></DialogHeader>
+          <div className="space-y-3 text-sm">
+            <label className="flex items-center justify-between gap-3">Páginas por endpoint<input aria-label="Páginas por endpoint" type="number" min={1} max={100000} value={maxPages} onChange={(e) => setMaxPages(Number(e.target.value))} className="w-28 rounded border border-border bg-background px-2 py-1" /></label>
+            <label className="flex items-center justify-between gap-3">Linhas no grid<input aria-label="Linhas no grid" type="number" min={1} max={50000} value={gridRows} onChange={(e) => setGridRows(Number(e.target.value))} className="w-28 rounded border border-border bg-background px-2 py-1" /></label>
+            <p className="text-xs text-muted-foreground">A API externa ainda pode impor suas próprias cotas. Consultas grandes podem consumir bastante memória do seu navegador.</p>
+            <button type="button" onClick={() => { const pages = Math.max(1, Math.min(100000, Math.floor(maxPages) || 100000)); const rows = Math.max(1, Math.min(50000, Math.floor(gridRows) || 5000)); setMaxPages(pages); setGridRows(rows); localStorage.setItem('live-api-max-pages', String(pages)); localStorage.setItem('live-api-grid-rows', String(rows)); setShowLimits(false); }} className="rounded bg-primary px-3 py-1.5 text-primary-foreground">Salvar limites</button>
+          </div>
+        </DialogContent>
+      </Dialog>
       <Dialog open={showReuseInfo} onOpenChange={setShowReuseInfo}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader><DialogTitle>Reutilizar dados salvos</DialogTitle><DialogDescription>Quando ativado, consultas sobre a mesma fonte e os mesmos parâmetros usam a coleta completa já salva, sem repetir os GETs.</DialogDescription></DialogHeader>
-          <p className="text-sm text-muted-foreground">Fica ativado por padrão. Clique em “Atualizar dados” para fazer uma nova coleta uma vez, ou desative esta opção para atualizar em cada execução. As páginas são salvas no servidor e uma coleta interrompida pode continuar de onde parou. “Encerrar sessão” descarta os dados salvos dessa conexão.</p>
+          <p className="text-sm text-muted-foreground">Fica ativado por padrão. Clique em “Atualizar dados” para fazer uma nova coleta, ou desative esta opção para atualizar em cada execução. As páginas são salvas no armazenamento configurado pelo backend e uma coleta interrompida pode continuar de onde parou. “Encerrar sessão” descarta os dados salvos dessa conexão.</p>
         </DialogContent>
       </Dialog>
       <Dialog open={showLivePreview} onOpenChange={setShowLivePreview}>
