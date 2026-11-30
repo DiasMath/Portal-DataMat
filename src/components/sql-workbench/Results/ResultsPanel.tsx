@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { toast } from 'sonner';
 import { exportTabularData } from '@/lib/export/tabular-export';
+import { formatTabularCell, previewTabularCell } from '@/lib/format-tabular-cell';
 import { Download, AlertCircle, CheckCircle2, Info, Play, Trash2, FileCode, Highlighter, Check, Minus, Copy, Filter, ExternalLink, ArrowUpDown, ArrowUp, ArrowDown, Maximize2, Search, X, FileText, Braces, FileSpreadsheet, Database } from 'lucide-react';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { SnippetsToolbar } from '../History/SnippetsToolbar';
@@ -96,8 +97,8 @@ export function ResultsPanel() {
       if (typeof aVal === 'number' && typeof bVal === 'number') {
         return sortDirection === 'asc' ? aVal - bVal : bVal - aVal;
       }
-      const aStr = String(aVal);
-      const bStr = String(bVal);
+      const aStr = previewTabularCell(aVal, sortColumn);
+      const bStr = previewTabularCell(bVal, sortColumn);
       return sortDirection === 'asc' ? aStr.localeCompare(bStr) : bStr.localeCompare(aStr);
     });
   }, [results, sortColumn, sortDirection]);
@@ -109,7 +110,8 @@ export function ResultsPanel() {
     if (!gridSearch.trim()) return sortedRows;
     const term = gridSearch.trim().toLowerCase();
     return sortedRows.filter((row) =>
-      Object.values(row).some((v) => v !== null && v !== undefined && String(v).toLowerCase().includes(term))
+      Object.entries(row).some(([column, value]) => value !== null && value !== undefined &&
+        (previewTabularCell(value, column).toLowerCase().includes(term) || formatTabularCell(value).toLowerCase().includes(term)))
     );
   }, [sortedRows, gridSearch]);
 
@@ -120,7 +122,7 @@ export function ResultsPanel() {
     for (const col of results.columns) {
       const counts: Record<string, number> = {};
       for (const row of results.rows) {
-        const val = row[col] === null || row[col] === undefined ? '__NULL__' : String(row[col]);
+        const val = row[col] === null || row[col] === undefined ? '__NULL__' : formatTabularCell(row[col]);
         counts[val] = (counts[val] || 0) + 1;
       }
       map[col] = counts;
@@ -130,7 +132,7 @@ export function ResultsPanel() {
 
   const getHighlightColor = (col: string, value: unknown): string | undefined => {
     if (!duplicateMap || !highlightEnabled) return undefined;
-    const key = value === null || value === undefined ? '__NULL__' : String(value);
+    const key = value === null || value === undefined ? '__NULL__' : formatTabularCell(value);
     const count = duplicateMap[col]?.[key] ?? 0;
     if (count <= 1) return undefined;
     let hash = 0;
@@ -224,7 +226,7 @@ export function ResultsPanel() {
     context.font = '12px monospace';
     let width = 150;
     for (const row of results?.rows || []) {
-      const value = row[col] === null || row[col] === undefined ? 'NULL' : typeof row[col] === 'object' ? JSON.stringify(row[col]) : String(row[col]);
+      const value = previewTabularCell(row[col], col);
       width = Math.max(width, Math.ceil(context.measureText(value).width) + 28);
     }
     context.font = '600 12px sans-serif';
@@ -251,7 +253,7 @@ export function ResultsPanel() {
   const copyAllAsTsv = () => {
     if (!results?.columns || filteredRows.length === 0) return;
     const header = results.columns.join('\t');
-    const lines = filteredRows.map((row) => results.columns.map((c) => formatCellValue(row[c])).join('\t'));
+    const lines = filteredRows.map((row) => results.columns.map((c) => formatTabularCell(row[c])).join('\t'));
     navigator.clipboard.writeText([header, ...lines].join('\n'));
     toast.success(`${filteredRows.length} linha(s) copiada(s)`);
   };
@@ -319,7 +321,7 @@ export function ResultsPanel() {
   const handleCopyCell = () => {
     if (!cellContextMenu) return;
     const val = cellContextMenu.value;
-    navigator.clipboard.writeText(val === null || val === undefined ? 'NULL' : String(val));
+    navigator.clipboard.writeText(formatTabularCell(val));
     closeCellContextMenu();
   };
 
@@ -332,7 +334,7 @@ export function ResultsPanel() {
   const handleCopyRow = () => {
     if (!cellContextMenu || !results) return;
     const header = results.columns.join('\t');
-    const line = results.columns.map((c) => formatCellValue(cellContextMenu.row[c])).join('\t');
+    const line = results.columns.map((c) => formatTabularCell(cellContextMenu.row[c])).join('\t');
     navigator.clipboard.writeText(`${header}\n${line}`);
     closeCellContextMenu();
   };
@@ -352,13 +354,6 @@ export function ResultsPanel() {
     newTab(drillTarget.table, sql, activeTab.connectionId);
     setTimeout(() => executeQuery(sql), 100);
     closeCellContextMenu();
-  };
-
-  const formatCellValue = (value: unknown): string => {
-    if (value === null || value === undefined) return 'NULL';
-    if (typeof value === 'boolean') return value ? 'true' : 'false';
-    if (typeof value === 'object') return JSON.stringify(value);
-    return String(value);
   };
 
   const renderGrid = () => {
@@ -462,8 +457,8 @@ export function ResultsPanel() {
                       setCellContextMenu({ x: e.clientX, y: e.clientY, column: col, value: row[col], row });
                     }}
                   >
-                    <span className={`block truncate ${isNull ? 'text-muted-foreground italic' : ''}`} title={formatCellValue(row[col])}>
-                      {formatCellValue(row[col])}
+                    <span className={`block truncate ${isNull ? 'text-muted-foreground italic' : ''}`} title={formatTabularCell(row[col])}>
+                      {previewTabularCell(row[col], col)}
                     </span>
                   </td>
                 );
@@ -702,7 +697,7 @@ export function ResultsPanel() {
                   variant="ghost"
                   onClick={() => {
                     const v = viewingCellValue.value;
-                    navigator.clipboard.writeText(v === null || v === undefined ? 'NULL' : String(v));
+                    navigator.clipboard.writeText(formatTabularCell(v));
                     toast.success('Copiado');
                   }}
                 >
@@ -712,7 +707,7 @@ export function ResultsPanel() {
             </DialogTitle>
           </DialogHeader>
           <pre className="text-sm font-mono whitespace-pre-wrap break-all overflow-y-auto flex-1 bg-background rounded p-3 border border-border">
-            {viewingCellValue ? formatCellValue(viewingCellValue.value) : ''}
+            {viewingCellValue ? formatTabularCell(viewingCellValue.value) : ''}
           </pre>
         </DialogContent>
       </Dialog>

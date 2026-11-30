@@ -12,6 +12,8 @@
  * pra gerar planilhas de verdade, e é a única fonte usada pelos três locais.
  */
 
+import { formatTabularCell } from '@/lib/format-tabular-cell';
+
 export interface TabularData {
   columns: string[];
   rows: Record<string, unknown>[];
@@ -21,7 +23,7 @@ export type ExportFormat = 'csv' | 'json' | 'sql' | 'xlsx';
 
 function formatCsvCell(value: unknown, delimiter: string): string {
   if (value === null || value === undefined) return '';
-  const str = String(value);
+  const str = formatTabularCell(value);
   if (str.includes(delimiter) || str.includes('"') || str.includes('\n') || str.includes('\r')) {
     return `"${str.replace(/"/g, '""')}"`;
   }
@@ -62,7 +64,7 @@ export function toSqlInsert(data: TabularData, tableName = 'table_name'): string
         if (typeof v === 'number' || typeof v === 'bigint') return String(v);
         if (typeof v === 'boolean') return v ? '1' : '0';
         if (v instanceof Date) return `'${v.toISOString().slice(0, 19).replace('T', ' ')}'`;
-        return `'${String(v).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
+        return `'${formatTabularCell(v).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
       })
       .join(', ');
     return `INSERT INTO \`${tableName}\` (${columnsSql}) VALUES (${values});`;
@@ -89,7 +91,10 @@ export async function toXlsxBlob(data: TabularData, sheetName = 'Resultado'): Pr
   data.rows.forEach((row) => {
     const plainRow: Record<string, unknown> = {};
     data.columns.forEach((col) => {
-      plainRow[col] = row[col] ?? '';
+      const value = row[col];
+      plainRow[col] = value === null || value === undefined ? '' :
+        value instanceof Date ? value :
+          typeof value === 'object' || typeof value === 'bigint' ? formatTabularCell(value) : value;
     });
     worksheet.addRow(plainRow);
   });
