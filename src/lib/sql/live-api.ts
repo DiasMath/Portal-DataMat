@@ -23,7 +23,8 @@ let verifiedAt = 0;
 
 async function verifyLiveApiVersion() {
   if (Date.now() - verifiedAt < 5_000) return;
-  const response = await fetch(`${liveApiUrl()}/health`, { cache: 'no-store', signal: AbortSignal.timeout(3_000) });
+  const timeout = process.env.NODE_ENV === 'production' ? 90_000 : 3_000;
+  const response = await fetch(`${liveApiUrl()}/health`, { cache: 'no-store', signal: AbortSignal.timeout(timeout) });
   if (!response.ok || (await response.json()).live_sql_version !== 3) {
     throw new Error('LIVE_API_BACKEND_OUTDATED');
   }
@@ -31,6 +32,9 @@ async function verifyLiveApiVersion() {
 }
 
 export function liveApiFailureMessage(error: unknown): string {
+  if (error instanceof Error && error.name === 'TimeoutError') {
+    return 'O serviço Live API demorou a responder. No plano gratuito, aguarde o início do serviço e tente novamente.';
+  }
   if (error instanceof Error && error.message === 'LIVE_API_BACKEND_OUTDATED') {
     return 'Serviço Live API desatualizado na URL configurada. Publique a versão atual do FastAPI.';
   }
@@ -59,7 +63,7 @@ export async function liveApi(path: string, userId: string, method: 'GET' | 'POS
     },
     body: body === undefined ? undefined : JSON.stringify(body),
     cache: 'no-store',
-    signal: AbortSignal.timeout(15_000),
+    signal: AbortSignal.timeout(process.env.NODE_ENV === 'production' ? 25_000 : 15_000),
   });
   const data = await response.json();
   return { status: response.status, data };

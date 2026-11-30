@@ -3,6 +3,8 @@ import { executeQuery } from '@/lib/sql/executor';
 import { validateMasterAdmin } from '@/lib/auth-helpers';
 import { liveApi, liveApiFailureMessage } from '@/lib/sql/live-api';
 
+export const maxDuration = 120;
+
 const MAX_SQL_SIZE = 100 * 1024;
 const MAX_STATEMENTS = 50;
 

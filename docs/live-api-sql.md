@@ -27,6 +27,13 @@ faça um novo deploy. A URL deve ser HTTPS e apontar para o FastAPI publicado;
 interna no FastAPI de produção.
 O FastAPI deve estar ativo antes de usar as fontes REST no Workbench. O
 catálogo `.live_api` e os tokens OAuth do tenant são locais e não acompanham o
-Git; configure o tenant e importe a conexão novamente no ambiente de produção.
+Git; importe uma API pública novamente no ambiente de produção para validar a
+ponte.
 O procedimento de publicação do serviço Python está em
 `_PY/docs/deploy-live-api-render.md`.
+
+No plano gratuito da Render, a primeira chamada após inatividade pode demorar
+cerca de um minuto. O Portal aguarda esse início. Como a Render apaga os
+arquivos temporários ao suspender ou reiniciar o serviço, conexões importadas e
+coletas precisam ser recriadas. OAuth de tenant não fica disponível de forma
+estável nessa configuração de teste.
