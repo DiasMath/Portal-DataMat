@@ -12,7 +12,7 @@ import type {
   DatabaseSchema,
   QueryHistoryEntry,
 } from '@/types/sql-workbench';
-import { cancelBrowserLive, executeLiveInBrowser } from '@/lib/sql/browser-live';
+import { useAuth } from '@/contexts/AuthContext';
 
 const MAX_TABS = 20;
 const MAX_HISTORY = 100;
@@ -217,6 +217,7 @@ interface SqlWorkbenchContextType {
 const SqlWorkbenchContext = createContext<SqlWorkbenchContextType | null>(null);
 
 export function SqlWorkbenchProvider({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
   const [state, dispatch] = useReducer(reducer, initialState);
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -359,7 +360,10 @@ export function SqlWorkbenchProvider({ children }: { children: React.ReactNode }
     try {
       const browserLive = connectionId.startsWith('api:') && localStorage.getItem('live-api-browser') === 'true';
       if (browserLive) {
+        if (!user?.uid) throw new Error('Entre novamente para consultar a API.');
+        const { executeLiveInBrowser } = await import('@/lib/sql/browser-live');
         data = await executeLiveInBrowser({
+          userId: user.uid,
           sourceId: connectionId.slice(4), sql: querySql,
           parameters: activeTab?.liveParameters || {},
           reuse: options?.liveReuse ?? (sessionStorage.getItem('live-api-reuse') !== 'false'),
@@ -506,7 +510,7 @@ export function SqlWorkbenchProvider({ children }: { children: React.ReactNode }
     dispatch({ type: 'SET_EXECUTING', payload: { isExecuting: false, activeExecutionId: null } });
 
     return success;
-  }, []);
+  }, [user?.uid]);
 
   const cancelQuery = useCallback(async () => {
     const executionId = stateRef.current.activeExecutionId;
@@ -516,6 +520,7 @@ export function SqlWorkbenchProvider({ children }: { children: React.ReactNode }
       const tab = s.tabs.find((t) => t.id === s.activeTabId);
       if (tab?.connectionId.startsWith('api:')) {
         if (localStorage.getItem('live-api-browser') === 'true') {
+          const { cancelBrowserLive } = await import('@/lib/sql/browser-live');
           cancelBrowserLive();
           return;
         }

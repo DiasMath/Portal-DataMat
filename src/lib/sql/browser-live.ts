@@ -1,5 +1,7 @@
 /** Execute a Live API SELECT in the user's browser; API credentials stay in Python. */
 
+import { deleteLiveCache, getLiveCache, liveCacheKey, putLiveCache } from './live-page-cache';
+
 type Page = {
   rows: Record<string, unknown>[];
   columns: string[];
@@ -14,9 +16,9 @@ type Page = {
 type Plan = { endpoints: Array<{ dataset: string }>; child_tables: string[] };
 
 type Collected = { rows: Record<string, unknown>[]; columns: Set<string>; children: Record<string, Record<string, unknown>[]>; childColumns: Record<string, Set<string>>; pages: number; records: number };
+type StoredCollection = Omit<Collected, 'columns' | 'childColumns'> & { columns: string[]; childColumns: Record<string, string[]> };
 
 let activeController: AbortController | null = null;
-const sessionCache = new Map<string, Collected>();
 
 function setting(key: string, fallback: number, maximum: number): number {
   const value = Number(localStorage.getItem(key));
@@ -50,10 +52,18 @@ function normalize(value: unknown): unknown {
   return value;
 }
 
-async function collect(sourceId: string, dataset: string, sql: string, parameters: Record<string, unknown>,
+async function collect(userId: string, sourceId: string, dataset: string, sql: string, parameters: Record<string, unknown>,
                        reuse: boolean, maxPages: number, signal: AbortSignal, progress: (message: string) => void): Promise<Collected> {
-  const key = JSON.stringify([sourceId, dataset, sql, parameters]);
-  if (reuse && sessionCache.has(key)) return sessionCache.get(key)!;
+  const key = liveCacheKey('pages', userId, sourceId, dataset, sql, parameters);
+  if (reuse) {
+    const cached = await getLiveCache<StoredCollection>(key, userId);
+    if (signal.aborted) throw new Error('Execução cancelada');
+    if (cached) {
+      progress(`Reutilizando ${dataset}: ${cached.pages} página(s), ${cached.records} registro(s)`);
+      return { ...cached, columns: new Set(cached.columns), childColumns: Object.fromEntries(
+        Object.entries(cached.childColumns).map(([name, columns]) => [name, new Set(columns)])) };
+    }
+  } else await deleteLiveCache(key);
   const result: Collected = { rows: [], columns: new Set(), children: {}, childColumns: {}, pages: 0, records: 0 };
   let checkpoint: Record<string, unknown> | null = null;
   for (let attempt = 0; attempt < maxPages; attempt++) {
@@ -73,7 +83,9 @@ async function collect(sourceId: string, dataset: string, sql: string, parameter
     checkpoint = page.checkpoint;
     progress(`Coletando ${dataset}: ${result.pages} página(s), ${result.records} registro(s)`);
     if (page.complete) {
-      if (reuse) sessionCache.set(key, result);
+      if (signal.aborted) throw new Error('Execução cancelada');
+      await putLiveCache(key, userId, sourceId, { ...result, columns: [...result.columns], childColumns: Object.fromEntries(
+        Object.entries(result.childColumns).map(([name, columns]) => [name, [...columns]])) } satisfies StoredCollection);
       return result;
     }
   }
@@ -81,6 +93,7 @@ async function collect(sourceId: string, dataset: string, sql: string, parameter
 }
 
 export async function executeLiveInBrowser(input: {
+  userId: string;
   sourceId: string;
   sql: string;
   parameters: Record<string, unknown>;
@@ -93,12 +106,19 @@ export async function executeLiveInBrowser(input: {
   const maxGridRows = setting('live-api-grid-rows', 5_000, 50_000);
   const maxPages = setting('live-api-max-pages', 100_000, 100_000);
   try {
-    const plan = await post<Plan>(`/api/sql/live/sources/${input.sourceId}/preview`,
-      { sql: input.sql, parameters: input.parameters, reuse: false }, controller.signal);
+    const planKey = liveCacheKey('plan', input.userId, input.sourceId, input.sql, input.parameters);
+    let plan = input.reuse ? await getLiveCache<Plan>(planKey, input.userId) : null;
+    if (controller.signal.aborted) throw new Error('Execução cancelada');
+    if (!plan) {
+      if (!input.reuse) await deleteLiveCache(planKey);
+      plan = await post<Plan>(`/api/sql/live/sources/${input.sourceId}/preview`,
+        { sql: input.sql, parameters: input.parameters, reuse: false }, controller.signal);
+      if (!controller.signal.aborted) await putLiveCache(planKey, input.userId, input.sourceId, plan);
+    }
     const collections: Array<{ dataset: string; pages: number; records: number; reused?: boolean }> = [];
     const tables = new Map<string, { rows: Record<string, unknown>[]; columns: string[] }>();
     for (const endpoint of plan.endpoints) {
-      const collected = await collect(input.sourceId, endpoint.dataset, input.sql, input.parameters,
+      const collected = await collect(input.userId, input.sourceId, endpoint.dataset, input.sql, input.parameters,
         input.reuse, maxPages, controller.signal, input.onProgress);
       tables.set(endpoint.dataset, { rows: collected.rows, columns: [...collected.columns] });
       for (const [name, rows] of Object.entries(collected.children)) {

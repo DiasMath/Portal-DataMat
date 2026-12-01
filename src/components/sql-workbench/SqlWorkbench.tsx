@@ -1,12 +1,9 @@
 'use client';
 
 import { useEffect, useCallback, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { useSqlWorkbench } from '@/contexts/SqlWorkbenchContext';
 import { Sidebar } from './Sidebar/Sidebar';
-import { QueryEditor } from './Editor/QueryEditor';
-import { TableCreatorPanel } from './TableCreatorPanel';
-import { ViewCreatorPanel } from './ViewCreatorPanel';
-import { RoutineCreatorPanel } from './RoutineCreatorPanel';
 import type { QueryTab } from '@/types/sql-workbench';
 import { ResultsPanel } from './Results/ResultsPanel';
 import { QueryTabs } from './Editor/QueryTabs';
@@ -18,6 +15,7 @@ import styles from './WorkbenchScrollbars.module.css';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { extractVariables, substituteVariables } from '@/lib/sql/query-variables';
 import { toast } from 'sonner';
+
 import {
   Play,
   PlayCircle,
@@ -34,6 +32,12 @@ import {
   ZoomOut,
   Eye,
 } from 'lucide-react';
+
+const editorLoading = () => <div className="h-full w-full animate-pulse bg-muted/20" aria-label="Carregando editor SQL" />;
+const QueryEditor = dynamic(() => import('./Editor/QueryEditor').then((module) => module.QueryEditor), { ssr: false, loading: editorLoading });
+const TableCreatorPanel = dynamic(() => import('./TableCreatorPanel').then((module) => module.TableCreatorPanel), { ssr: false, loading: editorLoading });
+const ViewCreatorPanel = dynamic(() => import('./ViewCreatorPanel').then((module) => module.ViewCreatorPanel), { ssr: false, loading: editorLoading });
+const RoutineCreatorPanel = dynamic(() => import('./RoutineCreatorPanel').then((module) => module.RoutineCreatorPanel), { ssr: false, loading: editorLoading });
 
 type LivePreview = {
   endpoints: { dataset: string; path: string; pagination: string; max_pages: number; cached: boolean; saved_pages: number; http_parameters: string[]; missing_required: string[] }[];
@@ -645,7 +649,7 @@ export function SqlWorkbench() {
       <Dialog open={showReuseInfo} onOpenChange={setShowReuseInfo}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader><DialogTitle>Reutilizar dados salvos</DialogTitle><DialogDescription>Quando ativado, consultas sobre a mesma fonte e os mesmos parâmetros usam a coleta completa já salva, sem repetir os GETs.</DialogDescription></DialogHeader>
-          <p className="text-sm text-muted-foreground">Fica ativado por padrão. Clique em “Atualizar dados” para fazer uma nova coleta, ou desative esta opção para atualizar em cada execução. As páginas são salvas no armazenamento configurado pelo backend e uma coleta interrompida pode continuar de onde parou. “Encerrar sessão” descarta os dados salvos dessa conexão.</p>
+          <p className="text-sm text-muted-foreground">Fica ativado por padrão. Clique em “Atualizar dados” para fazer uma nova coleta, ou desative esta opção para atualizar em cada execução. Com “Executar no navegador”, o plano e a coleta completa ficam neste navegador por até 15 minutos e são apagados ao sair. No modo servidor, as páginas ficam no armazenamento configurado pelo backend e uma coleta interrompida pode continuar de onde parou. “Encerrar sessão” descarta os dados salvos dessa conexão.</p>
         </DialogContent>
       </Dialog>
       <Dialog open={showLivePreview} onOpenChange={setShowLivePreview}>

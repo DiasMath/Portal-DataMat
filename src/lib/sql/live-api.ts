@@ -20,15 +20,24 @@ function liveApiUrl(): string {
 }
 
 let verifiedAt = 0;
+let verification: Promise<void> | null = null;
+const HEALTH_TTL_MS = 60_000;
 
 async function verifyLiveApiVersion() {
-  if (Date.now() - verifiedAt < 5_000) return;
-  const timeout = process.env.NODE_ENV === 'production' ? 90_000 : 3_000;
-  const response = await fetch(`${liveApiUrl()}/health`, { cache: 'no-store', signal: AbortSignal.timeout(timeout) });
-  if (!response.ok || (await response.json()).live_sql_version !== 3) {
-    throw new Error('LIVE_API_BACKEND_OUTDATED');
+  if (Date.now() - verifiedAt < HEALTH_TTL_MS) return;
+  if (!verification) {
+    verification = (async () => {
+      const timeout = process.env.NODE_ENV === 'production' ? 90_000 : 3_000;
+      const response = await fetch(`${liveApiUrl()}/health`, { cache: 'no-store', signal: AbortSignal.timeout(timeout) });
+      if (!response.ok || (await response.json()).live_sql_version !== 3) {
+        throw new Error('LIVE_API_BACKEND_OUTDATED');
+      }
+      verifiedAt = Date.now();
+    })();
   }
-  verifiedAt = Date.now();
+  const pending = verification;
+  try { await pending; }
+  finally { if (verification === pending) verification = null; }
 }
 
 export function liveApiFailureMessage(error: unknown): string {

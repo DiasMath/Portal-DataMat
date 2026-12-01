@@ -11,7 +11,7 @@ import scrollbarStyles from '../WorkbenchScrollbars.module.css';
 export function EditApiSourceDialog({ source, onOpenChange, onSaved }: {
   source: ApiSource | null;
   onOpenChange: (open: boolean) => void;
-  onSaved: (source: ApiSource) => void;
+  onSaved: (source: ApiSource) => void | Promise<void>;
 }) {
   const [name, setName] = useState('');
   const [tenantId, setTenantId] = useState('default');
@@ -73,7 +73,7 @@ export function EditApiSourceDialog({ source, onOpenChange, onSaved }: {
       const response = await fetch(`/api/sql/live/sources/${source.id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: name.trim(), tenant_id: tenantId.trim(), base_url: baseUrl.trim(), auth, datasets }) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.detail || data.error || 'Não foi possível salvar a conexão');
-      onSaved(data);
+      await onSaved(data);
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Não foi possível salvar a conexão'); }
     finally { setBusy(false); }
   };

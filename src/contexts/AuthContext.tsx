@@ -224,6 +224,15 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
 
   const signOut = async () => {
     try {
+      try {
+        const [{ cancelBrowserLive }, { clearLiveCache }] = await Promise.all([
+          import('@/lib/sql/browser-live'), import('@/lib/sql/live-page-cache'),
+        ]);
+        cancelBrowserLive();
+        await clearLiveCache();
+      } catch (cacheError) {
+        console.warn('Não foi possível limpar o cache local da API:', cacheError);
+      }
       sessionStorage.clear();
       await firebaseSignOut(auth);
       setUser(null);

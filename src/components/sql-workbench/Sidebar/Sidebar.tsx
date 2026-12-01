@@ -218,6 +218,7 @@ export function Sidebar() {
       const res = await fetch(`/api/sql/live/sources/${syncTarget.id}/sync`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ spec_url: documentationUrl }) });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || data.error || 'Falha ao sincronizar');
+      await (await import('@/lib/sql/live-page-cache')).clearLiveCache(syncTarget.id);
       setApiSources((old) => old.map((item) => item.id === syncTarget.id ? data.source : item));
       setSyncTarget(null);
       toast.success(`OpenAPI sincronizada: ${data.diff.added.length} novas operações`);
@@ -231,6 +232,7 @@ export function Sidebar() {
     try {
       const res = await fetch(`/api/sql/live/sources/${sessionTarget.id}/session`, { method: 'DELETE' });
       if (!res.ok) throw new Error('Não foi possível encerrar a sessão');
+      await (await import('@/lib/sql/live-page-cache')).clearLiveCache(sessionTarget.id);
       toast.success('Dados temporários encerrados');
       setSessionTarget(null);
     } catch (error) { toast.error(error instanceof Error ? error.message : 'Não foi possível encerrar a sessão'); }
@@ -1103,14 +1105,16 @@ export function Sidebar() {
         source={mappingTarget?.source || null}
         operation={mappingTarget?.operation || null}
         onOpenChange={(open) => { if (!open) setMappingTarget(null); }}
-        onSaved={(updatedSource, operation) => {
+        onSaved={async (updatedSource, operation) => {
+          await (await import('@/lib/sql/live-page-cache')).clearLiveCache(updatedSource.id);
           setApiSources((old) => old.map((item) => item.id === updatedSource.id ? updatedSource : item));
           setMappingTarget(null);
           openApiOperation(updatedSource, operation);
         }}
       />
 
-      <EditApiSourceDialog source={editApiTarget} onOpenChange={(open) => { if (!open) setEditApiTarget(null); }} onSaved={(updated) => {
+      <EditApiSourceDialog source={editApiTarget} onOpenChange={(open) => { if (!open) setEditApiTarget(null); }} onSaved={async (updated) => {
+        await (await import('@/lib/sql/live-page-cache')).clearLiveCache(updated.id);
         setApiSources((old) => old.map((item) => item.id === updated.id ? updated : item));
         setEditApiTarget(null);
         toast.success('Conexão de API atualizada');

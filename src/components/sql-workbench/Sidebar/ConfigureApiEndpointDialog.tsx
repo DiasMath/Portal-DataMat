@@ -12,7 +12,7 @@ export function ConfigureApiEndpointDialog({ source, operation, onOpenChange, on
   source: ApiSource | null;
   operation: ApiOperation | null;
   onOpenChange: (open: boolean) => void;
-  onSaved: (source: ApiSource, operation: ApiOperation) => void;
+  onSaved: (source: ApiSource, operation: ApiOperation) => void | Promise<void>;
 }) {
   const [name, setName] = useState('');
   const [dataPath, setDataPath] = useState('');
@@ -55,7 +55,7 @@ export function ConfigureApiEndpointDialog({ source, operation, onOpenChange, on
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || data.error || 'Não foi possível configurar o endpoint');
-      onSaved(data, operation);
+      await onSaved(data, operation);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Não foi possível configurar o endpoint');
     } finally { setBusy(false); }
