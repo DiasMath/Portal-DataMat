@@ -112,18 +112,22 @@ export async function executeLiveInBrowser(input: {
     if (!(await duckdb.getPlatformFeatures()).wasmExceptions) {
       throw new Error('Este navegador não suporta DuckDB-Wasm. Desative Executar no navegador para usar o servidor.');
     }
+    const assetUrl = (path: string) => new URL(path, window.location.origin).href;
     const localBundle = {
-      mvp: { mainModule: '/duckdb/duckdb-eh.wasm', mainWorker: '/duckdb/duckdb-browser-eh.worker.js' },
-      eh: { mainModule: '/duckdb/duckdb-eh.wasm', mainWorker: '/duckdb/duckdb-browser-eh.worker.js' },
+      mvp: { mainModule: assetUrl('/duckdb/duckdb-eh.wasm'), mainWorker: assetUrl('/duckdb/duckdb-browser-eh.worker.js') },
+      eh: { mainModule: assetUrl('/duckdb/duckdb-eh.wasm'), mainWorker: assetUrl('/duckdb/duckdb-browser-eh.worker.js') },
     };
     const bundle = await duckdb.selectBundle(localBundle);
     if (!bundle.mainWorker || !bundle.mainModule) throw new Error('DuckDB-Wasm indisponível neste navegador');
-    const workerUrl = URL.createObjectURL(new Blob([`importScripts(${JSON.stringify(bundle.mainWorker)});`], { type: 'text/javascript' }));
-    const worker = new Worker(workerUrl);
+    const worker = new Worker(bundle.mainWorker);
     const db = new duckdb.AsyncDuckDB(new duckdb.VoidLogger(), worker);
+    let instantiated = false;
     try {
-      await db.instantiate(bundle.mainModule, bundle.pthreadWorker);
-      URL.revokeObjectURL(workerUrl);
+      const workerFailure = new Promise<never>((_resolve, reject) => {
+        worker.addEventListener('error', () => reject(new Error('Não foi possível iniciar o DuckDB no navegador. Verifique os arquivos DuckDB publicados.')), { once: true });
+      });
+      await Promise.race([db.instantiate(bundle.mainModule, bundle.pthreadWorker), workerFailure]);
+      instantiated = true;
       await db.open({ path: ':memory:' });
       const connection = await db.connect();
       try {
@@ -169,8 +173,8 @@ export async function executeLiveInBrowser(input: {
         await connection.close();
       }
     } finally {
-      URL.revokeObjectURL(workerUrl);
-      await db.terminate();
+      if (instantiated) await db.terminate();
+      else worker.terminate();
     }
   } finally {
     if (activeController === controller) activeController = null;
