@@ -3,9 +3,16 @@
 import { usePathname } from "next/navigation";
 import { useEffect } from "react";
 import { Header } from "@/components/layout/Header";
+import { isPortalBrandPath } from "@/lib/portal-brand";
 
 export function LayoutClient({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const isBranded = isPortalBrandPath(pathname);
+
+  useEffect(() => {
+    document.body.classList.toggle("datamat-portal", isBranded);
+    return () => document.body.classList.remove("datamat-portal");
+  }, [isBranded]);
 
   useEffect(() => {
     const handleContextMenu = (e: MouseEvent) => {

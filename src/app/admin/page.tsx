@@ -10,8 +10,7 @@ import {
 } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/AuthContext";
-import { UserNav } from "@/components/layout/UserNav";
-import { Users, Building2, LayoutDashboard, UserPlus, Building, Layout, Trash2, FileText } from "lucide-react";
+import { Users, Building2, LayoutDashboard, UserPlus, Building, Layout, Trash2, FileText, Info, ChartNoAxesCombined, Settings2, ListChecks, CircleCheck, CircleX } from "lucide-react";
 import Link from "next/link";
 import { useState, useEffect } from "react";
 import { doc, getDoc, getDocs, collection, getCountFromServer, query, orderBy, limit } from "firebase/firestore";
@@ -144,43 +143,34 @@ export default function AdminPage() {
 
   return (
     <ProtectedRoute>
-      <main className="container mx-auto px-4 pt-16 pb-8 md:px-8">
+      <main className="brand-page container mx-auto px-4 pt-20 pb-10 md:px-8">
         <div className="max-w-6xl mx-auto space-y-6">
-          {/* Header */}
-          <Card className="bg-[#1a1a1a] border border-yellow-500/20 shadow-lg shadow-yellow-500/5">
-            <CardHeader>
-              <div className="flex justify-between items-center">
-                <div className="space-y-1">
-                  <CardTitle className="text-2xl text-white font-heading">
-                    Painel Administrativo
-                  </CardTitle>
-                  <CardDescription className="text-gray-400 font-body">
-                    Bem-vindo, {userData?.displayName || userData?.email}
-                  </CardDescription>
-                </div>
-                <UserNav />
-              </div>
-            </CardHeader>
-          </Card>
+          <div className="border-l-2 border-primary pl-5">
+            <p className="text-xs font-bold uppercase tracking-[0.18em] text-primary">Visão geral</p>
+            <h1 className="mt-2 text-3xl font-semibold tracking-tight text-foreground">Painel Administrativo</h1>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Bem-vindo, {userData?.displayName || userData?.email}
+            </p>
+          </div>
 
           {/* Suas Informações + Estatísticas */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {/* Suas Informações */}
-            <Card className="bg-[#1a1a1a] border border-yellow-500/20 shadow-lg shadow-yellow-500/5">
+            <Card className="bg-card border border-primary/20 shadow-lg shadow-primary/5">
               <CardHeader>
-                <CardTitle className="text-white flex items-center gap-2 font-heading">
-                  <span className="text-yellow-text">ℹ️</span> Suas Informações
+                <CardTitle className="text-foreground flex items-center gap-2 font-sans">
+                  <Info className="h-5 w-5 text-primary" aria-hidden="true" /> Suas Informações
                 </CardTitle>
               </CardHeader>
               <CardContent>
                 <div className="grid grid-cols-1 gap-4">
                   <div>
-                    <p className="font-heading font-semibold text-white">Email:</p>
-                    <p className="text-gray-400 font-body">{userData?.email}</p>
+                    <p className="font-sans font-semibold text-foreground">Email:</p>
+                    <p className="text-muted-foreground font-sans">{userData?.email}</p>
                   </div>
                   <div>
-                    <p className="font-heading font-semibold text-white">Nível de Acesso:</p>
-                    <p className="text-gray-400 font-body">
+                    <p className="font-sans font-semibold text-foreground">Nível de Acesso:</p>
+                    <p className="text-muted-foreground font-sans">
                       {userData?.role === "master_admin" && "Master Administrador"}
                       {userData?.role === "admin" && "Administrador"}
                       {userData?.role === "user" && "Usuário"}
@@ -189,16 +179,16 @@ export default function AdminPage() {
                   </div>
                   {userData?.lastLogin && (
                     <div>
-                      <p className="font-heading font-semibold text-white">Último Acesso:</p>
-                      <p className="text-gray-400 font-body">
+                      <p className="font-sans font-semibold text-foreground">Último Acesso:</p>
+                      <p className="text-muted-foreground font-sans">
                         {new Date(userData.lastLogin.seconds * 1000).toLocaleString("pt-BR")}
                       </p>
                     </div>
                   )}
                   {userData?.companyId && (
                     <div>
-                      <p className="font-heading font-semibold text-white">Empresa:</p>
-                      <p className="text-gray-400 font-body">{companyName || "Carregando..."}</p>
+                      <p className="font-sans font-semibold text-foreground">Empresa:</p>
+                      <p className="text-muted-foreground font-sans">{companyName || "Carregando..."}</p>
                     </div>
                   )}
                 </div>
@@ -206,41 +196,41 @@ export default function AdminPage() {
             </Card>
 
             {/* Estatísticas */}
-            <Card className="bg-[#1a1a1a] border border-yellow-500/20 shadow-lg shadow-yellow-500/5">
+            <Card className="bg-card border border-primary/20 shadow-lg shadow-primary/5">
               <CardHeader>
-                <CardTitle className="text-white flex items-center gap-2 font-heading">
-                  <span className="text-yellow-text">📊</span> Estatísticas
+                <CardTitle className="text-foreground flex items-center gap-2 font-sans">
+                  <ChartNoAxesCombined className="h-5 w-5 text-primary" aria-hidden="true" /> Estatísticas
                 </CardTitle>
               </CardHeader>
               <CardContent>
                 {loadingStats ? (
                   <div className="flex items-center justify-center py-8">
-                    <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-yellow-text"></div>
+                    <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
                   </div>
                 ) : (
                   <div className="grid grid-cols-2 gap-4">
-                    <div className="bg-[#2a2a2a] rounded-lg p-4 text-center">
-                      <Users className="w-6 h-6 mx-auto mb-2 text-yellow-text" />
-                      <p className="text-2xl font-heading font-bold text-white">{stats.totalUsers}</p>
-                      <p className="text-sm text-gray-400 font-body">Usuários</p>
+                    <div className="bg-muted/50 rounded-lg p-4 text-center">
+                      <Users className="w-6 h-6 mx-auto mb-2 text-primary" />
+                      <p className="text-2xl font-sans font-bold text-foreground">{stats.totalUsers}</p>
+                      <p className="text-sm text-muted-foreground font-sans">Usuários</p>
                     </div>
-                    <div className="bg-[#2a2a2a] rounded-lg p-4 text-center">
-                      <Building2 className="w-6 h-6 mx-auto mb-2 text-yellow-text" />
-                      <p className="text-2xl font-heading font-bold text-white">{stats.totalCompanies}</p>
-                      <p className="text-sm text-gray-400 font-body">Empresas</p>
+                    <div className="bg-muted/50 rounded-lg p-4 text-center">
+                      <Building2 className="w-6 h-6 mx-auto mb-2 text-primary" />
+                      <p className="text-2xl font-sans font-bold text-foreground">{stats.totalCompanies}</p>
+                      <p className="text-sm text-muted-foreground font-sans">Empresas</p>
                     </div>
-                    <div className="bg-[#2a2a2a] rounded-lg p-4 text-center">
-                      <LayoutDashboard className="w-6 h-6 mx-auto mb-2 text-yellow-text" />
-                      <p className="text-2xl font-heading font-bold text-white">{stats.totalDashboards}</p>
-                      <p className="text-sm text-gray-400 font-body">Dashboards</p>
+                    <div className="bg-muted/50 rounded-lg p-4 text-center">
+                      <LayoutDashboard className="w-6 h-6 mx-auto mb-2 text-primary" />
+                      <p className="text-2xl font-sans font-bold text-foreground">{stats.totalDashboards}</p>
+                      <p className="text-sm text-muted-foreground font-sans">Dashboards</p>
                     </div>
-                    <div className="bg-[#2a2a2a] rounded-lg p-4 text-center">
+                    <div className="bg-muted/50 rounded-lg p-4 text-center">
                       <div className="flex justify-center gap-3 mb-1">
-                        <span className="text-green-500 text-xl">✓</span>
-                        <span className="text-red-500 text-xl">✗</span>
+                        <CircleCheck className="h-5 w-5 text-green-400" aria-label="Ativos" />
+                        <CircleX className="h-5 w-5 text-red-400" aria-label="Inativos" />
                       </div>
-                      <p className="text-xl font-heading font-bold text-white">{stats.activeDashboards} / {stats.totalDashboards}</p>
-                      <p className="text-sm text-gray-400 font-body">Dashboards Ativos</p>
+                      <p className="text-xl font-sans font-bold text-foreground">{stats.activeDashboards} / {stats.totalDashboards}</p>
+                      <p className="text-sm text-muted-foreground font-sans">Dashboards Ativos</p>
                     </div>
                   </div>
                 )}
@@ -250,46 +240,46 @@ export default function AdminPage() {
 
 {/* Ferramentas Administrativas */}
             {isAdmin && (
-            <Card className="bg-[#1a1a1a] border border-yellow-500/20 shadow-lg shadow-yellow-500/5">
+            <Card className="bg-card border border-primary/20 shadow-lg shadow-primary/5">
               <CardHeader>
-                <CardTitle className="text-white flex items-center gap-2 font-heading">
-                  <span className="text-yellow-text">⚙️</span> Ferramentas de Administração
+                <CardTitle className="text-foreground flex items-center gap-2 font-sans">
+                  <Settings2 className="h-5 w-5 text-primary" aria-hidden="true" /> Ferramentas de Administração
                 </CardTitle>
-                <CardDescription className="text-gray-400 font-body">
+                <CardDescription className="text-muted-foreground font-sans">
                   Gerenciamento de usuários, clientes e dashboards do portal
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
                 <div className="flex flex-wrap gap-3">
-                  <Button asChild variant="outline" className="font-heading font-semibold text-base justify-start min-w-[180px] border-gray-700 text-gray-300 hover:border-yellow-text hover:text-yellow-text hover:bg-yellow-text/10 transition-colors">
+                  <Button asChild variant="outline" className="font-sans font-semibold text-base justify-start min-w-[180px] border-border text-foreground/80 hover:border-primary hover:text-primary hover:bg-primary/10 transition-colors">
                     <Link href="/admin/users" className="inline-flex items-center">
                       <Users className="w-4 h-4 mr-2" />
                       Gerenciar Usuários
                     </Link>
                   </Button>
 
-                  <Button asChild variant="outline" className="font-heading font-semibold text-base justify-start min-w-[200px] border-gray-700 text-gray-300 hover:border-yellow-text hover:text-yellow-text hover:bg-yellow-text/10 transition-colors">
+                  <Button asChild variant="outline" className="font-sans font-semibold text-base justify-start min-w-[200px] border-border text-foreground/80 hover:border-primary hover:text-primary hover:bg-primary/10 transition-colors">
                     <Link href="/admin/companies" className="inline-flex items-center">
                       <Building2 className="w-4 h-4 mr-2" />
                       Gerenciar Empresas
                     </Link>
                   </Button>
 
-                  <Button asChild variant="outline" className="font-heading font-semibold text-base justify-start min-w-[200px] border-gray-700 text-gray-300 hover:border-yellow-text hover:text-yellow-text hover:bg-yellow-text/10 transition-colors">
+                  <Button asChild variant="outline" className="font-sans font-semibold text-base justify-start min-w-[200px] border-border text-foreground/80 hover:border-primary hover:text-primary hover:bg-primary/10 transition-colors">
                     <Link href="/admin/dashboards" className="inline-flex items-center">
                       <LayoutDashboard className="w-4 h-4 mr-2" />
                       Gerenciar Dashboards
                     </Link>
                   </Button>
 
-                  <Button asChild variant="outline" className="font-heading font-semibold text-base justify-start min-w-[200px] border-gray-700 text-gray-300 hover:border-yellow-text hover:text-yellow-text hover:bg-yellow-text/10 transition-colors">
+                  <Button asChild variant="outline" className="font-sans font-semibold text-base justify-start min-w-[200px] border-border text-foreground/80 hover:border-primary hover:text-primary hover:bg-primary/10 transition-colors">
                     <Link href="/admin/resources" className="inline-flex items-center">
                       <FileText className="w-4 h-4 mr-2" />
                       Gerenciar Recursos
                     </Link>
                   </Button>
                 </div>
-                <div className="text-sm text-gray-500 pt-2 font-body">
+                <div className="text-sm text-muted-foreground/80 pt-2 font-sans">
                   {isMasterAdmin 
                     ? "Você tem acesso completo como Master Administrador." 
                     : "Você tem acesso de Administrador. Suas ações podem ser limitadas de acordo com as suas permissões."}
@@ -299,41 +289,41 @@ export default function AdminPage() {
           )}
 
           {/* Atividade Recente */}
-          <Card className="bg-[#1a1a1a] border border-yellow-500/20 shadow-lg shadow-yellow-500/5">
+          <Card className="bg-card border border-primary/20 shadow-lg shadow-primary/5">
             <CardHeader>
-              <CardTitle className="text-white flex items-center gap-2 font-heading">
-                <span className="text-yellow-text">📋</span> Atividade Recente
+              <CardTitle className="text-foreground flex items-center gap-2 font-sans">
+                <ListChecks className="h-5 w-5 text-primary" aria-hidden="true" /> Atividade Recente
               </CardTitle>
             </CardHeader>
             <CardContent>
               {loadingActivity ? (
                 <div className="flex items-center justify-center py-8">
-                  <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-yellow-text"></div>
+                  <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
                 </div>
               ) : recentActivity.length === 0 ? (
-                <p className="text-gray-400 text-center py-4 font-body">Nenhuma atividade registrada ainda.</p>
+                <p className="text-muted-foreground text-center py-4 font-sans">Nenhuma atividade registrada ainda.</p>
               ) : (
                 <div className="space-y-3">
                   {recentActivity.map((log) => (
-                    <div key={log.id} className="flex items-center gap-3 p-3 bg-[#2a2a2a] rounded-lg">
-                      <div className="flex-shrink-0 w-8 h-8 rounded-full bg-yellow-text/20 flex items-center justify-center">
-                        {log.action.includes("USER") && <UserPlus className="w-4 h-4 text-yellow-text" />}
-                        {log.action.includes("COMPANY") && <Building className="w-4 h-4 text-yellow-text" />}
-                        {log.action.includes("DASHBOARD") && <Layout className="w-4 h-4 text-yellow-text" />}
+                    <div key={log.id} className="flex items-center gap-3 p-3 bg-muted/50 rounded-lg">
+                      <div className="flex-shrink-0 w-8 h-8 rounded-full bg-primary/20 flex items-center justify-center">
+                        {log.action.includes("USER") && <UserPlus className="w-4 h-4 text-primary" />}
+                        {log.action.includes("COMPANY") && <Building className="w-4 h-4 text-primary" />}
+                        {log.action.includes("DASHBOARD") && <Layout className="w-4 h-4 text-primary" />}
                         {log.action.includes("DELETE") && <Trash2 className="w-4 h-4 text-red-400" />}
                       </div>
                       <div className="flex-1">
-                        <p className="text-white text-sm font-body">
-                          <span className="text-yellow-text font-medium">{log.actorName || 'Usuário'}</span>
+                        <p className="text-foreground text-sm font-sans">
+                          <span className="text-primary font-medium">{log.actorName || 'Usuário'}</span>
                           {' '}{actionLabels[log.action] || log.action}
-                          {log.targetName && <span className="text-gray-300"> → {log.targetName}</span>}
+                          {log.targetName && <span className="text-foreground/80"> → {log.targetName}</span>}
                         </p>
                         {(log.details?.email as string) && (
-                          <p className="text-gray-500 text-xs font-body">{log.details?.email as string}</p>
+                          <p className="text-muted-foreground/80 text-xs font-sans">{log.details?.email as string}</p>
                         )}
                       </div>
                       <div className="flex-shrink-0">
-                        <p className="text-gray-500 text-xs font-body">{formatRelativeTime(log.createdAt)}</p>
+                        <p className="text-muted-foreground/80 text-xs font-sans">{formatRelativeTime(log.createdAt)}</p>
                       </div>
                     </div>
                   ))}

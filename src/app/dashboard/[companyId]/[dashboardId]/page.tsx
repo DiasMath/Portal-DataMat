@@ -128,10 +128,10 @@ function CompanyDashboardEmbedPage() {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-screen w-screen bg-background">
+      <div className="mt-14 flex h-[calc(100vh-3.5rem)] w-full items-center justify-center bg-background">
         <div className="text-center space-y-4">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-yellow-text mx-auto" />
-          <p className="text-muted-foreground font-body text-sm">Carregando relatório...</p>
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto" />
+          <p className="text-muted-foreground font-sans text-sm">Carregando relatório...</p>
         </div>
       </div>
     );
@@ -139,7 +139,7 @@ function CompanyDashboardEmbedPage() {
 
   if (error) {
     return (
-      <div className="flex items-center justify-center h-screen w-screen bg-background">
+      <div className="mt-14 flex h-[calc(100vh-3.5rem)] w-full items-center justify-center bg-background">
         <div className="text-center space-y-6 max-w-md px-4">
           <div className="w-24 h-24 mx-auto rounded-full bg-gradient-to-br from-red-500/10 to-red-500/5 border border-red-500/20 flex items-center justify-center">
             <svg className="w-12 h-12 text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -147,12 +147,12 @@ function CompanyDashboardEmbedPage() {
             </svg>
           </div>
           <div className="space-y-2">
-            <h2 className="text-xl font-heading font-bold text-foreground">Acesso Restrito</h2>
-            <p className="text-muted-foreground font-body text-sm leading-relaxed">{error}</p>
+            <h2 className="text-xl font-sans font-bold text-foreground">Acesso Restrito</h2>
+            <p className="text-muted-foreground font-sans text-sm leading-relaxed">{error}</p>
           </div>
           <button
             onClick={() => window.history.back()}
-            className="px-6 py-2 rounded-lg border border-border text-muted-foreground hover:border-yellow-text hover:text-yellow-text transition-colors font-heading text-sm"
+            className="px-6 py-2 rounded-lg border border-border text-muted-foreground hover:border-primary hover:text-primary transition-colors font-sans text-sm"
           >
             Voltar
           </button>
@@ -163,7 +163,7 @@ function CompanyDashboardEmbedPage() {
 
   return (
     embedConfig && (
-      <div className="h-screen w-screen overflow-hidden relative">
+      <div className="relative mt-14 h-[calc(100vh-3.5rem)] w-full overflow-hidden">
         <PowerBIEmbed
           embedConfig={embedConfig}
           eventHandlers={new Map([

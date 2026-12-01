@@ -125,7 +125,7 @@ function CompanyResourcesPage() {
   if (loading) {
     return (
       <main className="flex min-h-screen items-center justify-center">
-        <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-yellow-text" />
+        <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-primary" />
       </main>
     );
   }
@@ -145,14 +145,14 @@ function CompanyResourcesPage() {
   }
 
   return (
-    <main className="px-4 pt-12 pb-8 md:px-8 bg-background">
+    <main className="brand-page px-4 pt-20 pb-10 md:px-8">
       <div className="space-y-6">
-<header className="flex items-center justify-between">
+        <header className="flex flex-col gap-4 border-l-2 border-primary pl-5 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-1">
-            <h1 className="text-2xl font-heading font-semibold">
+            <h1 className="text-2xl font-sans font-semibold">
               Recursos – {company?.name ?? "Empresa"}
             </h1>
-            <p className="text-sm text-muted-foreground font-body">
+            <p className="text-sm text-muted-foreground font-sans">
               Selecione um recurso para visualizar.
             </p>
           </div>
@@ -171,15 +171,15 @@ function CompanyResourcesPage() {
         {resources.length === 0 ? (
           <Card className="shadow-md">
             <CardHeader>
-              <CardTitle className="font-heading">Nenhum recurso cadastrado</CardTitle>
+              <CardTitle className="font-sans">Nenhum recurso cadastrado</CardTitle>
             </CardHeader>
           </Card>
         ) : (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 max-w-3xl">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {resources.map((resource) => (
               <Card
                 key={resource.id}
-                className="hover:shadow-lg hover:border-yellow-text cursor-pointer transition-all"
+                className="hover:shadow-lg hover:border-primary cursor-pointer transition-all"
                 onClick={() => window.open(resource.url, "_blank")}
               >
                 <CardHeader className="flex items-center gap-3">
@@ -190,11 +190,11 @@ function CompanyResourcesPage() {
                       <FileSpreadsheet className="h-4 w-4 text-green-500" />
                     )}
                   </span>
-                  <CardTitle className="text-base font-heading">{resource.name}</CardTitle>
+                  <CardTitle className="text-base font-sans">{resource.name}</CardTitle>
                 </CardHeader>
                 {resource.description && (
                   <div className="px-6 pb-4">
-                    <p className="text-sm text-gray-400 font-body line-clamp-2">
+                    <p className="text-sm text-muted-foreground font-sans line-clamp-2">
                       {resource.description}
                     </p>
                   </div>

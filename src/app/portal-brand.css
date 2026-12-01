@@ -1,0 +1,121 @@
+body.datamat-portal {
+  --background: #15161b;
+  --foreground: #f5f0e7;
+  --card: #242326;
+  --card-foreground: #f5f0e7;
+  --popover: #242326;
+  --popover-foreground: #f5f0e7;
+  --primary: #ffb03f;
+  --primary-foreground: #242326;
+  --secondary: #302e30;
+  --secondary-foreground: #f5f0e7;
+  --muted: #302e30;
+  --muted-foreground: #b9b6b1;
+  --accent: #373335;
+  --accent-foreground: #f5f0e7;
+  --border: rgba(245, 240, 231, 0.14);
+  --input: rgba(245, 240, 231, 0.18);
+  --ring: #ffb03f;
+  --yellow-text: #ffb03f;
+  --navbar: #171719;
+  --navbar-foreground: #f1e8d9;
+  color-scheme: dark;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-dm-sans), Arial, sans-serif;
+}
+
+body.datamat-portal :is(.font-heading, .font-body, .font-datamat, .font-sans) {
+  font-family: var(--font-dm-sans), Arial, sans-serif;
+}
+
+body.datamat-portal :is([data-slot="card-title"], [data-slot="dialog-title"], [data-slot="dropdown-menu-label"]) {
+  font-family: var(--font-dm-sans), Arial, sans-serif;
+}
+
+body.datamat-portal :is(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+}
+
+body.datamat-portal .brand-page {
+  min-height: 100vh;
+  background:
+    radial-gradient(circle at 92% 4%, rgba(255, 176, 63, 0.085), transparent 25rem),
+    var(--background);
+}
+
+body.datamat-portal .brand-page [data-slot="card"] {
+  border-color: var(--border);
+  background: var(--card);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.12);
+}
+
+body.datamat-portal .brand-page :is(a:hover [data-slot="card"], [data-slot="card"].cursor-pointer:hover) {
+  border-color: var(--primary);
+  transform: translateY(-2px);
+  box-shadow: 0 22px 56px rgba(0, 0, 0, 0.2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body.datamat-portal .brand-page [data-slot="card"] {
+    transition: none;
+  }
+}
+
+body.datamat-portal [data-slot="dialog-content"] {
+  border-color: var(--border);
+  background: var(--card);
+  color: var(--foreground);
+}
+
+body.datamat-portal .brand-login {
+  min-height: 100vh;
+  padding: 1.5rem;
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(circle at 22% 46%, rgba(255, 176, 63, 0.08), transparent 30rem),
+    var(--background);
+}
+
+body.datamat-portal .brand-login-story {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: #171719;
+}
+
+body.datamat-portal .brand-login-story::before,
+body.datamat-portal .brand-login-story::after {
+  content: "";
+  position: absolute;
+  width: 34rem;
+  height: 34rem;
+  border: 1px solid rgba(255, 176, 63, 0.14);
+  border-radius: 50%;
+  right: -18rem;
+  top: 16%;
+  pointer-events: none;
+}
+
+body.datamat-portal .brand-login-story::after {
+  width: 24rem;
+  height: 24rem;
+  right: -13rem;
+  top: 26%;
+  border-color: rgba(255, 176, 63, 0.22);
+  box-shadow: 0 0 90px rgba(255, 176, 63, 0.08);
+}
+
+@media (max-width: 767px) {
+  body.datamat-portal .brand-login {
+    padding: 0;
+    display: block;
+  }
+
+  body.datamat-portal .brand-login-story::before,
+  body.datamat-portal .brand-login-story::after {
+    right: -24rem;
+  }
+}

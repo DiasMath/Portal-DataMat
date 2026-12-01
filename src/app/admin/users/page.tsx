@@ -502,11 +502,11 @@ const renderPermissionsBlock = (isEditing: boolean) => {
 
     return (
       <div className="space-y-6 p-4 border rounded-md bg-muted/20">
-        <h4 className="font-heading font-semibold border-b pb-2">Permissões de Acesso</h4>
+        <h4 className="font-sans font-semibold border-b pb-2">Permissões de Acesso</h4>
         
         {/* SEÇÃO DASHBOARDS */}
         <div className="space-y-3">
-          <Label className="font-heading font-semibold text-yellow-text">Dashboards</Label>
+          <Label className="font-sans font-semibold text-primary">Dashboards</Label>
           
           {/* Checkbox acesso total */}
           <div className="flex items-center space-x-2">
@@ -528,15 +528,15 @@ const renderPermissionsBlock = (isEditing: boolean) => {
                 }
               }}
             />
-            <Label htmlFor={`dashFullAccess-${isEditing}`} className="font-body">
+            <Label htmlFor={`dashFullAccess-${isEditing}`} className="font-sans">
               Pode ver todos os dashboards de todas as empresas
             </Label>
           </div>
 
           {/* Se NÃO tem acesso total, mostrar seleção de empresas específicos */}
           {!hasFullDashboardAccess && (
-            <div className="pt-2 pl-6 space-y-3 border-l-2 border-yellow-500/30">
-              <Label className="text-sm text-gray-400">Selecione quais dashboards este usuário pode ver:</Label>
+            <div className="pt-2 pl-6 space-y-3 border-l-2 border-primary/30">
+              <Label className="text-sm text-muted-foreground">Selecione quais dashboards este usuário pode ver:</Label>
               <div className="max-h-60 overflow-y-auto space-y-3 border p-3 rounded-md bg-background">
                 {companies.map(company => {
                   const companyDashboards = dashboards.filter(d => d.companyId === company.id);
@@ -555,7 +555,7 @@ const renderPermissionsBlock = (isEditing: boolean) => {
                           checked={hasAccess} 
                           onCheckedChange={(c) => handleAllowedDashboardsType(isEditing, company.id, c ? "all" : "none")} 
                         />
-                        <Label htmlFor={`dashcomp-${company.id}-${isEditing}`} className="font-heading font-semibold">{company.name}</Label>
+                        <Label htmlFor={`dashcomp-${company.id}-${isEditing}`} className="font-sans font-semibold">{company.name}</Label>
                       </div>
                       
                       {hasAccess && (
@@ -594,7 +594,7 @@ const renderPermissionsBlock = (isEditing: boolean) => {
 
         {/* SEÇÃO RECURSOS */}
         <div className="space-y-3 pt-4 border-t">
-          <Label className="font-heading font-semibold text-green-400">Recursos</Label>
+          <Label className="font-sans font-semibold text-green-400">Recursos</Label>
           
           {/* Checkbox acesso total */}
           <div className="flex items-center space-x-2">
@@ -615,7 +615,7 @@ const renderPermissionsBlock = (isEditing: boolean) => {
                 }
               }}
             />
-            <Label htmlFor={`resFullAccess-${isEditing}`} className="font-body">
+            <Label htmlFor={`resFullAccess-${isEditing}`} className="font-sans">
               Pode ver todos os recursos de todas as empresas
             </Label>
           </div>
@@ -623,7 +623,7 @@ const renderPermissionsBlock = (isEditing: boolean) => {
           {/* Se NÃO tem acesso total, mostrar seleção de empresas específicos */}
           {!hasFullResourceAccess && (
             <div className="pt-2 pl-6 space-y-3 border-l-2 border-green-500/30">
-              <Label className="text-sm text-gray-400">Selecione quais recursos este usuário pode ver:</Label>
+              <Label className="text-sm text-muted-foreground">Selecione quais recursos este usuário pode ver:</Label>
               <div className="max-h-60 overflow-y-auto space-y-3 border p-3 rounded-md bg-background">
                 {companies.map(company => {
                   const companyResources = resources.filter(r => r.companyId === company.id);
@@ -642,7 +642,7 @@ const renderPermissionsBlock = (isEditing: boolean) => {
                           checked={hasAccess} 
                           onCheckedChange={(c) => handleAllowedResourcesType(isEditing, company.id, c ? "all" : "none")} 
                         />
-                        <Label htmlFor={`rescomp-${company.id}-${isEditing}`} className="font-heading font-semibold">{company.name}</Label>
+                        <Label htmlFor={`rescomp-${company.id}-${isEditing}`} className="font-sans font-semibold">{company.name}</Label>
                       </div>
                       
                       {hasAccess && (
@@ -682,7 +682,7 @@ const renderPermissionsBlock = (isEditing: boolean) => {
         {/* PERMISSÃO DE EDIÇÃO - apenas para admins */}
         {state.role === "admin" && (
           <div className="space-y-2 pt-4 border-t">
-            <Label className="font-heading font-semibold">Permissões de Administração</Label>
+            <Label className="font-sans font-semibold">Permissões de Administração</Label>
             <div className="flex items-center space-x-2">
               <Checkbox 
                 id={`canEdit-${isEditing}`} 
@@ -718,7 +718,7 @@ const renderPermissionsBlock = (isEditing: boolean) => {
   if (loading && users.length === 0) {
     return (
       <div className="flex items-center justify-center min-h-screen">
-        <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-yellow-text" />
+        <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-primary" />
       </div>
     );
   }
@@ -730,17 +730,17 @@ const renderPermissionsBlock = (isEditing: boolean) => {
 
   return (
     <ProtectedRoute>
-      <main className="container mx-auto px-4 pt-16 pb-8 md:px-8">
+      <main className="brand-page container mx-auto px-4 pt-20 pb-10 md:px-8">
         <div className="max-w-7xl mx-auto space-y-6">
           {/* Header */}
-          <Card className="bg-[#1a1a1a] border border-yellow-500/20 shadow-lg shadow-yellow-500/5">
+          <Card className="bg-card border border-primary/20 shadow-lg shadow-primary/5">
             <CardHeader>
-              <div className="flex justify-between items-center">
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <CardTitle className="text-2xl text-white">
+                  <CardTitle className="text-2xl text-foreground">
                     Gerenciamento de Usuários
                   </CardTitle>
-                  <p className="text-gray-400 mt-2">
+                  <p className="text-muted-foreground mt-2">
                     Gerencie usuários, suas permissões e acesso aos dashboards
                   </p>
                 </div>
@@ -750,12 +750,12 @@ const renderPermissionsBlock = (isEditing: boolean) => {
                   onOpenChange={setShowCreateModal}
                 >
                   <DialogTrigger asChild>
-                    <Button className="bg-yellow-text text-black hover:bg-yellow-text/90">
+                    <Button className="bg-primary text-primary-foreground hover:bg-primary/90">
                       <Plus className="w-4 h-4 mr-2" />
                       Novo Usuário
                     </Button>
                   </DialogTrigger>
-                  <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto bg-[#1a1a1a] border border-yellow-500/20">
+                  <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto bg-card border border-primary/20">
                     <DialogHeader>
                       <DialogTitle>Criar Novo Usuário</DialogTitle>
                       <DialogDescription>
@@ -914,7 +914,7 @@ const renderPermissionsBlock = (isEditing: boolean) => {
           </Card>
 
           {/* Users List */}
-          <Card className="bg-[#1a1a1a] border border-yellow-500/20 shadow-lg shadow-yellow-500/5">
+          <Card className="bg-card border border-primary/20 shadow-lg shadow-primary/5">
             <CardContent className="p-4">
               <div className="flex flex-wrap gap-3 items-center">
                 <Input
@@ -951,7 +951,7 @@ const renderPermissionsBlock = (isEditing: boolean) => {
                     variant="ghost"
                     size="sm"
                     onClick={() => { setCompanyFilter("all"); setStatusFilter("all"); setSearchQuery(""); }}
-                    className="text-gray-400 hover:text-white"
+                    className="text-muted-foreground hover:text-foreground"
                   >
                     Limpar filtros
                   </Button>
@@ -962,12 +962,12 @@ const renderPermissionsBlock = (isEditing: boolean) => {
               <Table>
                   <TableHeader>
                     <TableRow>
-                    <TableHead className="text-gray-300 text-left">Usuário</TableHead>
-                    <TableHead className="text-gray-300 text-center">Empresa</TableHead>
-                    <TableHead className="text-gray-300 text-center">Papel</TableHead>
-                    <TableHead className="text-gray-300 text-center">Status</TableHead>
-                    <TableHead className="text-gray-300 text-center">Último Acesso</TableHead>
-                    {isMasterAdmin && <TableHead className="text-gray-300 text-center">Ações</TableHead>}
+                    <TableHead className="text-foreground/80 text-left">Usuário</TableHead>
+                    <TableHead className="text-foreground/80 text-center">Empresa</TableHead>
+                    <TableHead className="text-foreground/80 text-center">Papel</TableHead>
+                    <TableHead className="text-foreground/80 text-center">Status</TableHead>
+                    <TableHead className="text-foreground/80 text-center">Último Acesso</TableHead>
+                    {isMasterAdmin && <TableHead className="text-foreground/80 text-center">Ações</TableHead>}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -997,12 +997,12 @@ const renderPermissionsBlock = (isEditing: boolean) => {
                       </TableCell>
                       <TableCell className="text-center">
                         <span
-                          className={`inline-flex px-2 py-1 text-xs font-body font-semibold rounded-full ${
+                          className={`inline-flex px-2 py-1 text-xs font-sans font-semibold rounded-full ${
                             user.role === "master_admin"
-                              ? "bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200"
+                              ? "bg-purple-400/15 text-purple-200"
                               : user.role === "admin"
-                              ? "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200"
-                              : "bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200"
+                              ? "bg-blue-400/15 text-blue-200"
+                              : "bg-muted text-muted-foreground"
                           }`}
                         >
                           {user.role === "master_admin" && "Master Admin"}
@@ -1013,12 +1013,12 @@ const renderPermissionsBlock = (isEditing: boolean) => {
                       <TableCell className="text-center">
                         <div className="flex items-center justify-center">
                           {user.authorized ? (
-                            <span className="inline-flex items-center px-2 py-1 text-xs font-body font-semibold rounded-full bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200">
+                            <span className="inline-flex items-center px-2 py-1 text-xs font-sans font-semibold rounded-full bg-green-400/15 text-green-300">
                               <Check className="w-3 h-3 mr-1" />
                               Autorizado
                             </span>
                           ) : (
-                            <span className="inline-flex items-center px-2 py-1 text-xs font-body font-semibold rounded-full bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200">
+                            <span className="inline-flex items-center px-2 py-1 text-xs font-sans font-semibold rounded-full bg-red-400/15 text-red-300">
                               <X className="w-3 h-3 mr-1" />
                               Não Autorizado
                             </span>
@@ -1068,7 +1068,7 @@ const renderPermissionsBlock = (isEditing: boolean) => {
 
       {/* Edit User Modal */}
       <Dialog open={showEditModal} onOpenChange={setShowEditModal}>
-        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto bg-[#1a1a1a] border border-yellow-500/20">
+        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto bg-card border border-primary/20">
           <DialogHeader>
             <DialogTitle>Editar Usuário</DialogTitle>
             <DialogDescription>{editingUser?.email}</DialogDescription>

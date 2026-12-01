@@ -5,12 +5,63 @@ import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
 import { UserNav } from "./UserNav";
+import { isPortalBrandPath } from "@/lib/portal-brand";
 
 export function Header() {
-  const { user } = useAuth();
+  const { user, userData, isAdmin, isMasterAdmin } = useAuth();
   const pathname = usePathname();
+  const branded = isPortalBrandPath(pathname);
 
-  const isDashboardOrResources = pathname.startsWith("/dashboard") || pathname.startsWith("/resources");
+  if (branded) {
+    const canAdmin = isAdmin || isMasterAdmin || userData?.permissions?.canEdit;
+    const canResources = isMasterAdmin || !!userData?.companyId || !!userData?.permissions?.allowedResources;
+    const links = [
+      ...(canAdmin ? [{ href: "/admin", label: "Administração" }] : []),
+      { href: "/dashboard", label: "Dashboards" },
+      ...(canResources ? [{ href: "/resources", label: "Recursos" }] : []),
+    ];
+
+    return (
+      <header className="fixed inset-x-0 top-0 z-50 border-b border-white/10 bg-[#171719]/95 text-[#f1e8d9] backdrop-blur-xl">
+        <div className="mx-auto flex h-14 w-full max-w-7xl items-center gap-6 px-4 md:px-8">
+          <Link href="/" aria-label="DATAMAT, início do Portal" className="flex shrink-0 items-center gap-3">
+            <Image
+              src="/brand/datamat-horizontal.svg"
+              alt="DATAMAT"
+              width={174}
+              height={35}
+              priority
+              className="h-8 w-auto max-w-[150px] sm:max-w-none"
+            />
+            <span className="hidden border-l border-white/15 pl-3 text-[10px] font-bold tracking-[0.22em] text-[#b9b6b1] lg:block">
+              PORTAL
+            </span>
+          </Link>
+          <nav aria-label="Navegação do Portal" className="ml-auto hidden items-center gap-1 sm:flex">
+            {links.map(({ href, label }) => {
+              const active = pathname === href || pathname.startsWith(href + "/");
+              return (
+                <Link
+                  key={href}
+                  href={href}
+                  aria-current={active ? "page" : undefined}
+                  className={
+                    "rounded-md px-3 py-2 text-sm font-medium transition-colors " +
+                    (active
+                      ? "bg-[#ffb03f]/10 text-[#ffb03f]"
+                      : "text-[#f1e8d9]/75 hover:bg-white/5 hover:text-[#ffb03f]")
+                  }
+                >
+                  {label}
+                </Link>
+              );
+            })}
+          </nav>
+          <div className="ml-auto sm:ml-2">{user && <UserNav branded />}</div>
+        </div>
+      </header>
+    );
+  }
 
   const baseClasses =
     "flex items-center justify-between px-6 border-b border-navbar-accent/20 bg-navbar backdrop-blur supports-[backdrop-filter]:bg-navbar/95";

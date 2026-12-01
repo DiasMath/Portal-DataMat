@@ -217,7 +217,7 @@ export default function CompaniesManagementPage() {
     return (
       <ProtectedRoute>
         <main className="flex min-h-screen items-center justify-center">
-          <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-yellow-text" />
+          <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-primary" />
         </main>
       </ProtectedRoute>
     );
@@ -230,14 +230,14 @@ export default function CompaniesManagementPage() {
 
   return (
     <ProtectedRoute>
-      <main className="container mx-auto px-4 pt-16 pb-8 md:px-8">
+      <main className="brand-page container mx-auto px-4 pt-20 pb-10 md:px-8">
         <div className="max-w-6xl mx-auto space-y-6">
-          <Card className="bg-[#1a1a1a] border border-yellow-500/20 shadow-lg shadow-yellow-500/5">
+          <Card className="bg-card border border-primary/20 shadow-lg shadow-primary/5">
             <CardHeader>
-              <div className="flex justify-between items-center">
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <CardTitle className="text-2xl text-white">Gerenciamento de Empresas</CardTitle>
-                  <CardDescription className="text-gray-400">
+                  <CardTitle className="text-2xl text-foreground">Gerenciamento de Empresas</CardTitle>
+                  <CardDescription className="text-muted-foreground">
                     Cadastre e gerencie os clientes (empresas) que possuem workspaces no Power BI.
                   </CardDescription>
                 </div>
@@ -246,12 +246,12 @@ export default function CompaniesManagementPage() {
                 {isMasterAdmin && (
                 <Dialog open={showCreateModal} onOpenChange={setShowCreateModal}>
                   <DialogTrigger asChild>
-                    <Button className="bg-yellow-text text-black hover:bg-yellow-text/90">
+                    <Button className="bg-primary text-primary-foreground hover:bg-primary/90">
                       <Plus className="w-4 h-4 mr-2" />
                       Nova Empresa
                     </Button>
                   </DialogTrigger>
-                  <DialogContent className="sm:max-w-md bg-[#1a1a1a] border border-yellow-500/20">
+                  <DialogContent className="sm:max-w-md bg-card border border-primary/20">
                     <DialogHeader>
                       <DialogTitle>Criar Nova Empresa</DialogTitle>
                       <DialogDescription>
@@ -333,24 +333,24 @@ export default function CompaniesManagementPage() {
             </CardHeader>
           </Card>
 
-          <Card className="bg-[#1a1a1a] border border-yellow-500/20 shadow-lg shadow-yellow-500/5">
+          <Card className="bg-card border border-primary/20 shadow-lg shadow-primary/5">
             <CardHeader>
-              <CardTitle className="text-white">Empresas Cadastradas</CardTitle>
+              <CardTitle className="text-foreground">Empresas Cadastradas</CardTitle>
             </CardHeader>
             <CardContent className="p-0">
               {companies.length === 0 ? (
-                <p className="p-4 text-sm text-gray-400">
+                <p className="p-4 text-sm text-muted-foreground">
                   Nenhuma empresa cadastrada até o momento.
                 </p>
               ) : (
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="text-gray-300 text-left">Empresa</TableHead>
-                      <TableHead className="text-gray-300 text-center">ID</TableHead>
-                      <TableHead className="text-gray-300 text-center">GroupId</TableHead>
-                      <TableHead className="text-gray-300 text-center">Status</TableHead>
-                      {isMasterAdmin && <TableHead className="text-gray-300 text-center w-[160px]">Ações</TableHead>}
+                      <TableHead className="text-foreground/80 text-left">Empresa</TableHead>
+                      <TableHead className="text-foreground/80 text-center">ID</TableHead>
+                      <TableHead className="text-foreground/80 text-center">GroupId</TableHead>
+                      <TableHead className="text-foreground/80 text-center">Status</TableHead>
+                      {isMasterAdmin && <TableHead className="text-foreground/80 text-center w-[160px]">Ações</TableHead>}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -411,7 +411,7 @@ export default function CompaniesManagementPage() {
 
       {/* Modal de edição de empresa */}
       <Dialog open={showEditModal} onOpenChange={setShowEditModal}>
-        <DialogContent className="sm:max-w-md bg-[#1a1a1a] border border-yellow-500/20">
+        <DialogContent className="sm:max-w-md bg-card border border-primary/20">
           <DialogHeader>
             <DialogTitle>Editar Empresa</DialogTitle>
             <DialogDescription>

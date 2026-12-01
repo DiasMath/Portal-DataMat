@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { CheckCircle2, AlertTriangle } from 'lucide-react';
 import Link from 'next/link';
+import Image from 'next/image';
 
 export default function ForgotPassword() {
   const [email, setEmail] = useState('');
@@ -68,9 +69,10 @@ export default function ForgotPassword() {
 
   if (emailSent) {
     return (
-      <main className="flex min-h-screen items-center justify-center p-4">
-        <Card className="w-full max-w-md">
+      <main className="brand-page flex min-h-screen items-center justify-center p-4">
+        <Card className="w-full max-w-md border-border bg-card">
           <CardHeader className="items-center text-center justify-items-center">
+            <Image src="/brand/datamat-horizontal.svg" alt="DATAMAT" width={174} height={35} className="mb-5 h-auto w-44" />
             <CheckCircle2 className="h-12 w-12 text-green-500" />
             <CardTitle className="text-2xl font-heading">Email Enviado!</CardTitle>
             <CardDescription className="font-body">
@@ -78,13 +80,13 @@ export default function ForgotPassword() {
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="rounded-md border border-yellow-200 bg-yellow-50 p-4 dark:border-yellow-900 dark:bg-yellow-950">
+            <div className="rounded-md border border-primary/20 bg-primary/10 p-4">
               <div className="flex">
                 <div className="flex-shrink-0">
-                  <AlertTriangle className="h-5 w-5 text-yellow-500" />
+                  <AlertTriangle className="h-5 w-5 text-primary" />
                 </div>
                 <div className="ml-3">
-                  <p className="text-sm text-yellow-700 dark:text-yellow-300 font-body">
+                  <p className="text-sm text-foreground/80 font-body">
                     Verifique sua caixa de entrada e também a pasta de spam.
                   </p>
                 </div>
@@ -107,9 +109,10 @@ export default function ForgotPassword() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center p-4">
-      <Card className="w-full max-w-md">
+    <main className="brand-page flex min-h-screen items-center justify-center p-4">
+      <Card className="w-full max-w-md border-border bg-card">
         <CardHeader className="text-center">
+          <Image src="/brand/datamat-horizontal.svg" alt="DATAMAT" width={174} height={35} className="mx-auto mb-5 h-auto w-44" />
           <CardTitle className="text-2xl font-heading">Esqueceu sua senha?</CardTitle>
           <CardDescription className="font-body">
             Sem problemas! Digite seu email e enviaremos um link para redefinir sua senha.

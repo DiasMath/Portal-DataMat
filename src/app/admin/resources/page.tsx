@@ -315,7 +315,7 @@ export default function ResourcesManagementPage() {
     return (
       <ProtectedRoute>
         <main className="flex min-h-screen items-center justify-center">
-          <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-yellow-text" />
+          <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-primary" />
         </main>
       </ProtectedRoute>
     );
@@ -327,14 +327,14 @@ export default function ResourcesManagementPage() {
 
   return (
     <ProtectedRoute>
-      <main className="container mx-auto px-4 pt-16 pb-8 md:px-8">
+      <main className="brand-page container mx-auto px-4 pt-20 pb-10 md:px-8">
         <div className="max-w-6xl mx-auto space-y-6">
-          <Card className="bg-[#1a1a1a] border border-gray-800">
+          <Card className="bg-card border border-border">
             <CardHeader>
-              <div className="flex justify-between items-center">
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <CardTitle className="text-2xl text-white font-heading">Gerenciamento de Recursos</CardTitle>
-                  <CardDescription className="text-gray-400 font-body">
+                  <CardTitle className="text-2xl text-foreground font-sans">Gerenciamento de Recursos</CardTitle>
+                  <CardDescription className="text-muted-foreground font-sans">
                     Cadastre e gerencie formulários Google e planilhas das empresas.
                   </CardDescription>
                 </div>
@@ -342,7 +342,7 @@ export default function ResourcesManagementPage() {
                 {canWriteResources && (
                 <Dialog open={showCreateModal} onOpenChange={setShowCreateModal}>
                   <DialogTrigger asChild>
-                    <Button className="bg-yellow-text text-black hover:bg-yellow-text/90">
+                    <Button className="bg-primary text-primary-foreground hover:bg-primary/90">
                       <Plus className="w-4 h-4 mr-2" />
                       Novo Recurso
                     </Button>
@@ -350,8 +350,8 @@ export default function ResourcesManagementPage() {
                   <DialogContent className="sm:max-w-[500px]">
                     <form onSubmit={handleCreateResource} className="space-y-4">
                       <DialogHeader>
-                        <DialogTitle className="font-heading">Criar Novo Recurso</DialogTitle>
-                        <DialogDescription className="font-body">
+                        <DialogTitle className="font-sans">Criar Novo Recurso</DialogTitle>
+                        <DialogDescription className="font-sans">
                           Adicione um novo formulário ou planilha.
                         </DialogDescription>
                       </DialogHeader>
@@ -468,9 +468,9 @@ export default function ResourcesManagementPage() {
             </CardHeader>
           </Card>
 
-          <Card className="bg-[#1a1a1a] border border-gray-800">
+          <Card className="bg-card border border-border">
             <CardHeader>
-              <CardTitle className="text-white font-heading">Recursos Cadastrados</CardTitle>
+              <CardTitle className="text-foreground font-sans">Recursos Cadastrados</CardTitle>
             </CardHeader>
             <CardContent className="p-4">
               <div className="flex flex-wrap gap-3 items-center">
@@ -508,7 +508,7 @@ export default function ResourcesManagementPage() {
                     variant="ghost"
                     size="sm"
                     onClick={() => { setCompanyFilter("all"); setStatusFilter("all"); setSearchQuery(""); }}
-                    className="text-gray-400 hover:text-white"
+                    className="text-muted-foreground hover:text-foreground"
                   >
                     Limpar filtros
                   </Button>
@@ -517,57 +517,57 @@ export default function ResourcesManagementPage() {
             </CardContent>
             <CardContent className="p-0">
               {filteredResources.length === 0 ? (
-                <p className="p-4 text-sm text-gray-400 font-body">
+                <p className="p-4 text-sm text-muted-foreground font-sans">
                   Nenhum recurso cadastrado até o momento.
                 </p>
               ) : (
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="text-gray-300 text-left">Recurso</TableHead>
-                      <TableHead className="text-gray-300 text-center">Tipo</TableHead>
-                      <TableHead className="text-gray-300 text-center">Empresa</TableHead>
-                      <TableHead className="text-gray-300 text-center">Status</TableHead>
-                      {canWriteResources && <TableHead className="text-gray-300 text-center w-[160px]">Ações</TableHead>}
+                      <TableHead className="text-foreground/80 text-left">Recurso</TableHead>
+                      <TableHead className="text-foreground/80 text-center">Tipo</TableHead>
+                      <TableHead className="text-foreground/80 text-center">Empresa</TableHead>
+                      <TableHead className="text-foreground/80 text-center">Status</TableHead>
+                      {canWriteResources && <TableHead className="text-foreground/80 text-center w-[160px]">Ações</TableHead>}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {filteredResources.map((resource) => (
                       <TableRow key={resource.id}>
-                        <TableCell className="text-white">
+                        <TableCell className="text-foreground">
                           <div className="flex items-center gap-2">
                             <FileText className="w-4 h-4 text-yellow-400" />
                             <a
                               href={resource.url}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="hover:text-yellow-text transition-colors flex items-center gap-2"
+                              className="hover:text-primary transition-colors flex items-center gap-2"
                             >
                               {resource.name}
                               <ExternalLink className="w-3 h-3" />
                             </a>
                           </div>
                           {resource.description && (
-                            <p className="text-xs text-gray-500 mt-1 font-body">
+                            <p className="text-xs text-muted-foreground/80 mt-1 font-sans">
                               {resource.description}
                             </p>
                           )}
                         </TableCell>
                         <TableCell className="text-center">
-                          <span className="inline-flex px-2 py-1 text-xs font-body rounded-full bg-gray-100 text-gray-800">
+                          <span className="inline-flex px-2 py-1 text-xs font-sans rounded-full bg-muted text-muted-foreground">
                             {resource.type}
                           </span>
                         </TableCell>
-                        <TableCell className="text-center text-gray-300 font-body">
+                        <TableCell className="text-center text-foreground/80 font-sans">
                           {getCompanyName(resource.companyId)}
                         </TableCell>
                         <TableCell className="text-center">
                           <button
                             onClick={() => handleToggleActive(resource)}
-                            className={`inline-flex px-2 py-1 text-xs font-body font-semibold rounded-full cursor-pointer transition-colors ${
+                            className={`inline-flex px-2 py-1 text-xs font-sans font-semibold rounded-full cursor-pointer transition-colors ${
                               resource.active
-                                ? "bg-green-100 text-green-800 hover:bg-green-200"
-                                : "bg-gray-100 text-gray-800 hover:bg-gray-200"
+                                ? "bg-green-400/15 text-green-300 hover:bg-green-400/25"
+                                : "bg-muted text-muted-foreground hover:bg-accent"
                             }`}
                           >
                             {resource.active ? "Ativo" : "Inativo"}
@@ -606,8 +606,8 @@ export default function ResourcesManagementPage() {
             <DialogContent className="sm:max-w-[500px]">
               <form onSubmit={handleUpdateResource} className="space-y-4">
                 <DialogHeader>
-                  <DialogTitle className="font-heading">Editar Recurso</DialogTitle>
-                  <DialogDescription className="font-body">
+                  <DialogTitle className="font-sans">Editar Recurso</DialogTitle>
+                  <DialogDescription className="font-sans">
                     Atualize as informações do recurso.
                   </DialogDescription>
                 </DialogHeader>

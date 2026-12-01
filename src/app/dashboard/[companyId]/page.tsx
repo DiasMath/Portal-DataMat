@@ -118,7 +118,7 @@ function CompanyDashboardsPage() {
   if (loading) {
     return (
       <main className="flex min-h-screen items-center justify-center">
-        <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-yellow-text" />
+        <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-primary" />
       </main>
     );
   }
@@ -138,14 +138,14 @@ function CompanyDashboardsPage() {
   }
 
   return (
-    <main className="px-4 pt-12 pb-8 md:px-8 bg-background">
+    <main className="brand-page px-4 pt-20 pb-10 md:px-8">
       <div className="space-y-6">
-        <header className="flex items-center justify-between">
+        <header className="flex flex-col gap-4 border-l-2 border-primary pl-5 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-1">
-            <h1 className="text-2xl font-heading font-semibold">
+            <h1 className="text-2xl font-sans font-semibold">
               Dashboards – {company?.name ?? "Empresa"}
             </h1>
-            <p className="text-sm text-muted-foreground font-body">
+            <p className="text-sm text-muted-foreground font-sans">
               Selecione um dashboard para visualizar o relatório do Power BI.
             </p>
           </div>
@@ -164,15 +164,15 @@ function CompanyDashboardsPage() {
         {dashboards.length === 0 ? (
           <Card className="shadow-md">
             <CardHeader>
-              <CardTitle className="font-heading">Nenhum dashboard cadastrado</CardTitle>
+              <CardTitle className="font-sans">Nenhum dashboard cadastrado</CardTitle>
             </CardHeader>
           </Card>
         ) : (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 max-w-3xl">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {dashboards.map((dashboard) => (
               <Card
                 key={dashboard.id}
-                className="hover:shadow-lg hover:border-yellow-text cursor-pointer transition-all"
+                className="hover:shadow-lg hover:border-primary cursor-pointer transition-all"
                 onClick={() =>
                   router.push(`/dashboard/${company!.id}/${dashboard.id}`)
                 }
@@ -181,7 +181,7 @@ function CompanyDashboardsPage() {
                   <span className="rounded-full bg-primary/10 p-2">
                     <BarChart3 className="h-4 w-4 text-primary" />
                   </span>
-                  <CardTitle className="text-base font-heading">{dashboard.name}</CardTitle>
+                  <CardTitle className="text-base font-sans">{dashboard.name}</CardTitle>
                 </CardHeader>
               </Card>
             ))}

@@ -304,7 +304,7 @@ export default function DashboardsManagementPage() {
     return (
       <ProtectedRoute>
         <main className="flex min-h-screen items-center justify-center">
-          <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-yellow-text" />
+          <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-primary" />
         </main>
       </ProtectedRoute>
     );
@@ -317,14 +317,14 @@ export default function DashboardsManagementPage() {
 
   return (
     <ProtectedRoute>
-      <main className="container mx-auto px-4 pt-16 pb-8 md:px-8">
+      <main className="brand-page container mx-auto px-4 pt-20 pb-10 md:px-8">
         <div className="max-w-6xl mx-auto space-y-6">
-          <Card className="bg-[#1a1a1a] border border-gray-800">
+          <Card className="bg-card border border-border">
             <CardHeader>
-              <div className="flex justify-between items-center">
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <CardTitle className="text-2xl text-white">Gerenciamento de Dashboards</CardTitle>
-                  <CardDescription className="text-gray-400">
+                  <CardTitle className="text-2xl text-foreground">Gerenciamento de Dashboards</CardTitle>
+                  <CardDescription className="text-muted-foreground">
                     Cadastre e gerencie dashboards associados aos workspaces das empresas.
                   </CardDescription>
                 </div>
@@ -334,12 +334,12 @@ export default function DashboardsManagementPage() {
                 {canWriteDashboards && (
                 <Dialog open={showCreateModal} onOpenChange={setShowCreateModal}>
                   <DialogTrigger asChild>
-                    <Button className="bg-yellow-text text-black hover:bg-yellow-text/90">
+                    <Button className="bg-primary text-primary-foreground hover:bg-primary/90">
                       <Plus className="w-4 h-4 mr-2" />
                       Novo Dashboard
                     </Button>
                   </DialogTrigger>
-                  <DialogContent className="sm:max-w-md bg-[#1a1a1a] border border-yellow-500/20">
+                  <DialogContent className="sm:max-w-md bg-card border border-primary/20">
                     <DialogHeader>
                       <DialogTitle>Criar Novo Dashboard</DialogTitle>
                       <DialogDescription>
@@ -458,9 +458,9 @@ export default function DashboardsManagementPage() {
             </CardHeader>
           </Card>
 
-          <Card className="bg-[#1a1a1a] border border-gray-800">
+          <Card className="bg-card border border-border">
             <CardHeader>
-              <CardTitle className="text-white">Dashboards Cadastrados</CardTitle>
+              <CardTitle className="text-foreground">Dashboards Cadastrados</CardTitle>
             </CardHeader>
             <CardContent className="p-4">
               <div className="flex flex-wrap gap-3 items-center">
@@ -498,7 +498,7 @@ export default function DashboardsManagementPage() {
                     variant="ghost"
                     size="sm"
                     onClick={() => { setCompanyFilter("all"); setStatusFilter("all"); setSearchQuery(""); }}
-                    className="text-gray-400 hover:text-white"
+                    className="text-muted-foreground hover:text-foreground"
                   >
                     Limpar filtros
                   </Button>
@@ -507,19 +507,19 @@ export default function DashboardsManagementPage() {
             </CardContent>
             <CardContent className="p-0">
               {filteredDashboards.length === 0 ? (
-                <p className="p-4 text-sm text-gray-400">
+                <p className="p-4 text-sm text-muted-foreground">
                   Nenhum dashboard cadastrado até o momento.
                 </p>
               ) : (
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="text-gray-300 text-left">Dashboard</TableHead>
-                      <TableHead className="text-gray-300 text-center">Empresa</TableHead>
-                      <TableHead className="text-gray-300 text-center">CompanyId</TableHead>
-                      <TableHead className="text-gray-300 text-center">ReportId</TableHead>
-                      <TableHead className="text-gray-300 text-center">Status</TableHead>
-                      {canWriteDashboards && <TableHead className="text-gray-300 text-center w-[160px]">Ações</TableHead>}
+                      <TableHead className="text-foreground/80 text-left">Dashboard</TableHead>
+                      <TableHead className="text-foreground/80 text-center">Empresa</TableHead>
+                      <TableHead className="text-foreground/80 text-center">CompanyId</TableHead>
+                      <TableHead className="text-foreground/80 text-center">ReportId</TableHead>
+                      <TableHead className="text-foreground/80 text-center">Status</TableHead>
+                      {canWriteDashboards && <TableHead className="text-foreground/80 text-center w-[160px]">Ações</TableHead>}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -604,7 +604,7 @@ export default function DashboardsManagementPage() {
 
       {/* Modal de edição de dashboard */}
       <Dialog open={showEditModal} onOpenChange={setShowEditModal}>
-        <DialogContent className="sm:max-w-md bg-[#1a1a1a] border border-yellow-500/20">
+        <DialogContent className="sm:max-w-md bg-card border border-primary/20">
           <DialogHeader>
             <DialogTitle>Editar Dashboard</DialogTitle>
             <DialogDescription>

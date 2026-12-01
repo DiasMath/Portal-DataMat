@@ -61,7 +61,7 @@ function MasterAdminResourcesView() {
   if (loading) {
     return (
       <main className="flex min-h-screen items-center justify-center">
-        <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-yellow-text" />
+        <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-primary" />
       </main>
     );
   }
@@ -75,8 +75,13 @@ function MasterAdminResourcesView() {
   }
 
   return (
-    <main className="min-h-screen px-4 pt-16 pb-8 md:px-8 bg-background">
-      <div className="max-w-4xl space-y-6">
+    <main className="brand-page min-h-screen px-4 pt-20 pb-10 md:px-8">
+      <div className="mx-auto max-w-6xl space-y-8">
+        <div className="border-l-2 border-primary pl-5">
+          <p className="text-xs font-bold uppercase tracking-[0.18em] text-primary">Materiais e ferramentas</p>
+          <h1 className="mt-2 text-3xl font-semibold tracking-tight text-foreground">Recursos</h1>
+          <p className="mt-2 text-sm text-muted-foreground">Escolha uma empresa para acessar seus recursos.</p>
+        </div>
         {companies.length === 0 ? (
           <Card className="shadow-md">
             <CardHeader>
@@ -84,14 +89,14 @@ function MasterAdminResourcesView() {
             </CardHeader>
           </Card>
         ) : (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 max-w-3xl">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {companies.map((company) => (
               <Link
                 key={company.id}
                 href={`/resources/${company.id}`}
                 className="block"
               >
-                <Card className="hover:shadow-lg hover:border-yellow-text cursor-pointer transition-all">
+                <Card className="hover:shadow-lg hover:border-primary cursor-pointer transition-all">
                   <CardHeader className="flex items-center gap-3">
                     <span className="rounded-full bg-primary/10 p-2">
                       <Building2 className="h-4 w-4 text-primary" />

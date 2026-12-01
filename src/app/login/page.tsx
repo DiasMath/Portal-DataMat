@@ -98,135 +98,117 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 md:p-8">
-      <div className="w-full max-w-7xl bg-[#1a1a1a] rounded-2xl md:rounded-3xl overflow-hidden shadow-2xl flex flex-col md:flex-row h-[90vh] md:h-[95vh] lg:h-[800px]">
-        
-        {/* Lado Esquerdo - Branding */}
-        <div className="md:w-1/2 bg-gradient-to-br from-[#1a1a1a] to-[#2a2a2a] p-8 md:p-16 flex flex-col justify-between relative overflow-hidden">
-          {/* Background pattern */}
-          <div className="absolute inset-0 opacity-10">
-            <div className="absolute top-0 left-0 w-32 h-32 md:w-40 md:h-40 bg-yellow-text rounded-full blur-3xl -translate-x-10 -translate-y-10"></div>
-            <div className="absolute bottom-0 right-0 w-40 h-40 md:w-60 md:h-60 bg-yellow-text rounded-full blur-3xl translate-x-20 translate-y-20"></div>
-          </div>
-          
-          <div className="relative z-10">
-            {/* Logo */}
-            <div className="w-16 h-16 md:w-24 md:h-24 mb-4 md:mb-8 rounded-xl md:rounded-2xl bg-[#FFB03F]/10 flex items-center justify-center overflow-hidden">
-              <Image
-                src="/logo.png"
-                alt="Datamat"
-                width={56}
-                height={56}
-                className="object-contain"
-              />
-            </div>
-            
-            {/* DATA MAT */}
-            <h1 className="text-4xl md:text-7xl font-datamat font-[700] tracking-tight">
-              <span className="text-white">DATA</span>
-              <span className="text-yellow-text">MAT</span>
+    <div className="brand-login">
+      <div className="grid w-full max-w-6xl overflow-hidden rounded-[28px] border border-white/10 bg-[#242326] shadow-[0_32px_100px_rgba(0,0,0,0.35)] md:min-h-[680px] md:grid-cols-[1.05fr_0.95fr]">
+        <section className="brand-login-story flex min-h-[330px] flex-col justify-between gap-12 p-7 sm:p-10 md:p-12">
+          <Image
+            src="/brand/datamat-horizontal.svg"
+            alt="DATAMAT"
+            width={225}
+            height={45}
+            priority
+            className="relative z-10 h-auto w-[190px] sm:w-[225px]"
+          />
+          <Image
+            src="/brand/datamat-symbol.svg"
+            alt=""
+            width={170}
+            height={170}
+            aria-hidden="true"
+            className="pointer-events-none absolute right-2 bottom-6 z-0 w-36 opacity-20 sm:w-44"
+          />
+          <div className="relative z-10 max-w-lg">
+            <p className="mb-4 flex items-center gap-2 text-xs font-bold tracking-[0.2em] text-primary uppercase">
+              <span className="h-0.5 w-5 bg-primary" />
+              Área do cliente
+            </p>
+            <h1 className="text-4xl leading-[1.06] font-semibold tracking-[-0.055em] text-foreground sm:text-5xl lg:text-6xl">
+              Clareza para <span className="text-primary">decidir.</span>
             </h1>
-            
-            {/* Divider */}
-            <div className="w-20 md:w-24 h-1 bg-yellow-text mt-4 md:mt-6 mb-4 md:mb-6"></div>
-            
-            {/* Slogan */}
-            <p className="text-base md:text-2xl text-gray-400">
-              <span className="text-white font-heading font-semibold">Do Dado à Decisão.</span>
+            <p className="mt-5 max-w-md text-sm leading-7 text-muted-foreground sm:text-base">
+              Seus relatórios, recursos e ferramentas de gestão em um só lugar.
             </p>
           </div>
+          <p className="relative z-10 text-xs tracking-[0.14em] text-muted-foreground uppercase">
+            DATAMAT · Inteligência para negócios
+          </p>
+        </section>
 
-          {/* Footer */}
-          <div className="relative z-10 mt-auto">
-            <p className="text-xs md:text-sm text-gray-500 max-w-[200px] md:max-w-xs font-body">
-              Transformamos dados em insights estratégicos para impulsionar o seu negócio.
+        <section className="flex flex-col justify-center px-7 py-12 sm:px-12 md:px-14">
+          <div className="mx-auto w-full max-w-sm">
+            <p className="mb-2 text-xs font-bold tracking-[0.18em] text-primary uppercase">
+              Acesso seguro
             </p>
-          </div>
-        </div>
+            <h2 className="text-3xl font-semibold tracking-tight text-foreground">Entrar no Portal</h2>
+            <p className="mt-2 text-sm text-muted-foreground">
+              Use seu e-mail e sua senha para continuar.
+            </p>
 
-        {/* Lado Direito - Formulário */}
-        <div className="md:w-1/2 p-6 md:p-12 flex flex-col justify-center">
-          <div className="max-w-md mx-auto w-full">
-            {/* Título */}
-            <div className="mb-6 md:mb-8">
-              <h2 className="text-2xl md:text-3xl font-heading font-[600] text-white mb-2">Entrar</h2>
-              <p className="text-sm md:text-base text-gray-400 font-body">Acesse o portal de dados da sua empresa.</p>
-            </div>
-
-            {/* Form */}
-            <form onSubmit={handleEmailPasswordLogin} className="space-y-4 md:space-y-6">
-              <div className="space-y-1 md:space-y-2">
-                <Label htmlFor="email" className="text-sm md:text-base text-gray-300 font-body">Email</Label>
+            <form onSubmit={handleEmailPasswordLogin} className="mt-9 space-y-5">
+              <div className="space-y-2">
+                <Label htmlFor="email" className="text-sm font-medium text-foreground">E-mail</Label>
                 <div className="relative">
-                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 md:w-5 md:h-5 text-gray-500" />
+                  <Mail className="absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
                   <Input
                     id="email"
                     type="email"
+                    autoComplete="email"
                     placeholder="seu@email.com"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     required
                     disabled={loading}
-                    className="pl-9 md:pl-10 bg-[#2a2a2a] border-gray-700 text-white placeholder:text-gray-500 focus:border-yellow-text focus:ring-yellow-text focus:ring-2 focus:ring-yellow-text/30 outline-none transition-all text-sm md:text-base py-2 md:py-2.5"
+                    className="h-12 border-white/15 bg-[#15161b] pl-10 text-foreground placeholder:text-muted-foreground/60 focus-visible:border-primary focus-visible:ring-primary/30"
                   />
                 </div>
               </div>
-              
-              <div className="space-y-1 md:space-y-2">
-                <Label htmlFor="password" className="text-sm md:text-base text-gray-300 font-body">Senha</Label>
+
+              <div className="space-y-2">
+                <Label htmlFor="password" className="text-sm font-medium text-foreground">Senha</Label>
                 <div className="relative">
-                  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 md:w-5 md:h-5 text-gray-500" />
+                  <Lock className="absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
                   <Input
                     id="password"
                     type={showPassword ? "text" : "password"}
+                    autoComplete="current-password"
                     placeholder="Sua senha"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     required
                     disabled={loading}
-                    className="pl-9 md:pl-10 pr-9 md:pr-10 bg-[#2a2a2a] border-gray-700 text-white placeholder:text-gray-500 focus:border-yellow-text focus:ring-yellow-text focus:ring-2 focus:ring-yellow-text/30 outline-none transition-all text-sm md:text-base py-2 md:py-2.5"
+                    className="h-12 border-white/15 bg-[#15161b] pr-11 pl-10 text-foreground placeholder:text-muted-foreground/60 focus-visible:border-primary focus-visible:ring-primary/30"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((prev) => !prev)}
-                    className="absolute inset-y-0 right-0 flex items-center pr-3 text-gray-500 hover:text-gray-300"
+                    className="absolute inset-y-0 right-0 flex items-center px-3.5 text-muted-foreground transition-colors hover:text-foreground"
                     aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"}
                   >
-                    {showPassword ? (
-                      <EyeOff className="w-4 h-4 md:w-5 md:h-5" />
-                    ) : (
-                      <Eye className="w-4 h-4 md:w-5 md:h-5" />
-                    )}
+                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
                 </div>
               </div>
 
-              <Button 
+              <Button
                 type="submit"
-                className="w-full bg-yellow-text text-black font-heading font-semibold py-2.5 md:py-3 text-sm md:text-lg hover:bg-yellow-text/90 transition-colors"
+                className="h-12 w-full bg-primary text-sm font-bold text-primary-foreground hover:bg-[#ffc36d]"
                 disabled={loading || !email || !password}
               >
                 {loading ? <>Entrando{dots}</> : "Entrar"}
               </Button>
-
               <div className="text-center">
-                <Link
-                  href="/forgot-password"
-                  className="text-xs md:text-sm text-gray-400 hover:text-yellow-text transition-colors"
-                >
+                <Link href="/forgot-password" className="text-sm text-muted-foreground underline-offset-4 transition-colors hover:text-primary hover:underline">
                   Esqueceu a senha?
                 </Link>
               </div>
             </form>
-
-            {/* Error Message */}
             {error && (
-              <div className="mt-4 md:mt-6 bg-red-500/10 border border-red-500/20 text-red-400 px-3 md:px-4 py-2 md:py-3 rounded-lg">
-                <p className="text-xs md:text-sm">{error}</p>
+              <div role="alert" className="mt-6 rounded-lg border border-red-400/25 bg-red-400/10 px-4 py-3 text-sm text-red-300">
+                {error}
               </div>
             )}
           </div>
-        </div>
+        </section>
       </div>
     </div>
   );
