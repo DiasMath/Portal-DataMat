@@ -57,12 +57,6 @@ body.datamat-portal .brand-page :is(a:hover [data-slot="card"], [data-slot="card
   box-shadow: 0 22px 56px rgba(0, 0, 0, 0.2);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  body.datamat-portal .brand-page [data-slot="card"] {
-    transition: none;
-  }
-}
-
 body.datamat-portal [data-slot="dialog-content"] {
   border-color: var(--border);
   background: var(--card);
@@ -408,12 +402,17 @@ body.datamat-portal .brand-login-label {
   font-weight: 650;
 }
 
+body.datamat-portal .brand-login-field {
+  border-radius: .7rem;
+}
+
 body.datamat-portal .brand-login-input {
   border: 1px solid #89837d;
   border-radius: .7rem;
   background: #302e30;
   color: #f5f0e7;
   box-shadow: none;
+  transition: border-color .18s ease;
 }
 
 body.datamat-portal .brand-login-input::placeholder {
@@ -421,9 +420,50 @@ body.datamat-portal .brand-login-input::placeholder {
 }
 
 body.datamat-portal .brand-login-input:focus {
-  border: 2px solid #dba654;
+  border-color: #a7a19a;
   outline: none;
   box-shadow: none;
+}
+
+body.datamat-portal .brand-login-focus-outline {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+body.datamat-portal .brand-login-focus-outline rect {
+  width: calc(100% - 2px);
+  height: calc(100% - 2px);
+  fill: none;
+  stroke: #ffb03f;
+  stroke-width: 2;
+  stroke-linecap: butt;
+  stroke-linejoin: round;
+}
+
+body.datamat-portal .brand-login-outline-enter {
+  stroke-dasharray: 0 100;
+  transition: none;
+}
+
+body.datamat-portal .brand-login-input:focus ~ .brand-login-focus-outline .brand-login-outline-enter {
+  stroke-dasharray: 100 100;
+  transition: stroke-dasharray .9s cubic-bezier(.25, .8, .25, 1);
+}
+
+body.datamat-portal .brand-login-outline-exit {
+  stroke-dasharray: 100 100;
+  stroke-dashoffset: -100;
+  transition: stroke-dashoffset .9s cubic-bezier(.25, .8, .25, 1);
+}
+
+body.datamat-portal .brand-login-input:focus ~ .brand-login-focus-outline .brand-login-outline-exit {
+  stroke-dashoffset: 0;
+  opacity: 0;
+  transition: none;
 }
 
 body.datamat-portal .brand-login-field-icon,
@@ -506,11 +546,5 @@ body.datamat-portal .brand-login-error {
 
   body.datamat-portal .brand-login-fields {
     margin-top: 2rem;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  body.datamat-portal .brand-login-transition-spinner {
-    animation: none;
   }
 }

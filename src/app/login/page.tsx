@@ -13,6 +13,15 @@ import { LoginHero } from "@/components/login/LoginHero";
 
 const isDev = process.env.NODE_ENV !== "production";
 
+function LoginFocusOutline() {
+  return (
+    <svg className="brand-login-focus-outline" aria-hidden="true" focusable="false">
+      <rect className="brand-login-outline-enter" x="1" y="1" rx="11" ry="11" pathLength="100" />
+      <rect className="brand-login-outline-exit" x="1" y="1" rx="11" ry="11" pathLength="100" />
+    </svg>
+  );
+}
+
 export default function LoginPage() {
   const { user, signInWithEmailPassword, isAuthorized, isAdmin, isMasterAdmin, loading: authLoading } = useAuth();
   const [error, setError] = useState("");
@@ -121,7 +130,7 @@ export default function LoginPage() {
                 <form onSubmit={handleEmailPasswordLogin} className="brand-login-fields space-y-5">
                   <div className="space-y-2">
                     <Label htmlFor="email" className="brand-login-label">E-mail</Label>
-                    <div className="relative">
+                    <div className="brand-login-field relative">
                       <Mail className="brand-login-field-icon absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2" aria-hidden="true" />
                       <Input
                         id="email"
@@ -134,12 +143,13 @@ export default function LoginPage() {
                         disabled={loading}
                         className="brand-login-input h-12 pl-10 focus-visible:ring-0 focus-visible:shadow-none focus-visible:outline-none"
                       />
+                      <LoginFocusOutline />
                     </div>
                   </div>
 
                   <div className="space-y-2">
                     <Label htmlFor="password" className="brand-login-label">Senha</Label>
-                    <div className="relative">
+                    <div className="brand-login-field relative">
                       <Lock className="brand-login-field-icon absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2" aria-hidden="true" />
                       <Input
                         id="password"
@@ -152,6 +162,7 @@ export default function LoginPage() {
                         disabled={loading}
                         className="brand-login-input h-12 pr-11 pl-10 focus-visible:ring-0 focus-visible:shadow-none focus-visible:outline-none"
                       />
+                      <LoginFocusOutline />
                       <button
                         type="button"
                         onClick={() => setShowPassword((prev) => !prev)}
