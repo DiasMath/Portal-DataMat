@@ -442,7 +442,7 @@ body.datamat-portal .brand-login-form {
 
 body.datamat-portal .brand-login-form-logo {
   display: block;
-  width: min(18rem, 82%);
+  width: min(20rem, 86%);
   height: auto;
   margin-inline: auto;
   margin-bottom: clamp(3rem, 8vh, 5rem);
