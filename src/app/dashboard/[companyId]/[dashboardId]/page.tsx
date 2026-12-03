@@ -6,7 +6,7 @@ import type { IEmbedConfiguration } from "powerbi-client";
 import { useParams } from "next/navigation";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { useAuth } from "@/contexts/AuthContext";
-import { BrandLoading } from "@/components/brand/BrandLoading";
+import { BrandLoadingGate } from "@/components/brand/BrandLoadingGate";
 
 // Desabilita pré-renderização estática desta página
 export const dynamic = "force-dynamic";
@@ -127,54 +127,48 @@ function CompanyDashboardEmbedPage() {
 
   }, [params?.companyId, params?.dashboardId, isMasterAdmin, userData]);
 
-  if (loading) {
-    return <BrandLoading label="Carregando relatório" />;
-  }
-
-  if (error) {
-    return (
-      <div className="mt-14 flex h-[calc(100vh-3.5rem)] w-full items-center justify-center bg-background">
-        <div className="text-center space-y-6 max-w-md px-4">
-          <div className="w-24 h-24 mx-auto rounded-full bg-gradient-to-br from-red-500/10 to-red-500/5 border border-red-500/20 flex items-center justify-center">
-            <svg className="w-12 h-12 text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L4.082 16.5c-.77.833.192 2.5 1.732 2.5z" />
-            </svg>
-          </div>
-          <div className="space-y-2">
-            <h2 className="text-xl font-sans font-bold text-foreground">Acesso Restrito</h2>
-            <p className="text-muted-foreground font-sans text-sm leading-relaxed">{error}</p>
-          </div>
-          <button
-            onClick={() => window.history.back()}
-            className="px-6 py-2 rounded-lg border border-border text-muted-foreground hover:border-primary hover:text-primary transition-colors font-sans text-sm"
-          >
-            Voltar
-          </button>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    embedConfig && (
-      <div className="relative mt-14 h-[calc(100vh-3.5rem)] w-full overflow-hidden">
-        <PowerBIEmbed
-          embedConfig={embedConfig}
-          eventHandlers={new Map([
-            [
-              "loaded",
-              () => {
-                if (isDev) {
-                  console.log("Relatório carregado.");
-                }
-              },
-            ],
-            ["error", (event?: { detail?: unknown }) => console.error("Erro do Power BI:", event?.detail)],
-          ])}
-          cssClassName="h-full w-full"
-        />
-      </div>
-    )
+    <BrandLoadingGate pending={loading} label="Carregando relatório">
+      {error ? (
+        <div className="mt-14 flex h-[calc(100vh-3.5rem)] w-full items-center justify-center bg-background">
+          <div className="text-center space-y-6 max-w-md px-4">
+            <div className="w-24 h-24 mx-auto rounded-full bg-gradient-to-br from-red-500/10 to-red-500/5 border border-red-500/20 flex items-center justify-center">
+              <svg className="w-12 h-12 text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L4.082 16.5c-.77.833.192 2.5 1.732 2.5z" />
+              </svg>
+            </div>
+            <div className="space-y-2">
+              <h2 className="text-xl font-sans font-bold text-foreground">Acesso Restrito</h2>
+              <p className="text-muted-foreground font-sans text-sm leading-relaxed">{error}</p>
+            </div>
+            <button
+              onClick={() => window.history.back()}
+              className="px-6 py-2 rounded-lg border border-border text-muted-foreground hover:border-primary hover:text-primary transition-colors font-sans text-sm"
+            >
+              Voltar
+            </button>
+          </div>
+        </div>
+      ) : embedConfig ? (
+        <div className="relative mt-14 h-[calc(100vh-3.5rem)] w-full overflow-hidden">
+          <PowerBIEmbed
+            embedConfig={embedConfig}
+            eventHandlers={new Map([
+              [
+                "loaded",
+                () => {
+                  if (isDev) {
+                    console.log("Relatório carregado.");
+                  }
+                },
+              ],
+              ["error", (event?: { detail?: unknown }) => console.error("Erro do Power BI:", event?.detail)],
+            ])}
+            cssClassName="h-full w-full"
+          />
+        </div>
+      ) : null}
+    </BrandLoadingGate>
   );
 }
 

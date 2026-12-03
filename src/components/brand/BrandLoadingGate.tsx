@@ -1,0 +1,60 @@
+"use client";
+
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { BrandLoading } from "./BrandLoading";
+
+type BrandLoadingGateProps = {
+  pending: boolean;
+  label: string;
+  children: ReactNode;
+  onFilled?: () => void;
+};
+
+export function BrandLoadingGate({ pending, label, children, onFilled }: BrandLoadingGateProps) {
+  const [holding, setHolding] = useState(pending);
+  const loaderRef = useRef<HTMLDivElement>(null);
+  const onFilledRef = useRef(onFilled);
+  const visible = pending || holding;
+
+  useEffect(() => {
+    onFilledRef.current = onFilled;
+  }, [onFilled]);
+
+  useEffect(() => {
+    if (pending) setHolding(true);
+  }, [pending]);
+
+  useEffect(() => {
+    if (!visible) return;
+
+    let frame = 0;
+    let filledSince: number | null = null;
+    const checkFill = (now: number) => {
+      const bars = loaderRef.current?.querySelectorAll<SVGRectElement>(".brand-loading-level");
+      const filled = bars?.length === 3 && Array.from(bars).every((bar) => {
+        const offset = new DOMMatrixReadOnly(getComputedStyle(bar).transform).m42;
+        return Math.abs(offset) < 0.5;
+      });
+
+      if (filled) {
+        filledSince ??= now;
+        if (now - filledSince >= 120) {
+          onFilledRef.current?.();
+          if (!pending) {
+            setHolding(false);
+            return;
+          }
+        }
+      } else {
+        filledSince = null;
+      }
+
+      frame = requestAnimationFrame(checkFill);
+    };
+
+    frame = requestAnimationFrame(checkFill);
+    return () => cancelAnimationFrame(frame);
+  }, [pending, visible]);
+
+  return visible ? <div ref={loaderRef}><BrandLoading label={label} /></div> : <>{children}</>;
+}

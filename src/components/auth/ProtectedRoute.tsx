@@ -1,9 +1,9 @@
 'use client';
 
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
-import { BrandLoading } from '@/components/brand/BrandLoading';
+import { BrandLoadingGate } from '@/components/brand/BrandLoadingGate';
 
 interface ProtectedRouteProps {
   children: ReactNode;
@@ -21,8 +21,9 @@ export const ProtectedRoute = ({
   requireAdmin = false,
   requireMasterAdmin = false,
 }: ProtectedRouteProps) => {
-  const { user, userData, loading, isAdmin, isMasterAdmin, isAuthorized, signOut } = useAuth();
+  const { user, loading, isAdmin, isMasterAdmin, isAuthorized, signOut } = useAuth();
   const router = useRouter();
+  const navigationStarted = useRef(false);
 
   // ==========================================
   // LÓGICA DE EXPIRAÇÃO ABSOLUTA DE 8 HORAS
@@ -54,63 +55,26 @@ export const ProtectedRoute = ({
     }
   }, [user, requireAuth, signOut, router]);
 
-  // ==========================================
-  // LÓGICA DE REDIRECIONAMENTO E PERMISSÕES
-  // ==========================================
+  const redirectPath = !requireAuth || loading ? null
+    : !user ? '/login'
+      : !isAuthorized ? '/unauthorized'
+        : requireMasterAdmin && !isMasterAdmin ? '/dashboard'
+          : requireAdmin && !isAdmin ? '/dashboard'
+            : null;
+
   useEffect(() => {
-    if (loading) return;
+    navigationStarted.current = false;
+  }, [redirectPath]);
 
-    if (requireAuth && !user) {
-      router.push('/login');
-      return;
-    }
+  const handleLoadingFilled = () => {
+    if (!redirectPath || navigationStarted.current) return;
+    navigationStarted.current = true;
+    router.push(redirectPath);
+  };
 
-    if (user && !isAuthorized) {
-      router.push('/unauthorized');
-      return;
-    }
-
-    if (requireMasterAdmin && !isMasterAdmin) {
-      router.push('/dashboard');
-      return;
-    }
-
-    if (requireAdmin && !isAdmin) {
-      router.push('/dashboard');
-      return;
-    }
-  }, [
-    user,
-    userData,
-    loading,
-    isAuthorized,
-    isAdmin,
-    isMasterAdmin,
-    requireAuth,
-    requireAdmin,
-    requireMasterAdmin,
-    router,
-  ]);
-
-  if (loading) {
-    return <BrandLoading label="Verificando seu acesso" />;
-  }
-
-  if (!requireAuth) {
-    return <>{children}</>;
-  }
-
-  if (!user || !isAuthorized) {
-    return null;
-  }
-
-  if (requireMasterAdmin && !isMasterAdmin) {
-    return null;
-  }
-
-  if (requireAdmin && !isAdmin) {
-    return null;
-  }
-
-  return <>{children}</>;
+  return (
+    <BrandLoadingGate pending={loading || Boolean(redirectPath)} label="Verificando seu acesso" onFilled={handleLoadingFilled}>
+      {children}
+    </BrandLoadingGate>
+  );
 };

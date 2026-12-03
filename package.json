@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "predev": "node scripts/prepare-duckdb-assets.mjs",
-    "dev": "next dev --turbopack",
+    "dev": "next dev --webpack",
     "prebuild": "node scripts/prepare-duckdb-assets.mjs",
     "build": "next build --webpack",
     "start": "next start",

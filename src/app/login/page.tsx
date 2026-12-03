@@ -6,14 +6,40 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/contexts/AuthContext";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { sendPasswordResetEmail } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { Eye, EyeOff, Mail, Lock } from "lucide-react";
 import { LoginHero } from "@/components/login/LoginHero";
-import { BrandLoading } from "@/components/brand/BrandLoading";
+import { BrandLoadingGate } from "@/components/brand/BrandLoadingGate";
 
 const isDev = process.env.NODE_ENV !== "production";
+
+type EmailCheckData = { exists?: boolean; error?: string };
+
+async function checkEmailRegistration(email: string) {
+  const response = await fetch('/api/users/check-email', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email }),
+  });
+  const contentType = response.headers.get('content-type') ?? '';
+  let data: EmailCheckData | null = null;
+
+  if (contentType.includes('json')) {
+    try {
+      data = await response.json() as EmailCheckData;
+    } catch {
+      // Uma resposta inválida não deve interromper a autenticação do Firebase.
+    }
+  }
+
+  if (isDev && !data) {
+    console.warn('[Login] Verificação de e-mail sem JSON válido:', response.status, contentType);
+  }
+
+  return { status: response.status, data };
+}
 
 function LoginFocusOutline() {
   return (
@@ -33,22 +59,15 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [mode, setMode] = useState<"login" | "reset" | "sent">("login");
   const [dots, setDots] = useState("");
+  const navigationStarted = useRef(false);
+  const navigationFallback = useRef<ReturnType<typeof setTimeout> | null>(null);
   const router = useRouter();
 
   useEffect(() => {
-    if (authLoading) return;
-
-    if (user && isAuthorized) {
-      const redirectPath = (isAdmin || isMasterAdmin) ? '/admin' : '/dashboard';
-      const timeoutId = setTimeout(() => {
-        window.location.href = redirectPath;
-      }, 2000);
-      router.push(redirectPath);
-      return () => clearTimeout(timeoutId);
-    } else if (user && !isAuthorized) {
-      router.push('/unauthorized');
-    }
-  }, [user, isAuthorized, router, isAdmin, isMasterAdmin, authLoading]);
+    return () => {
+      if (navigationFallback.current) clearTimeout(navigationFallback.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (!loading) { setDots(""); return; }
@@ -67,18 +86,17 @@ export default function LoginPage() {
     setError("");
 
     try {
-      const checkResponse = await fetch('/api/users/check-email', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email })
-      });
-
-      const checkData = await checkResponse.json();
+      const check = await checkEmailRegistration(email);
       if (isDev) {
-        console.log('[Login] Resposta da verificação:', checkResponse.status, checkData);
+        console.log('[Login] Resposta da verificação:', check.status, check.data);
       }
 
-      if (checkResponse.status === 404 && checkData.exists === false) {
+      if (check.status === 429) {
+        setError(check.data?.error ?? 'Muitas tentativas. Aguarde um momento e tente novamente.');
+        return;
+      }
+
+      if (check.status === 404 && check.data?.exists === false) {
         setError('Este email não está cadastrado no sistema. Entre em contato com a Datamat para solicitar acesso.');
         setLoading(false);
         return;
@@ -100,13 +118,12 @@ export default function LoginPage() {
     setError("");
 
     try {
-      const checkResponse = await fetch('/api/users/check-email', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email })
-      });
-      const checkData = await checkResponse.json();
-      if (checkResponse.status === 404 && checkData.exists === false) {
+      const check = await checkEmailRegistration(email);
+      if (check.status === 429) {
+        setError(check.data?.error ?? 'Muitas tentativas. Aguarde um momento e tente novamente.');
+        return;
+      }
+      if (check.status === 404 && check.data?.exists === false) {
         setError('Este email não está cadastrado no sistema. Entre em contato com a Datamat para solicitar acesso.');
         return;
       }
@@ -134,9 +151,24 @@ export default function LoginPage() {
     ? "Verificando sua sessão"
     : isAuthorized ? "Abrindo o Portal" : "Verificando seu acesso";
 
-  if (isTransitioning) return <BrandLoading label={transitionTitle} />;
+  const handleLoadingFilled = () => {
+    if (authLoading || !user || navigationStarted.current) return;
+    navigationStarted.current = true;
+
+    if (!isAuthorized) {
+      router.push('/unauthorized');
+      return;
+    }
+
+    const redirectPath = (isAdmin || isMasterAdmin) ? '/admin' : '/dashboard';
+    router.push(redirectPath);
+    navigationFallback.current = setTimeout(() => {
+      window.location.href = redirectPath;
+    }, 2000);
+  };
 
   return (
+    <BrandLoadingGate pending={isTransitioning} label={transitionTitle} onFilled={handleLoadingFilled}>
     <div className="brand-login">
       <main className="brand-login-shell">
         <LoginHero />
@@ -157,7 +189,7 @@ export default function LoginPage() {
                 </h1>
                 <p className="brand-login-form-description">
                   {mode === "login"
-                    ? "Use seu e-mail e sua senha para continuar."
+                    ? "Acesse o portal de dados da sua empresa."
                     : mode === "reset"
                       ? "Informe seu e-mail para receber um link de redefinição."
                       : <>Enviamos um link de redefinição para <strong>{email}</strong>.</>}
@@ -247,5 +279,6 @@ export default function LoginPage() {
         </section>
       </main>
     </div>
+    </BrandLoadingGate>
   );
 }

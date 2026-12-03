@@ -9,7 +9,7 @@ import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Building2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { BrandLoading } from "@/components/brand/BrandLoading";
+import { BrandLoadingGate } from "@/components/brand/BrandLoadingGate";
 import { BrandCardListSkeleton } from "@/components/brand/BrandCardListSkeleton";
 
 export const dynamic = "force-dynamic";
@@ -124,27 +124,27 @@ function DashboardPage() {
 
   const canViewList = isMasterAdmin || userData?.permissions?.canViewDashboardList;
   const hasInitiatedNav = useRef(false);
+  const redirectTarget = useRef<string | null>(null);
 
   // Redirect unificado — evita chamar router.replace/push durante render
   useEffect(() => {
     // Impede re-execução do effect após router.replace() (React strict mode / HMR)
     if (hasInitiatedNav.current) return;
     if (authLoading || !userData) return;
+    redirectTarget.current = null;
 
     const hasRedirectedThisSession = sessionStorage.getItem('dashboardRedirected');
 
     // Prioridade 1: Se tem defaultDashboardId, redirecionar para ele no primeiro acesso
     if (userData.defaultDashboardId && companyId && !hasRedirectedThisSession) {
       sessionStorage.setItem('dashboardRedirected', 'true');
-      hasInitiatedNav.current = true;
-      router.replace(`/dashboard/${companyId}/${userData.defaultDashboardId}`);
+      redirectTarget.current = `/dashboard/${companyId}/${userData.defaultDashboardId}`;
       return;
     }
 
     // Prioridade 2: Se não pode ver lista e tem companyId, redirecionar para a empresa
     if (!canViewList && companyId) {
-      hasInitiatedNav.current = true;
-      router.replace(`/dashboard/${companyId}`);
+      redirectTarget.current = `/dashboard/${companyId}`;
       return;
     }
 
@@ -152,32 +152,31 @@ function DashboardPage() {
     if (canViewList && userData.permissions?.allowedDashboards) {
       const allowedCompanies = Object.keys(userData.permissions.allowedDashboards);
       if (allowedCompanies.length === 1) {
-        hasInitiatedNav.current = true;
-        router.replace(`/dashboard/${allowedCompanies[0]}`);
+        redirectTarget.current = `/dashboard/${allowedCompanies[0]}`;
         return;
       }
     }
 
     const timer = window.setTimeout(() => setRedirecting(false), 0);
     return () => window.clearTimeout(timer);
-  }, [userData, companyId, authLoading]);
+  }, [userData, companyId, authLoading, canViewList]);
 
-  // A transição de acesso usa o símbolo da marca.
-  if (redirecting || authLoading) {
-    return <BrandLoading label="Abrindo dashboards" />;
-  }
+  const handleLoadingFilled = () => {
+    if (!redirectTarget.current || hasInitiatedNav.current) return;
+    hasInitiatedNav.current = true;
+    router.replace(redirectTarget.current);
+  };
 
-  if (canViewList) {
-    return <MasterAdminCompaniesView />;
-  }
-
-  // Utilizador operacional sem companyId
   return (
-    <main className="flex min-h-screen items-center justify-center">
-      <p className="text-sm text-muted-foreground">
-        Você não está associado a nenhuma empresa.
-      </p>
-    </main>
+    <BrandLoadingGate pending={redirecting || authLoading} label="Abrindo dashboards" onFilled={handleLoadingFilled}>
+      {canViewList ? <MasterAdminCompaniesView /> : (
+        <main className="flex min-h-screen items-center justify-center">
+          <p className="text-sm text-muted-foreground">
+            Você não está associado a nenhuma empresa.
+          </p>
+        </main>
+      )}
+    </BrandLoadingGate>
   );
 }
 
