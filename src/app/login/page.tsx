@@ -9,6 +9,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Eye, EyeOff, Mail, Lock } from "lucide-react";
+import { LoginHero } from "@/components/login/LoginHero";
 
 const isDev = process.env.NODE_ENV !== "production";
 
@@ -52,7 +53,7 @@ export default function LoginPage() {
     e.preventDefault();
     setLoading(true);
     setError("");
-    
+
     try {
       const checkResponse = await fetch('/api/users/check-email', {
         method: 'POST',
@@ -81,135 +82,110 @@ export default function LoginPage() {
     }
   };
 
-  if (authLoading) {
-    return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="animate-spin rounded-full h-16 w-16 border-b-2 border-yellow-text"></div>
-      </div>
-    );
-  }
-
-  if (user && isAuthorized) {
-    return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="animate-spin rounded-full h-16 w-16 border-b-2 border-yellow-text"></div>
-      </div>
-    );
-  }
+  const isTransitioning = authLoading || Boolean(user);
+  const transitionTitle = authLoading
+    ? "Verificando sua sessão"
+    : isAuthorized ? "Abrindo o Portal" : "Verificando seu acesso";
+  const transitionDescription = authLoading
+    ? "Só um instante enquanto confirmamos seu acesso."
+    : isAuthorized ? "Estamos preparando sua área de trabalho." : "Estamos conferindo suas permissões.";
 
   return (
     <div className="brand-login">
-      <div className="grid w-full max-w-6xl overflow-hidden rounded-[28px] border border-white/10 bg-[#242326] shadow-[0_32px_100px_rgba(0,0,0,0.35)] md:min-h-[680px] md:grid-cols-[1.05fr_0.95fr]">
-        <section className="brand-login-story flex min-h-[330px] flex-col justify-between gap-12 p-7 sm:p-10 md:p-12">
-          <Image
-            src="/brand/datamat-horizontal.svg"
-            alt="DATAMAT"
-            width={225}
-            height={45}
-            priority
-            className="relative z-10 h-auto w-[190px] sm:w-[225px]"
-          />
-          <Image
-            src="/brand/datamat-symbol.svg"
-            alt=""
-            width={170}
-            height={170}
-            aria-hidden="true"
-            className="pointer-events-none absolute right-2 bottom-6 z-0 w-36 opacity-20 sm:w-44"
-          />
-          <div className="relative z-10 max-w-lg">
-            <p className="mb-4 flex items-center gap-2 text-xs font-bold tracking-[0.2em] text-primary uppercase">
-              <span className="h-0.5 w-5 bg-primary" />
-              Área do cliente
-            </p>
-            <h1 className="text-4xl leading-[1.06] font-semibold tracking-[-0.055em] text-foreground sm:text-5xl lg:text-6xl">
-              Clareza para <span className="text-primary">decidir.</span>
-            </h1>
-            <p className="mt-5 max-w-md text-sm leading-7 text-muted-foreground sm:text-base">
-              Seus relatórios, recursos e ferramentas de gestão em um só lugar.
-            </p>
-          </div>
-          <p className="relative z-10 text-xs tracking-[0.14em] text-muted-foreground uppercase">
-            DATAMAT · Inteligência para negócios
-          </p>
-        </section>
+      <main className="brand-login-shell">
+        <LoginHero />
 
-        <section className="flex flex-col justify-center px-7 py-12 sm:px-12 md:px-14">
-          <div className="mx-auto w-full max-w-sm">
-            <p className="mb-2 text-xs font-bold tracking-[0.18em] text-primary uppercase">
-              Acesso seguro
-            </p>
-            <h2 className="text-3xl font-semibold tracking-tight text-foreground">Entrar no Portal</h2>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Use seu e-mail e sua senha para continuar.
-            </p>
-
-            <form onSubmit={handleEmailPasswordLogin} className="mt-9 space-y-5">
-              <div className="space-y-2">
-                <Label htmlFor="email" className="text-sm font-medium text-foreground">E-mail</Label>
-                <div className="relative">
-                  <Mail className="absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-                  <Input
-                    id="email"
-                    type="email"
-                    autoComplete="email"
-                    placeholder="seu@email.com"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    required
-                    disabled={loading}
-                    className="h-12 border-white/15 bg-[#15161b] pl-10 text-foreground placeholder:text-muted-foreground/60 focus-visible:border-primary focus-visible:ring-primary/30"
-                  />
-                </div>
+        <section className="brand-login-panel" aria-labelledby={isTransitioning ? "login-transition-title" : "login-form-title"}>
+          <div className="brand-login-form">
+            <Image
+              src="/brand/datamat-horizontal.svg"
+              alt="DATAMAT"
+              width={300}
+              height={59}
+              priority
+              className="brand-login-form-logo"
+            />
+            {isTransitioning ? (
+              <div className="brand-login-transition" role="status" aria-live="polite">
+                <span className="brand-login-transition-spinner" aria-hidden="true" />
+                <h1 id="login-transition-title" className="brand-login-form-title">{transitionTitle}</h1>
+                <p className="brand-login-form-description">{transitionDescription}</p>
               </div>
+            ) : (
+              <>
+                <h1 id="login-form-title" className="brand-login-form-title">Entrar no Portal</h1>
+                <p className="brand-login-form-description">
+                  Use seu e-mail e sua senha para continuar.
+                </p>
 
-              <div className="space-y-2">
-                <Label htmlFor="password" className="text-sm font-medium text-foreground">Senha</Label>
-                <div className="relative">
-                  <Lock className="absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-                  <Input
-                    id="password"
-                    type={showPassword ? "text" : "password"}
-                    autoComplete="current-password"
-                    placeholder="Sua senha"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
-                    disabled={loading}
-                    className="h-12 border-white/15 bg-[#15161b] pr-11 pl-10 text-foreground placeholder:text-muted-foreground/60 focus-visible:border-primary focus-visible:ring-primary/30"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    className="absolute inset-y-0 right-0 flex items-center px-3.5 text-muted-foreground transition-colors hover:text-foreground"
-                    aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"}
+                <form onSubmit={handleEmailPasswordLogin} className="brand-login-fields space-y-5">
+                  <div className="space-y-2">
+                    <Label htmlFor="email" className="brand-login-label">E-mail</Label>
+                    <div className="relative">
+                      <Mail className="brand-login-field-icon absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2" aria-hidden="true" />
+                      <Input
+                        id="email"
+                        type="email"
+                        autoComplete="email"
+                        placeholder="seu@email.com"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        required
+                        disabled={loading}
+                        className="brand-login-input h-12 pl-10 focus-visible:ring-0 focus-visible:shadow-none focus-visible:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="password" className="brand-login-label">Senha</Label>
+                    <div className="relative">
+                      <Lock className="brand-login-field-icon absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2" aria-hidden="true" />
+                      <Input
+                        id="password"
+                        type={showPassword ? "text" : "password"}
+                        autoComplete="current-password"
+                        placeholder="Sua senha"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        required
+                        disabled={loading}
+                        className="brand-login-input h-12 pr-11 pl-10 focus-visible:ring-0 focus-visible:shadow-none focus-visible:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        className="brand-login-show-password absolute inset-y-0 right-0 flex items-center px-3.5 transition-colors"
+                        aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"}
+                      >
+                        {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <Button
+                    type="submit"
+                    className="brand-login-submit h-12 w-full text-sm font-bold"
+                    disabled={loading || !email || !password}
                   >
-                    {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </button>
-                </div>
-              </div>
-
-              <Button
-                type="submit"
-                className="h-12 w-full bg-primary text-sm font-bold text-primary-foreground hover:bg-[#ffc36d]"
-                disabled={loading || !email || !password}
-              >
-                {loading ? <>Entrando{dots}</> : "Entrar"}
-              </Button>
-              <div className="text-center">
-                <Link href="/forgot-password" className="text-sm text-muted-foreground underline-offset-4 transition-colors hover:text-primary hover:underline">
-                  Esqueceu a senha?
-                </Link>
-              </div>
-            </form>
-            {error && (
-              <div role="alert" className="mt-6 rounded-lg border border-red-400/25 bg-red-400/10 px-4 py-3 text-sm text-red-300">
-                {error}
-              </div>
+                    {loading ? <>Entrando{dots}</> : "Entrar"}
+                  </Button>
+                  <div className="text-center">
+                    <Link href="/forgot-password" className="brand-login-forgot text-sm underline-offset-4 transition-colors hover:underline">
+                      Esqueceu a senha?
+                    </Link>
+                  </div>
+                </form>
+                {error && (
+                  <div id="login-error" role="alert" className="brand-login-error mt-6 rounded-lg border px-4 py-3 text-sm">
+                    {error}
+                  </div>
+                )}
+              </>
             )}
           </div>
         </section>
-      </div>
+      </main>
     </div>
   );
 }
