@@ -381,6 +381,12 @@ body.datamat-portal .brand-login-form-description {
   line-height: 1.6;
 }
 
+body.datamat-portal .brand-login-reset-note {
+  color: #d6d1c9;
+  font-size: .95rem;
+  line-height: 1.6;
+}
+
 body.datamat-portal .brand-login-transition-spinner {
   display: block;
   width: 2rem;
@@ -506,6 +512,11 @@ body.datamat-portal .brand-login-submit:disabled {
 body.datamat-portal .brand-login-forgot {
   color: #d6d1c9;
   font-weight: 550;
+}
+
+body.datamat-portal .brand-login-forgot:disabled {
+  cursor: wait;
+  opacity: .6;
 }
 
 body.datamat-portal .brand-login-error {

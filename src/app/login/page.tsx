@@ -7,7 +7,8 @@ import { Label } from "@/components/ui/label";
 import { useAuth } from "@/contexts/AuthContext";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import Link from "next/link";
+import { sendPasswordResetEmail } from "firebase/auth";
+import { auth } from "@/lib/firebase";
 import { Eye, EyeOff, Mail, Lock } from "lucide-react";
 import { LoginHero } from "@/components/login/LoginHero";
 
@@ -29,6 +30,7 @@ export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [mode, setMode] = useState<"login" | "reset" | "sent">("login");
   const [dots, setDots] = useState("");
   const router = useRouter();
 
@@ -91,6 +93,41 @@ export default function LoginPage() {
     }
   };
 
+  const handlePasswordReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    setError("");
+
+    try {
+      const checkResponse = await fetch('/api/users/check-email', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email })
+      });
+      const checkData = await checkResponse.json();
+      if (checkResponse.status === 404 && checkData.exists === false) {
+        setError('Este email não está cadastrado no sistema. Entre em contato com a Datamat para solicitar acesso.');
+        return;
+      }
+
+      await sendPasswordResetEmail(auth, email);
+      setMode("sent");
+    } catch (resetError: unknown) {
+      console.error('[Login] Erro ao enviar redefinição de senha:', resetError);
+      const code = (resetError as { code?: string })?.code;
+      setError(code === 'auth/invalid-email'
+        ? 'E-mail inválido. Confira o endereço e tente novamente.'
+        : 'Não foi possível enviar o link. Tente novamente.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const changeMode = (nextMode: "login" | "reset") => {
+    setError("");
+    setMode(nextMode);
+  };
+
   const isTransitioning = authLoading || Boolean(user);
   const transitionTitle = authLoading
     ? "Verificando sua sessão"
@@ -122,12 +159,31 @@ export default function LoginPage() {
               </div>
             ) : (
               <>
-                <h1 id="login-form-title" className="brand-login-form-title">Entrar no Portal</h1>
+                <h1 id="login-form-title" className="brand-login-form-title">
+                  {mode === "login" ? "Entrar no Portal" : mode === "reset" ? "Redefinir senha" : "Verifique seu e-mail"}
+                </h1>
                 <p className="brand-login-form-description">
-                  Use seu e-mail e sua senha para continuar.
+                  {mode === "login"
+                    ? "Use seu e-mail e sua senha para continuar."
+                    : mode === "reset"
+                      ? "Informe seu e-mail para receber um link de redefinição."
+                      : <>Enviamos um link de redefinição para <strong>{email}</strong>.</>}
                 </p>
 
-                <form onSubmit={handleEmailPasswordLogin} className="brand-login-fields space-y-5">
+                {mode === "sent" ? (
+                  <div className="brand-login-fields space-y-5">
+                    <p className="brand-login-reset-note" role="status">Confira também a pasta de spam.</p>
+                    <Button type="button" onClick={() => changeMode("login")} className="brand-login-submit h-12 w-full text-sm font-bold">
+                      Voltar ao login
+                    </Button>
+                    <div className="text-center">
+                      <button type="button" onClick={() => changeMode("reset")} className="brand-login-forgot text-sm underline-offset-4 transition-colors hover:underline">
+                        Não recebeu? Enviar novamente
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                <form onSubmit={mode === "login" ? handleEmailPasswordLogin : handlePasswordReset} className="brand-login-fields space-y-5">
                   <div className="space-y-2">
                     <Label htmlFor="email" className="brand-login-label">E-mail</Label>
                     <div className="brand-login-field relative">
@@ -147,7 +203,7 @@ export default function LoginPage() {
                     </div>
                   </div>
 
-                  <div className="space-y-2">
+                  {mode === "login" && <div className="space-y-2">
                     <Label htmlFor="password" className="brand-login-label">Senha</Label>
                     <div className="brand-login-field relative">
                       <Lock className="brand-login-field-icon absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2" aria-hidden="true" />
@@ -172,21 +228,22 @@ export default function LoginPage() {
                         {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                       </button>
                     </div>
-                  </div>
+                  </div>}
 
                   <Button
                     type="submit"
                     className="brand-login-submit h-12 w-full text-sm font-bold"
-                    disabled={loading || !email || !password}
+                    disabled={loading || !email || (mode === "login" && !password)}
                   >
-                    {loading ? <>Entrando{dots}</> : "Entrar"}
+                    {loading ? <>{mode === "login" ? "Entrando" : "Enviando"}{dots}</> : mode === "login" ? "Entrar" : "Enviar link"}
                   </Button>
                   <div className="text-center">
-                    <Link href="/forgot-password" className="brand-login-forgot text-sm underline-offset-4 transition-colors hover:underline">
-                      Esqueceu a senha?
-                    </Link>
+                    <button type="button" disabled={loading} onClick={() => changeMode(mode === "login" ? "reset" : "login")} className="brand-login-forgot text-sm underline-offset-4 transition-colors hover:underline">
+                      {mode === "login" ? "Esqueceu a senha?" : "Voltar ao login"}
+                    </button>
                   </div>
                 </form>
+                )}
                 {error && (
                   <div id="login-error" role="alert" className="brand-login-error mt-6 rounded-lg border px-4 py-3 text-sm">
                     {error}

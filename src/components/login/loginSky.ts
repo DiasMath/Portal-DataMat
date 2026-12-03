@@ -126,7 +126,7 @@ export function startSky(canvas: HTMLCanvasElement, still: boolean, density = 1)
         len: 90 + Math.random() * 60,
         t: 0,
       });
-      nextShot = now + 2500 + Math.random() * 3500;
+      nextShot = now + 2000 + Math.random() * 2000;
     }
     shots = shots.filter((s) => {
       s.t += 1;
