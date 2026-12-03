@@ -176,7 +176,7 @@ export function LoginHero() {
     });
 
     const run = async () => {
-      await sleep(2200);
+      await sleep(1600);
       while (!controller.signal.aborted) {
         for (let index = 0; index < heroPairs.length; index++) {
           if (controller.signal.aborted) return;
@@ -184,7 +184,7 @@ export function LoginHero() {
           const item = heroPairs[index];
           if (!pair) continue;
           await typeStatus(`› processando: ${item.problem.toLowerCase()}…`);
-          await sleep(550);
+          await sleep(350);
           if (controller.signal.aborted) return;
 
           const from = pair.getBoundingClientRect();
@@ -211,9 +211,9 @@ export function LoginHero() {
           );
           inbound?.cancel();
           await typeStatus(`✓ resolvido: ${item.solution.toLowerCase()}`);
-          await sleep(1600);
+          await sleep(700);
         }
-        await sleep(2500);
+        await sleep(1200);
         pairs.forEach((pair) => pair.classList.remove("is-solution"));
         status.textContent = "aguardando…";
         await sleep(1000);

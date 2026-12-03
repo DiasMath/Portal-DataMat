@@ -3,6 +3,7 @@
 import { useEffect, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
+import { BrandLoading } from '@/components/brand/BrandLoading';
 
 interface ProtectedRouteProps {
   children: ReactNode;
@@ -92,11 +93,7 @@ export const ProtectedRoute = ({
   ]);
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-yellow-text" />
-      </div>
-    );
+    return <BrandLoading label="Verificando seu acesso" />;
   }
 
   if (!requireAuth) {

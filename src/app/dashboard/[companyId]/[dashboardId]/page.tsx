@@ -6,6 +6,7 @@ import type { IEmbedConfiguration } from "powerbi-client";
 import { useParams } from "next/navigation";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { useAuth } from "@/contexts/AuthContext";
+import { BrandLoading } from "@/components/brand/BrandLoading";
 
 // Desabilita pré-renderização estática desta página
 export const dynamic = "force-dynamic";
@@ -127,14 +128,7 @@ function CompanyDashboardEmbedPage() {
   }, [params?.companyId, params?.dashboardId, isMasterAdmin, userData]);
 
   if (loading) {
-    return (
-      <div className="mt-14 flex h-[calc(100vh-3.5rem)] w-full items-center justify-center bg-background">
-        <div className="text-center space-y-4">
-          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary mx-auto" />
-          <p className="text-muted-foreground font-sans text-sm">Carregando relatório...</p>
-        </div>
-      </div>
-    );
+    return <BrandLoading label="Carregando relatório" />;
   }
 
   if (error) {

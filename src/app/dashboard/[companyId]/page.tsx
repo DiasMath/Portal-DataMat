@@ -9,6 +9,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { BarChart3, ArrowLeft } from "lucide-react";
+import { BrandCardListSkeleton } from "@/components/brand/BrandCardListSkeleton";
 
 interface Company {
   id: string;
@@ -116,11 +117,7 @@ function CompanyDashboardsPage() {
   }
 
   if (loading) {
-    return (
-      <main className="flex min-h-screen items-center justify-center">
-        <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-primary" />
-      </main>
-    );
+    return <BrandCardListSkeleton label="Carregando dashboards" />;
   }
 
   if (error) {

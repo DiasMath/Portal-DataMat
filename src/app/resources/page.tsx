@@ -1,5 +1,7 @@
 "use client";
 
+import { BrandCardListSkeleton } from "@/components/brand/BrandCardListSkeleton";
+
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { collection, getDocs, query, orderBy } from "firebase/firestore";
@@ -59,11 +61,7 @@ function MasterAdminResourcesView() {
   }, []);
 
   if (loading) {
-    return (
-      <main className="flex min-h-screen items-center justify-center">
-        <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-primary" />
-      </main>
-    );
+    return <BrandCardListSkeleton label="Carregando empresas" />;
   }
 
   if (error) {

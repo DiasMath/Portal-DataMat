@@ -11,6 +11,7 @@ import { sendPasswordResetEmail } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { Eye, EyeOff, Mail, Lock } from "lucide-react";
 import { LoginHero } from "@/components/login/LoginHero";
+import { BrandLoading } from "@/components/brand/BrandLoading";
 
 const isDev = process.env.NODE_ENV !== "production";
 
@@ -132,16 +133,15 @@ export default function LoginPage() {
   const transitionTitle = authLoading
     ? "Verificando sua sessão"
     : isAuthorized ? "Abrindo o Portal" : "Verificando seu acesso";
-  const transitionDescription = authLoading
-    ? "Só um instante enquanto confirmamos seu acesso."
-    : isAuthorized ? "Estamos preparando sua área de trabalho." : "Estamos conferindo suas permissões.";
+
+  if (isTransitioning) return <BrandLoading label={transitionTitle} />;
 
   return (
     <div className="brand-login">
       <main className="brand-login-shell">
         <LoginHero />
 
-        <section className="brand-login-panel" aria-labelledby={isTransitioning ? "login-transition-title" : "login-form-title"}>
+        <section className="brand-login-panel" aria-labelledby="login-form-title">
           <div className="brand-login-form">
             <Image
               src="/brand/datamat-horizontal.svg"
@@ -151,13 +151,6 @@ export default function LoginPage() {
               priority
               className="brand-login-form-logo"
             />
-            {isTransitioning ? (
-              <div className="brand-login-transition" role="status" aria-live="polite">
-                <span className="brand-login-transition-spinner" aria-hidden="true" />
-                <h1 id="login-transition-title" className="brand-login-form-title">{transitionTitle}</h1>
-                <p className="brand-login-form-description">{transitionDescription}</p>
-              </div>
-            ) : (
               <>
                 <h1 id="login-form-title" className="brand-login-form-title">
                   {mode === "login" ? "Entrar no Portal" : mode === "reset" ? "Redefinir senha" : "Verifique seu e-mail"}
@@ -250,7 +243,6 @@ export default function LoginPage() {
                   </div>
                 )}
               </>
-            )}
           </div>
         </section>
       </main>

@@ -1,5 +1,7 @@
 "use client";
 
+import { BrandCardListSkeleton } from "@/components/brand/BrandCardListSkeleton";
+
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { collection, doc, getDoc, getDocs, query, where } from "firebase/firestore";
@@ -123,11 +125,7 @@ function CompanyResourcesPage() {
   }
 
   if (loading) {
-    return (
-      <main className="flex min-h-screen items-center justify-center">
-        <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-primary" />
-      </main>
-    );
+    return <BrandCardListSkeleton label="Carregando recursos" />;
   }
 
   if (error) {

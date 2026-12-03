@@ -9,6 +9,8 @@ import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Building2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { BrandLoading } from "@/components/brand/BrandLoading";
+import { BrandCardListSkeleton } from "@/components/brand/BrandCardListSkeleton";
 
 export const dynamic = "force-dynamic";
 
@@ -65,11 +67,7 @@ function MasterAdminCompaniesView() {
   }, [isMasterAdmin]);
 
   if (loading) {
-    return (
-      <main className="flex min-h-screen items-center justify-center">
-        <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-primary" />
-      </main>
-    );
+    return <BrandCardListSkeleton label="Carregando empresas" />;
   }
 
   if (error) {
@@ -164,13 +162,9 @@ function DashboardPage() {
     return () => window.clearTimeout(timer);
   }, [userData, companyId, authLoading]);
 
-  // Se está a redirecionar ou a carregar, mostra spinner
+  // A transição de acesso usa o símbolo da marca.
   if (redirecting || authLoading) {
-    return (
-      <main className="flex min-h-screen items-center justify-center">
-        <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-primary" />
-      </main>
-    );
+    return <BrandLoading label="Abrindo dashboards" />;
   }
 
   if (canViewList) {

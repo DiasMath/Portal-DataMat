@@ -204,8 +204,14 @@ export default function AdminPage() {
               </CardHeader>
               <CardContent>
                 {loadingStats ? (
-                  <div className="flex items-center justify-center py-8">
-                    <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+                  <div className="grid grid-cols-2 gap-4" role="status" aria-label="Carregando estatísticas">
+                    {Array.from({ length: 4 }, (_, index) => (
+                      <div key={index} className="rounded-lg bg-muted/50 p-4" aria-hidden="true">
+                        <div className="brand-skeleton mx-auto mb-3 h-6 w-6 rounded" />
+                        <div className="brand-skeleton mx-auto mb-2 h-7 w-12 rounded" />
+                        <div className="brand-skeleton mx-auto h-3 w-20 rounded" />
+                      </div>
+                    ))}
                   </div>
                 ) : (
                   <div className="grid grid-cols-2 gap-4">
@@ -297,8 +303,13 @@ export default function AdminPage() {
             </CardHeader>
             <CardContent>
               {loadingActivity ? (
-                <div className="flex items-center justify-center py-8">
-                  <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
+                <div className="space-y-3" role="status" aria-label="Carregando atividade recente">
+                  {Array.from({ length: 3 }, (_, index) => (
+                    <div key={index} className="flex items-center gap-3 rounded-lg bg-muted/50 p-3" aria-hidden="true">
+                      <div className="brand-skeleton h-8 w-8 shrink-0 rounded-full" />
+                      <div className="brand-skeleton h-4 w-3/4 rounded" />
+                    </div>
+                  ))}
                 </div>
               ) : recentActivity.length === 0 ? (
                 <p className="text-muted-foreground text-center py-4 font-sans">Nenhuma atividade registrada ainda.</p>

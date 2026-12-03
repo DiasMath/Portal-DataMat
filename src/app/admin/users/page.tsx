@@ -1,5 +1,7 @@
 "use client";
 
+import { BrandTableSkeleton } from "@/components/brand/BrandTableSkeleton";
+
 import { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
@@ -716,11 +718,7 @@ const renderPermissionsBlock = (isEditing: boolean) => {
   }, [users, companyFilter, statusFilter, searchQuery, companies]);
 
   if (loading && users.length === 0) {
-    return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-primary" />
-      </div>
-    );
+    return <BrandTableSkeleton label="Carregando usuários" />;
   }
 
   // Enquanto avalia e redireciona, não renderiza a página administrativa

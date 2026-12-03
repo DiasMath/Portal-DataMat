@@ -1,5 +1,7 @@
 "use client";
 
+import { BrandTableSkeleton } from "@/components/brand/BrandTableSkeleton";
+
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
@@ -216,9 +218,7 @@ export default function CompaniesManagementPage() {
   if (loading && companies.length === 0) {
     return (
       <ProtectedRoute>
-        <main className="flex min-h-screen items-center justify-center">
-          <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-primary" />
-        </main>
+        <BrandTableSkeleton label="Carregando empresas" />
       </ProtectedRoute>
     );
   }
