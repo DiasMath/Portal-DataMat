@@ -27,7 +27,7 @@ function showLoginError(message: string) {
     icon: <CircleAlert className="h-5 w-5 text-[#ffb03f]" aria-hidden="true" />,
     style: {
       background: "#292528",
-      color: "#f5f0e7",
+      color: "#f1e8d9",
       border: "1px solid rgba(255, 176, 63, .26)",
       boxShadow: "0 18px 44px rgba(0, 0, 0, .36)",
       fontFamily: "var(--font-dm-sans), Arial, sans-serif",

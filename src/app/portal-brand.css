@@ -319,7 +319,7 @@ body.datamat-portal .brand-login-card-solution {
   border: 1px solid rgba(255, 225, 174, .28);
   background: rgba(41, 40, 42, .96);
   box-shadow: 0 14px 30px rgba(16, 18, 24, .25);
-  color: #e8e7e3;
+  color: #f1e8d9;
   font-size: .58rem;
   font-weight: 600;
   letter-spacing: .11em;
@@ -355,7 +355,7 @@ body.datamat-portal .brand-login-story-caption {
   z-index: 3;
   left: clamp(2rem, 4.5vw, 5rem);
   bottom: clamp(2rem, 4vw, 4rem);
-  color: #f5f0e7;
+  color: #f1e8d9;
   font-size: clamp(1.125rem, 1.6vw, 1.55rem);
   font-weight: 500;
   letter-spacing: -.035em;
@@ -431,7 +431,7 @@ body.datamat-portal .brand-login-panel {
   min-width: 0;
   min-height: 100svh;
   padding: clamp(2.25rem, 5vw, 5.5rem);
-  color: #f5f0e7;
+  color: #f1e8d9;
   color-scheme: dark;
   background:
     radial-gradient(ellipse at 50% 10%, rgba(255, 176, 63, .055), transparent 38%),
@@ -461,7 +461,7 @@ body.datamat-portal .brand-login-form-logo {
 }
 
 body.datamat-portal .brand-login-form-title {
-  color: #f5f0e7;
+  color: #f1e8d9;
   font-size: clamp(2rem, 2.6vw, 2.65rem);
   font-weight: 650;
   letter-spacing: -.055em;
@@ -486,7 +486,7 @@ body.datamat-portal .brand-login-fields {
 }
 
 body.datamat-portal .brand-login-label {
-  color: #f5f0e7;
+  color: #f1e8d9;
   font-size: .84rem;
   font-weight: 650;
 }
@@ -499,7 +499,7 @@ body.datamat-portal .brand-login-input {
   border: 1px solid #89837d;
   border-radius: .7rem;
   background: #302e30;
-  color: #f5f0e7;
+  color: #f1e8d9;
   box-shadow: none;
   transition: border-color .18s ease;
 }
