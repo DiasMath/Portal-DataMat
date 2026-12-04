@@ -41,12 +41,12 @@ const heroPairs = [
 ];
 
 const cardPlan = [
-  ["in", -70],
-  ["mid", 20],
-  ["in", 110],
-  ["mid", 200],
+  ["outer", -90],
+  ["middle", -45],
+  ["inner", 155],
+  ["outer", 50],
 ] as const;
-const cardLap = 600;
+const cardLap = 3600;
 
 export function LoginHero() {
   const sectionRef = useRef<HTMLElement>(null);
@@ -217,7 +217,21 @@ export function LoginHero() {
           await sleep(700);
         }
         await sleep(1200);
+        const exits = await Promise.all(pairs.map((pair, index) => animate(
+          pair,
+          [{ transform: "translateY(0)", opacity: 1 }, { transform: "translateY(28px)", opacity: 0 }],
+          { duration: 420, delay: index * 80, easing: "cubic-bezier(.4,0,1,1)", fill: "forwards" },
+        )));
+        if (controller.signal.aborted) return;
         pairs.forEach((pair) => pair.classList.remove("is-solution"));
+        const entrances = pairs.map((pair, index) => animate(
+          pair,
+          [{ transform: "translateY(-28px)", opacity: 0 }, { transform: "translateY(0)", opacity: 1 }],
+          { duration: 540, delay: index * 90, easing: "cubic-bezier(.16,1,.3,1)", fill: "both" },
+        ));
+        exits.forEach((animation) => animation?.cancel());
+        const entered = await Promise.all(entrances);
+        entered.forEach((animation) => animation?.cancel());
         statusIcon.textContent = "";
         status.textContent = "aguardando…";
         await sleep(1000);

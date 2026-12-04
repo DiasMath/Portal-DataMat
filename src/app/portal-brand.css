@@ -252,14 +252,19 @@ body.datamat-portal .brand-login-core-fill {
 body.datamat-portal .brand-login-card-lane {
   position: absolute;
   inset: 0;
-  width: 56%;
-  height: 56%;
+  width: 66%;
+  height: 66%;
   margin: auto;
 }
 
-body.datamat-portal .brand-login-card-lane.is-mid {
-  width: 65.5%;
-  height: 65.5%;
+body.datamat-portal .brand-login-card-lane.is-middle {
+  width: 79%;
+  height: 79%;
+}
+
+body.datamat-portal .brand-login-card-lane.is-outer {
+  width: 92%;
+  height: 92%;
 }
 
 body.datamat-portal .brand-login-card-arm,
