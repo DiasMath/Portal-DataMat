@@ -634,6 +634,42 @@ body.datamat-portal [data-sonner-toast].brand-login-toast [data-close-button] {
   color: #b9b6b1;
 }
 
+@media (min-width: 1024px) and (max-width: 1249px) {
+  body.datamat-portal .brand-login-story-art {
+    width: min(100%, calc(100svh - 4rem));
+  }
+
+  body.datamat-portal .brand-login-card-lane {
+    width: 100%;
+    height: 100%;
+  }
+
+  body.datamat-portal .brand-login-card-arm,
+  body.datamat-portal .brand-login-card-upright {
+    animation: none;
+  }
+
+  body.datamat-portal .brand-login-card-lane[data-card-index="0"] .brand-login-card-mount {
+    top: 8%;
+    left: 50%;
+  }
+
+  body.datamat-portal .brand-login-card-lane[data-card-index="1"] .brand-login-card-mount {
+    top: 18%;
+    left: 81%;
+  }
+
+  body.datamat-portal .brand-login-card-lane[data-card-index="2"] .brand-login-card-mount {
+    top: 68%;
+    left: 14%;
+  }
+
+  body.datamat-portal .brand-login-card-lane[data-card-index="3"] .brand-login-card-mount {
+    top: 86%;
+    left: 78%;
+  }
+}
+
 @media (max-width: 1023px) {
   body.datamat-portal .brand-login-shell {
     grid-template-columns: 1fr;

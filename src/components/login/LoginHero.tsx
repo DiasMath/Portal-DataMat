@@ -303,7 +303,7 @@ export function LoginHero() {
             animationDelay: `${(-phase * cardLap).toFixed(2)}s`,
           };
           return (
-            <div key={pair.problem} className={`brand-login-card-lane is-${lane}`}>
+            <div key={pair.problem} className={`brand-login-card-lane is-${lane}`} data-card-index={index}>
               <div className="brand-login-card-arm" style={timing}>
                 <div className="brand-login-card-mount">
                   <div className="brand-login-card-upright" style={timing}>
