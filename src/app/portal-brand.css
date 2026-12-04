@@ -354,7 +354,7 @@ body.datamat-portal .brand-login-story-caption {
   position: absolute;
   z-index: 3;
   left: clamp(2rem, 4.5vw, 5rem);
-  bottom: clamp(2rem, 4vw, 4rem);
+  bottom: clamp(1.8rem, 3.6vw, 3.6rem);
   color: #f1e8d9;
   font-size: clamp(1.125rem, 1.6vw, 1.55rem);
   font-weight: 500;
@@ -366,6 +366,7 @@ body.datamat-portal .brand-login-story-caption p {
   display: flex;
   align-items: center;
   gap: .7rem;
+  text-transform: uppercase;
 }
 
 body.datamat-portal .brand-login-story-caption p::before {
@@ -382,12 +383,21 @@ body.datamat-portal .brand-login-live {
   display: flex;
   align-items: center;
   min-height: 1.4rem;
-  margin-top: .65rem;
-  color: #aaa49e;
+  margin-top: .4rem;
+  color: #f0e7dc;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: .68rem;
+  font-size: .8rem;
   font-weight: 400;
   letter-spacing: .01em;
+}
+
+body.datamat-portal .brand-login-live-icon {
+  color: #ffb03f;
+  font-weight: 700;
+}
+
+body.datamat-portal .brand-login-live-icon:not(:empty) {
+  margin-right: .25rem;
 }
 
 body.datamat-portal .brand-login-live-caret {

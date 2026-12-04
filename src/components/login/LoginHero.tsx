@@ -52,14 +52,16 @@ export function LoginHero() {
   const sectionRef = useRef<HTMLElement>(null);
   const skyRef = useRef<HTMLCanvasElement>(null);
   const coreRef = useRef<HTMLDivElement>(null);
+  const statusIconRef = useRef<HTMLSpanElement>(null);
   const statusRef = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
     const section = sectionRef.current;
     const canvas = skyRef.current;
     const core = coreRef.current;
+    const statusIcon = statusIconRef.current;
     const status = statusRef.current;
-    if (!section || !canvas || !core || !status) return;
+    if (!section || !canvas || !core || !statusIcon || !status) return;
 
     // O mesmo céu do site, com menos estrelas para o painel menor do login.
     const sky = startSky(canvas, false, 0.55);
@@ -113,8 +115,9 @@ export function LoginHero() {
     });
 
     const typeStatus = async (message: string) => {
+      statusIcon.textContent = message[0];
       status.textContent = "";
-      for (const character of message) {
+      for (const character of message.slice(1).trimStart()) {
         if (controller.signal.aborted) return;
         status.textContent += character;
         await sleep(36);
@@ -210,11 +213,12 @@ export function LoginHero() {
             { duration: 800, easing: "cubic-bezier(.2,.8,.2,1)", fill: "backwards" },
           );
           inbound?.cancel();
-          await typeStatus(`✓ resolvido: ${item.solution.toLowerCase()}`);
+          await typeStatus(`✓ resolvido: ${item.solution.toLowerCase()}!`);
           await sleep(700);
         }
         await sleep(1200);
         pairs.forEach((pair) => pair.classList.remove("is-solution"));
+        statusIcon.textContent = "";
         status.textContent = "aguardando…";
         await sleep(1000);
       }
@@ -307,6 +311,7 @@ export function LoginHero() {
       <div className="brand-login-story-caption">
         <p>Do dado à decisão.</p>
         <span className="brand-login-live" aria-hidden="true">
+          <span ref={statusIconRef} className="brand-login-live-icon" />
           <span ref={statusRef}>aguardando…</span>
           <span className="brand-login-live-caret" />
         </span>
