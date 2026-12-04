@@ -449,7 +449,7 @@ body.datamat-portal .brand-login-panel {
   color: #f1e8d9;
   color-scheme: dark;
   background:
-    radial-gradient(ellipse at 50% 10%, rgba(255, 176, 63, .055), transparent 38%),
+    radial-gradient(ellipse 90% 125% at 50% 8%, rgba(255, 176, 63, .06), rgba(255, 176, 63, .032) 58%, transparent 100%),
     linear-gradient(155deg, #29272a 0%, #242326 52%, #202023 100%);
 }
 
