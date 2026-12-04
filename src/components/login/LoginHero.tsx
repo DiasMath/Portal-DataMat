@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowUpRight } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type CSSProperties } from "react";
 import { startSky } from "./loginSky";
 import { SYMBOL_BARS } from "./symbolBars";
 
@@ -41,12 +41,11 @@ const heroPairs = [
 ];
 
 const cardPlan = [
-  ["outer", -90],
-  ["middle", -45],
-  ["inner", 155],
-  ["outer", 50],
+  ["outer", -90, 6],
+  ["middle", -47, 4],
+  ["inner", 180, 3],
+  ["outer", 53, 5],
 ] as const;
-const cardLap = 3600;
 
 export function LoginHero() {
   const sectionRef = useRef<HTMLElement>(null);
@@ -296,17 +295,19 @@ export function LoginHero() {
           </svg>
         </div>
         {heroPairs.map((pair, index) => {
-          const [lane, degrees] = cardPlan[index];
-          const phase = (((degrees % 360) + 360) % 360) / 360;
-          const timing = {
-            animationDuration: `${cardLap}s`,
-            animationDelay: `${(-phase * cardLap).toFixed(2)}s`,
-          };
+          const [lane, degrees, sweep] = cardPlan[index];
+          const motion = {
+            "--card-arc-from": `${degrees - sweep}deg`,
+            "--card-arc-to": `${degrees + sweep}deg`,
+            "--card-counter-from": `${-degrees + sweep}deg`,
+            "--card-counter-to": `${-degrees - sweep}deg`,
+            "--card-motion-delay": `${-index * 11}s`,
+          } as CSSProperties;
           return (
-            <div key={pair.problem} className={`brand-login-card-lane is-${lane}`} data-card-index={index}>
-              <div className="brand-login-card-arm" style={timing}>
+            <div key={pair.problem} className={`brand-login-card-lane is-${lane}`} style={motion}>
+              <div className="brand-login-card-arm">
                 <div className="brand-login-card-mount">
-                  <div className="brand-login-card-upright" style={timing}>
+                  <div className="brand-login-card-upright">
                     <div className="brand-login-card-bob">
                       <div className="brand-login-card-pair">
                         <span className="brand-login-card-problem">{pair.problem}</span>
