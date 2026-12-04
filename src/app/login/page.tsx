@@ -9,11 +9,31 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { sendPasswordResetEmail } from "firebase/auth";
 import { auth } from "@/lib/firebase";
-import { Eye, EyeOff, Mail, Lock } from "lucide-react";
+import { CircleAlert, Eye, EyeOff, Mail, Lock } from "lucide-react";
+import { toast } from "sonner";
 import { LoginHero } from "@/components/login/LoginHero";
 import { BrandLoadingGate } from "@/components/brand/BrandLoadingGate";
 
 const isDev = process.env.NODE_ENV !== "production";
+
+function showLoginError(message: string) {
+  toast.error(message, {
+    id: "login-error",
+    position: "top-right",
+    duration: 8000,
+    closeButton: true,
+    className: "brand-login-toast",
+    richColors: false,
+    icon: <CircleAlert className="h-5 w-5 text-[#ffb03f]" aria-hidden="true" />,
+    style: {
+      background: "#292528",
+      color: "#f5f0e7",
+      border: "1px solid rgba(255, 176, 63, .26)",
+      boxShadow: "0 18px 44px rgba(0, 0, 0, .36)",
+      fontFamily: "var(--font-dm-sans), Arial, sans-serif",
+    },
+  });
+}
 
 type EmailCheckData = { exists?: boolean; error?: string };
 
@@ -52,7 +72,6 @@ function LoginFocusOutline() {
 
 export default function LoginPage() {
   const { user, signInWithEmailPassword, isAuthorized, isAdmin, isMasterAdmin, loading: authLoading } = useAuth();
-  const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -83,7 +102,7 @@ export default function LoginPage() {
   const handleEmailPasswordLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
-    setError("");
+    toast.dismiss("login-error");
 
     try {
       const check = await checkEmailRegistration(email);
@@ -92,12 +111,12 @@ export default function LoginPage() {
       }
 
       if (check.status === 429) {
-        setError(check.data?.error ?? 'Muitas tentativas. Aguarde um momento e tente novamente.');
+        showLoginError(check.data?.error ?? 'Muitas tentativas. Aguarde um momento e tente novamente.');
         return;
       }
 
       if (check.status === 404 && check.data?.exists === false) {
-        setError('Este email não está cadastrado no sistema. Entre em contato com a Datamat para solicitar acesso.');
+        showLoginError('Este email não está cadastrado no sistema. Entre em contato com a Datamat para solicitar acesso.');
         setLoading(false);
         return;
       }
@@ -106,7 +125,7 @@ export default function LoginPage() {
     } catch (error: unknown) {
       console.error('[Login] Erro no login:', error);
       const errorMessage = error instanceof Error ? error.message : "Falha no login com email/senha.";
-      setError(errorMessage);
+      showLoginError(errorMessage);
     } finally {
       setLoading(false);
     }
@@ -115,16 +134,16 @@ export default function LoginPage() {
   const handlePasswordReset = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
-    setError("");
+    toast.dismiss("login-error");
 
     try {
       const check = await checkEmailRegistration(email);
       if (check.status === 429) {
-        setError(check.data?.error ?? 'Muitas tentativas. Aguarde um momento e tente novamente.');
+        showLoginError(check.data?.error ?? 'Muitas tentativas. Aguarde um momento e tente novamente.');
         return;
       }
       if (check.status === 404 && check.data?.exists === false) {
-        setError('Este email não está cadastrado no sistema. Entre em contato com a Datamat para solicitar acesso.');
+        showLoginError('Este email não está cadastrado no sistema. Entre em contato com a Datamat para solicitar acesso.');
         return;
       }
 
@@ -133,7 +152,7 @@ export default function LoginPage() {
     } catch (resetError: unknown) {
       console.error('[Login] Erro ao enviar redefinição de senha:', resetError);
       const code = (resetError as { code?: string })?.code;
-      setError(code === 'auth/invalid-email'
+      showLoginError(code === 'auth/invalid-email'
         ? 'E-mail inválido. Confira o endereço e tente novamente.'
         : 'Não foi possível enviar o link. Tente novamente.');
     } finally {
@@ -142,7 +161,7 @@ export default function LoginPage() {
   };
 
   const changeMode = (nextMode: "login" | "reset") => {
-    setError("");
+    toast.dismiss("login-error");
     setMode(nextMode);
   };
 
@@ -268,11 +287,6 @@ export default function LoginPage() {
                     </button>
                   </div>
                 </form>
-                )}
-                {error && (
-                  <div id="login-error" role="alert" className="brand-login-error mt-6 rounded-lg border px-4 py-3 text-sm">
-                    {error}
-                  </div>
                 )}
               </>
           </div>

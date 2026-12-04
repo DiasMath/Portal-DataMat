@@ -424,6 +424,7 @@ body.datamat-portal .brand-login-story.is-paused .brand-login-live-caret {
 }
 
 body.datamat-portal .brand-login-panel {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -432,7 +433,18 @@ body.datamat-portal .brand-login-panel {
   padding: clamp(2.25rem, 5vw, 5.5rem);
   color: #f5f0e7;
   color-scheme: dark;
-  background: #242326;
+  background:
+    radial-gradient(ellipse at 50% 10%, rgba(255, 176, 63, .055), transparent 38%),
+    linear-gradient(155deg, #29272a 0%, #242326 52%, #202023 100%);
+}
+
+body.datamat-portal .brand-login-panel::before {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 1px;
+  content: "";
+  pointer-events: none;
+  background: linear-gradient(to bottom, transparent, rgba(255, 176, 63, .18) 24%, rgba(255, 176, 63, .12) 76%, transparent);
 }
 
 body.datamat-portal .brand-login-form {
@@ -445,7 +457,7 @@ body.datamat-portal .brand-login-form-logo {
   width: min(20rem, 86%);
   height: auto;
   margin-inline: auto;
-  margin-bottom: clamp(3rem, 8vh, 5rem);
+  margin-bottom: clamp(2.4rem, 6vh, 3.75rem);
 }
 
 body.datamat-portal .brand-login-form-title {
@@ -590,10 +602,21 @@ body.datamat-portal .brand-login-forgot:disabled {
   opacity: .6;
 }
 
-body.datamat-portal .brand-login-error {
-  border-color: rgba(239, 181, 174, .4);
-  background: rgba(140, 47, 36, .18);
-  color: #f8c2bc;
+body.datamat-portal [data-sonner-toast].brand-login-toast {
+  padding-right: 2.75rem;
+  border-radius: .75rem;
+  font-size: .875rem;
+  line-height: 1.45;
+}
+
+body.datamat-portal [data-sonner-toast].brand-login-toast [data-close-button] {
+  top: .75rem;
+  right: .75rem;
+  left: auto;
+  transform: none;
+  border: 0;
+  background: transparent;
+  color: #b9b6b1;
 }
 
 @media (max-width: 1023px) {
@@ -608,6 +631,10 @@ body.datamat-portal .brand-login-error {
   body.datamat-portal .brand-login-panel {
     min-height: 100svh;
     padding: 3rem 2rem 4rem;
+  }
+
+  body.datamat-portal .brand-login-panel::before {
+    display: none;
   }
 
   body.datamat-portal .brand-login-form-logo {
