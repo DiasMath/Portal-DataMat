@@ -9,7 +9,7 @@
 export function startSky(canvas: HTMLCanvasElement, still: boolean, density = 1) {
   const ctx = canvas.getContext("2d");
   const host = canvas.parentElement;
-  if (!ctx || !host) return { pause: () => {}, stop: () => {} };
+  if (!ctx || !host) return { pause: () => {}, stop: () => {}, setPointer: () => {}, clearPointer: () => {} };
 
   type Star = {
     x: number;
@@ -35,6 +35,10 @@ export function startSky(canvas: HTMLCanvasElement, still: boolean, density = 1)
   let nextShot = performance.now() + 1500;
   let frame = 0;
   let paused = false;
+  let pointerX = 0;
+  let pointerY = 0;
+  let pointerTarget = 0;
+  let pointerStrength = 0;
 
   const seed = () => {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -73,6 +77,7 @@ export function startSky(canvas: HTMLCanvasElement, still: boolean, density = 1)
 
   const draw = (now: number) => {
     ctx.clearRect(0, 0, w, h);
+    pointerStrength += (pointerTarget - pointerStrength) * 0.16;
     // nebulosas bem fracas: âmbar na órbita, azulada no canto
     const n1 = ctx.createRadialGradient(
       w * 0.74,
@@ -105,11 +110,39 @@ export function startSky(canvas: HTMLCanvasElement, still: boolean, density = 1)
         if (s.x < -2) s.x = w + 2;
       }
       const twinkle = still ? 1 : 0.65 + 0.35 * Math.sin(now / 900 + s.tw);
+      const proximity = Math.max(0, 1 - Math.hypot(s.x - pointerX, s.y - pointerY) / 140);
+      const sparkle = pointerStrength * proximity * proximity;
+      if (sparkle > 0.04) {
+        ctx.globalAlpha = sparkle * 0.17;
+        ctx.fillStyle = "#ffd18a";
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r + sparkle * 7, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.globalAlpha = s.a * twinkle;
       ctx.fillStyle = s.warm ? "#ffd59a" : "#f5f0e7";
       ctx.beginPath();
       ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
       ctx.fill();
+      if (sparkle > 0.04) {
+        ctx.globalAlpha = sparkle * 0.52;
+        ctx.fillStyle = "#ffdb9e";
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r + sparkle * 1.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (sparkle > 0.25) {
+        const ray = 3 + sparkle * 5;
+        ctx.globalAlpha = sparkle * 0.24;
+        ctx.strokeStyle = "#ffdb9e";
+        ctx.lineWidth = 0.7;
+        ctx.beginPath();
+        ctx.moveTo(s.x - ray, s.y);
+        ctx.lineTo(s.x + ray, s.y);
+        ctx.moveTo(s.x, s.y - ray);
+        ctx.lineTo(s.x, s.y + ray);
+        ctx.stroke();
+      }
     }
     ctx.globalAlpha = 1;
 
@@ -165,6 +198,22 @@ export function startSky(canvas: HTMLCanvasElement, still: boolean, density = 1)
   resize.observe(host);
 
   return {
+    setPointer(x: number, y: number) {
+      pointerX = x;
+      pointerY = y;
+      pointerTarget = 1;
+      if (still) {
+        pointerStrength = 1;
+        draw(performance.now());
+      }
+    },
+    clearPointer() {
+      pointerTarget = 0;
+      if (still) {
+        pointerStrength = 0;
+        draw(performance.now());
+      }
+    },
     pause(value: boolean) {
       if (still || value === paused) return;
       paused = value;

@@ -189,6 +189,7 @@ export default function LoginPage() {
   return (
     <BrandLoadingGate pending={isTransitioning} label={transitionTitle} onFilled={handleLoadingFilled}>
     <div className="brand-login">
+      <span className="brand-login-cursor" aria-hidden="true" />
       <main className="brand-login-shell">
         <LoginHero />
 

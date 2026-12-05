@@ -60,7 +60,13 @@ export function LoginHero() {
     const core = coreRef.current;
     const statusIcon = statusIconRef.current;
     const status = statusRef.current;
-    if (!section || !canvas || !core || !statusIcon || !status) return;
+    const login = section?.closest<HTMLElement>(".brand-login");
+    if (!section || !login || !canvas || !core || !statusIcon || !status) return;
+
+    const cursorPreview = new URLSearchParams(window.location.search).get("cursor") || "arrow";
+    if (["cross", "diamond", "spark", "arrow", "arrow-blend"].includes(cursorPreview)) {
+      login.dataset.cursor = cursorPreview;
+    }
 
     // O mesmo céu do site, com menos estrelas para o painel menor do login.
     const sky = startSky(canvas, false, 0.55);
@@ -68,6 +74,142 @@ export function LoginHero() {
     const active = new Set<Animation>();
     const pairs = Array.from(section.querySelectorAll<HTMLElement>(".brand-login-card-pair"));
     let visible = true;
+    let pointerFrame = 0;
+    let pointerX = 0;
+    let pointerY = 0;
+    let previousPointerX: number | null = null;
+    let previousPointerY: number | null = null;
+    let cursorAngle = 0;
+    let panelTarget: HTMLElement | null = null;
+    let highlightedPair: HTMLElement | null = null;
+    let tiltedPair: HTMLElement | null = null;
+
+    const clearStoryPointer = () => {
+      section.classList.remove("is-pointer-active", "is-core-near");
+      highlightedPair?.classList.remove("is-cursor-near");
+      tiltedPair?.classList.remove("is-tilted");
+      highlightedPair = null;
+      tiltedPair = null;
+      sky.clearPointer();
+    };
+
+    const updatePointer = () => {
+      pointerFrame = 0;
+      let displayX = pointerX;
+      let displayY = pointerY;
+      if (panelTarget) {
+        const rect = panelTarget.getBoundingClientRect();
+        const dx = rect.left + rect.width / 2 - pointerX;
+        const dy = rect.top + rect.height / 2 - pointerY;
+        const distance = Math.hypot(dx, dy);
+        if (distance < 100) {
+          displayX += Math.max(-9, Math.min(9, dx * .14));
+          displayY += Math.max(-9, Math.min(9, dy * .14));
+        }
+      }
+      login.style.setProperty("--cursor-x", `${Math.round(displayX)}px`);
+      login.style.setProperty("--cursor-y", `${Math.round(displayY)}px`);
+      const bounds = section.getBoundingClientRect();
+      if (pointerX < bounds.left || pointerX >= bounds.right || pointerY < bounds.top || pointerY >= bounds.bottom) {
+        clearStoryPointer();
+        return;
+      }
+      section.classList.add("is-pointer-active");
+      const localX = pointerX - bounds.left;
+      const localY = pointerY - bounds.top;
+
+      let nearest: HTMLElement | null = null;
+      let distance = 48;
+      for (const pair of pairs) {
+        const rect = pair.getBoundingClientRect();
+        const dx = Math.max(rect.left - pointerX, 0, pointerX - rect.right);
+        const dy = Math.max(rect.top - pointerY, 0, pointerY - rect.bottom);
+        const candidate = Math.hypot(dx, dy);
+        if (candidate < distance) {
+          nearest = pair;
+          distance = candidate;
+        }
+      }
+      if (highlightedPair !== nearest) {
+        highlightedPair?.classList.remove("is-cursor-near");
+        nearest?.classList.add("is-cursor-near");
+        highlightedPair = nearest;
+      }
+
+      const nearestRect = nearest?.getBoundingClientRect();
+      const nextTilt = nearest && nearestRect &&
+        pointerX >= nearestRect.left && pointerX <= nearestRect.right &&
+        pointerY >= nearestRect.top && pointerY <= nearestRect.bottom
+        ? nearest : null;
+      if (tiltedPair !== nextTilt) {
+        tiltedPair?.classList.remove("is-tilted");
+        nextTilt?.classList.add("is-tilted");
+        tiltedPair = nextTilt;
+      }
+      if (nextTilt && nearestRect) {
+        const x = (pointerX - nearestRect.left) / nearestRect.width * 2 - 1;
+        const y = (pointerY - nearestRect.top) / nearestRect.height * 2 - 1;
+        nextTilt.style.setProperty("--card-tilt-x", `${(-y * 12).toFixed(2)}deg`);
+        nextTilt.style.setProperty("--card-tilt-y", `${(x * 12).toFixed(2)}deg`);
+      }
+
+      const coreBounds = core.getBoundingClientRect();
+      const coreDistance = Math.hypot(
+        pointerX - coreBounds.left - coreBounds.width / 2,
+        pointerY - coreBounds.top - coreBounds.height / 2,
+      );
+      section.classList.toggle("is-core-near", coreDistance < coreBounds.width * .85);
+      section.style.setProperty("--cursor-x", `${Math.round(localX)}px`);
+      section.style.setProperty("--cursor-y", `${Math.round(localY)}px`);
+      sky.setPointer(localX, localY);
+    };
+
+    const handlePointerMove = (event: PointerEvent) => {
+      if (event.pointerType === "touch") return;
+      const isPanelPointer = event.target instanceof Element && Boolean(event.target.closest(".brand-login-panel"));
+      login.classList.toggle("is-panel-pointer", isPanelPointer);
+      panelTarget = isPanelPointer && event.target instanceof Element
+        ? event.target.closest<HTMLElement>("button, a, input, textarea, select, [role='button']")
+        : null;
+      if (previousPointerX !== null && previousPointerY !== null) {
+        const dx = event.clientX - previousPointerX;
+        const dy = event.clientY - previousPointerY;
+        if (Math.hypot(dx, dy) > 2) {
+          const targetAngle = Math.atan2(dy, dx) * 180 / Math.PI;
+          cursorAngle += ((targetAngle - cursorAngle + 540) % 360) - 180;
+          login.style.setProperty("--cursor-angle", `${cursorAngle}deg`);
+        }
+      }
+      previousPointerX = event.clientX;
+      previousPointerY = event.clientY;
+      pointerX = event.clientX;
+      pointerY = event.clientY;
+      login.classList.add("is-pointer-active");
+      if (!pointerFrame) pointerFrame = requestAnimationFrame(updatePointer);
+    };
+
+    const handlePointerDown = (event: PointerEvent) => {
+      handlePointerMove(event);
+      if (!login.dataset.cursor?.startsWith("arrow") || event.pointerType === "touch") return;
+      const ripple = document.createElement("span");
+      ripple.className = "brand-login-click-ripple";
+      ripple.style.left = `${event.clientX}px`;
+      ripple.style.top = `${event.clientY}px`;
+      ripple.addEventListener("animationend", () => ripple.remove(), { once: true });
+      login.appendChild(ripple);
+    };
+
+    const handlePointerLeave = () => {
+      if (pointerFrame) cancelAnimationFrame(pointerFrame);
+      pointerFrame = 0;
+      login.classList.remove("is-pointer-active", "is-panel-pointer");
+      panelTarget = null;
+      clearStoryPointer();
+    };
+
+    login.addEventListener("pointermove", handlePointerMove);
+    login.addEventListener("pointerdown", handlePointerDown);
+    login.addEventListener("pointerleave", handlePointerLeave);
 
     const pause = () => {
       const shouldPause = document.hidden || !visible;
@@ -240,6 +382,11 @@ export function LoginHero() {
 
     return () => {
       controller.abort();
+      handlePointerLeave();
+      login.removeEventListener("pointermove", handlePointerMove);
+      login.removeEventListener("pointerdown", handlePointerDown);
+      login.removeEventListener("pointerleave", handlePointerLeave);
+      login.querySelectorAll(".brand-login-click-ripple").forEach((ripple) => ripple.remove());
       observer.disconnect();
       document.removeEventListener("visibilitychange", pause);
       active.forEach((animation) => animation.cancel());
