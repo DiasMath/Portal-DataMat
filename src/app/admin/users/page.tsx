@@ -54,6 +54,7 @@ interface UserPermissions {
   canViewDashboardList: boolean;
   canViewResourceList: boolean;
   canEdit: boolean;
+  canAccessCrm: boolean;
   allowedDashboards: Record<string, "all" | string[]>;
   allowedResources: Record<string, "all" | string[]>;
 }
@@ -119,6 +120,7 @@ export default function UsersManagementPage() {
     canViewDashboardList: false,
     canViewResourceList: false,
     canEdit: false,
+    canAccessCrm: false,
     allowedDashboards: {} as Record<string, "all" | string[]>,
     allowedResources: {} as Record<string, "all" | string[]>,
   };
@@ -147,7 +149,7 @@ export default function UsersManagementPage() {
   // Se os dados do usuário já carregaram e ele é apenas "user", manda para o dashboard
   useEffect(() => {
     if (userData && !isAdmin && !isMasterAdmin) {
-      router.replace("/dashboard");
+      router.replace("/unauthorized");
     }
   }, [userData, isAdmin, isMasterAdmin, router]);
 
@@ -379,9 +381,12 @@ export default function UsersManagementPage() {
       role: user.role,
       authorized: user.authorized,
       defaultDashboardId: user.defaultDashboardId ?? "",
-      permissions: user.permissions || {
+      permissions: {
         ...defaultPerms,
-        allowedDashboards: user.companyId ? { [user.companyId]: "all" } : {}
+        ...user.permissions,
+        allowedDashboards: user.permissions?.allowedDashboards
+          ?? (user.companyId ? { [user.companyId]: "all" } : {}),
+        allowedResources: user.permissions?.allowedResources ?? {},
       },
     });
     setShowEditModal(true);
@@ -400,7 +405,8 @@ export default function UsersManagementPage() {
       defaultDashboardId: editFormData.defaultDashboardId || null,
       permissions: {
         ...editFormData.permissions,
-        canEdit: editFormData.role === "admin" ? editFormData.permissions.canEdit : false
+        canEdit: editFormData.role === "admin" ? editFormData.permissions.canEdit : false,
+        canAccessCrm: editFormData.permissions.canAccessCrm === true,
       },
     });
     if (success) {
@@ -681,6 +687,19 @@ const renderPermissionsBlock = (isEditing: boolean) => {
           )}
         </div>
 
+        <div className="space-y-3 border-t pt-4">
+          <Label className="font-sans font-semibold text-primary">Módulos</Label>
+          <div className="flex items-center space-x-2">
+            <Checkbox
+              id={`canAccessCrm-${isEditing}`}
+              checked={state.permissions.canAccessCrm}
+              onCheckedChange={(checked) => handlePermChange(isEditing, "canAccessCrm", checked === true)}
+            />
+            <Label htmlFor={`canAccessCrm-${isEditing}`}>Mostrar e permitir acesso ao CRM</Label>
+          </div>
+          <p className="text-xs text-muted-foreground">Studio e SQL Workbench estão disponíveis apenas para Master Administrador.</p>
+        </div>
+
         {/* PERMISSÃO DE EDIÇÃO - apenas para admins */}
         {state.role === "admin" && (
           <div className="space-y-2 pt-4 border-t">
@@ -727,9 +746,9 @@ const renderPermissionsBlock = (isEditing: boolean) => {
   }
 
   return (
-    <ProtectedRoute>
-      <main className="brand-page brand-management-page container mx-auto px-4 pt-24 pb-12 md:px-8 md:pt-28">
-        <div className="max-w-7xl mx-auto space-y-6">
+    <ProtectedRoute requireAdmin>
+      <main className="brand-page brand-management-page w-full px-4 pt-24 pb-12 md:px-8 md:pt-28">
+        <div className="w-full space-y-6">
           {/* Header */}
           <Card className="brand-management-header">
             <CardHeader>

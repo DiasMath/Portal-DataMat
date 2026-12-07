@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase-admin';
+import { validateMasterAdmin } from '@/lib/auth-helpers';
 
 const DASHBOARDS_COLLECTION = 'studio_dashboards';
 
@@ -7,6 +8,9 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  if (!await validateMasterAdmin(request)) {
+    return NextResponse.json({ error: 'Acesso negado' }, { status: 403 });
+  }
   try {
     const { id } = await params;
 
@@ -31,6 +35,9 @@ export async function PUT(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  if (!await validateMasterAdmin(request)) {
+    return NextResponse.json({ error: 'Acesso negado' }, { status: 403 });
+  }
   try {
     const { id } = await params;
     const body = await request.json();

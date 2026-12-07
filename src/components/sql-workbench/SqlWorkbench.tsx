@@ -455,7 +455,7 @@ export function SqlWorkbench() {
   };
 
   return (
-    <div className={`${styles.workbench} flex flex-col h-[calc(100vh-42px)] mt-[42px] bg-background`}>
+    <div className={`${styles.workbench} flex flex-col h-[calc(100vh-64px)] mt-[64px] bg-background`}>
       <div className="flex flex-1 overflow-y-hidden">
           <>
             <div

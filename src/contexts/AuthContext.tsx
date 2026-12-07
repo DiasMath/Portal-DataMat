@@ -23,6 +23,7 @@ export interface UserPermissions {
   canViewDashboardList: boolean;
   canViewResourceList: boolean;
   canEdit: boolean;
+  canAccessCrm?: boolean;
   allowedDashboards: {
     [companyId: string]: "all" | string[];
   };

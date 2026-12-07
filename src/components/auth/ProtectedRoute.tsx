@@ -4,12 +4,14 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
 import { BrandLoadingGate } from '@/components/brand/BrandLoadingGate';
+import { canAccessPortalModule, type PortalModule } from '@/lib/portal-access';
 
 interface ProtectedRouteProps {
   children: ReactNode;
   requireAuth?: boolean;
   requireAdmin?: boolean;
   requireMasterAdmin?: boolean;
+  requireModule?: PortalModule;
 }
 
 // 8 horas exatas em milissegundos
@@ -20,8 +22,9 @@ export const ProtectedRoute = ({
   requireAuth = true,
   requireAdmin = false,
   requireMasterAdmin = false,
+  requireModule,
 }: ProtectedRouteProps) => {
-  const { user, loading, isAdmin, isMasterAdmin, isAuthorized, signOut } = useAuth();
+  const { user, userData, loading, isAdmin, isMasterAdmin, isAuthorized, signOut } = useAuth();
   const router = useRouter();
   const navigationStarted = useRef(false);
 
@@ -58,8 +61,9 @@ export const ProtectedRoute = ({
   const redirectPath = !requireAuth || loading ? null
     : !user ? '/login'
       : !isAuthorized ? '/unauthorized'
-        : requireMasterAdmin && !isMasterAdmin ? '/dashboard'
-          : requireAdmin && !isAdmin ? '/dashboard'
+        : requireMasterAdmin && !isMasterAdmin ? '/unauthorized'
+          : requireAdmin && !isAdmin ? '/unauthorized'
+            : requireModule && !canAccessPortalModule(userData, requireModule) ? '/unauthorized'
             : null;
 
   useEffect(() => {

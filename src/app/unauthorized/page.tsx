@@ -3,22 +3,11 @@
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/contexts/AuthContext";
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
 import { ShieldOff, LogOut, ArrowLeft, Mail } from "lucide-react";
 
 export default function UnauthorizedPage() {
-  const { userData, signOut, isAuthorized } = useAuth();
+  const { userData, signOut } = useAuth();
   const router = useRouter();
-
-  useEffect(() => {
-    if (userData && isAuthorized) {
-      if (userData.role === 'user') {
-        router.push('/dashboard');
-      } else if (userData.role === 'admin' || userData.role === 'master_admin') {
-        router.push('/admin');
-      }
-    }
-  }, [userData, isAuthorized, router]);
 
   const handleSignOut = async () => {
     try {

@@ -6,7 +6,8 @@ import { usePathname } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
 import { UserNav } from "./UserNav";
 import { isPortalBrandPath } from "@/lib/portal-brand";
-import { Menu } from "lucide-react";
+import { canAccessPortalModule, type PortalModule } from "@/lib/portal-access";
+import { ChartNoAxesCombined, Database, FolderOpen, LayoutDashboard, Menu, PanelsTopLeft, Users } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -16,18 +17,20 @@ import {
 } from "@/components/ui/dropdown-menu";
 
 export function Header() {
-  const { user, userData, isAdmin, isMasterAdmin } = useAuth();
+  const { user, userData } = useAuth();
   const pathname = usePathname();
-  const branded = isPortalBrandPath(pathname);
+  const branded = isPortalBrandPath(pathname) || pathname.startsWith('/studio');
 
   if (branded) {
-    const canAdmin = isAdmin || isMasterAdmin || userData?.permissions?.canEdit;
-    const canResources = isMasterAdmin || !!userData?.companyId || !!userData?.permissions?.allowedResources;
-    const links = [
-      ...(canAdmin ? [{ href: "/admin", label: "Administração" }] : []),
-      { href: "/dashboard", label: "Dashboards" },
-      ...(canResources ? [{ href: "/resources", label: "Recursos" }] : []),
+    const modules: Array<{ module: PortalModule; href: string; label: string; icon: typeof Menu }> = [
+      { module: "admin", href: "/admin", label: "Administração", icon: Users },
+      { module: "dashboard", href: "/dashboard", label: "Dashboards", icon: LayoutDashboard },
+      { module: "resources", href: "/resources", label: "Recursos", icon: FolderOpen },
+      { module: "sql-workbench", href: "/sql-workbench", label: "SQL Workbench", icon: Database },
+      { module: "studio", href: "/studio", label: "Studio", icon: PanelsTopLeft },
+      { module: "crm", href: "/crm", label: "CRM", icon: ChartNoAxesCombined },
     ];
+    const links = modules.filter(({ module }) => canAccessPortalModule(userData, module));
 
     return (
       <header className="fixed inset-x-0 top-0 z-50 border-b border-white/10 bg-[#171719]/95 text-[#f1e8d9] backdrop-blur-xl">
@@ -45,49 +48,31 @@ export function Header() {
               PORTAL
             </span>
           </Link>
-          <nav aria-label="Navegação do Portal" className="ml-auto hidden items-center gap-7 md:flex">
-            {links.map(({ href, label }) => {
-              const active = pathname === href || pathname.startsWith(href + "/");
-              return (
-                <Link
-                  key={href}
-                  href={href}
-                  aria-current={active ? "page" : undefined}
-                  className={
-                    "relative py-2 text-sm font-medium transition-colors after:absolute after:inset-x-0 after:-bottom-0.5 after:h-px after:origin-left after:bg-[#ffb03f] after:transition-transform after:duration-300 " +
-                    (active
-                      ? "text-[#f1e8d9] after:scale-x-100"
-                      : "text-[#f1e8d9]/70 after:scale-x-0 hover:text-[#ffb03f] hover:after:scale-x-100")
-                  }
-                >
-                  {label}
-                </Link>
-              );
-            })}
-          </nav>
-          <div className="ml-auto flex items-center gap-2 md:ml-2">
+          <div className="ml-auto flex items-center gap-2">
+            {user && <UserNav branded />}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button
                   type="button"
                   aria-label="Abrir navegação do Portal"
-                  className="inline-flex size-10 items-center justify-center rounded-full border border-white/15 text-[#f1e8d9] transition-colors hover:border-[#ffb03f]/50 hover:text-[#ffb03f] md:hidden"
+                  className="inline-flex size-10 items-center justify-center rounded-full border border-white/15 text-[#f1e8d9] transition-colors hover:border-[#ffb03f]/50 hover:text-[#ffb03f]"
                 >
                   <Menu className="size-5" aria-hidden="true" />
                 </button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-56 border-white/10 bg-[#242326] p-2 text-[#f1e8d9] md:hidden">
+              <DropdownMenuContent align="end" className="w-64 border-white/10 bg-[#242326] p-2 text-[#f1e8d9]">
                 <DropdownMenuLabel className="px-2 pb-2 text-[10px] font-bold uppercase tracking-[0.18em] text-[#b9b6b1]">Navegação</DropdownMenuLabel>
-                {links.map(({ href, label }) => (
-                  <DropdownMenuItem key={href} asChild className="cursor-pointer focus:bg-[#ffb03f]/10 focus:text-[#ffb03f]">
-                    <Link href={href} aria-current={pathname === href || pathname.startsWith(href + "/") ? "page" : undefined}>
+                {links.map(({ href, label, icon: Icon }) => (
+                  <DropdownMenuItem key={href} asChild className="cursor-pointer py-2.5 focus:bg-[#ffb03f]/10 focus:text-[#ffb03f]">
+                    <Link href={href} aria-current={pathname === href || pathname.startsWith(href + "/") ? "page" : undefined} className="flex items-center gap-3">
+                      <Icon className="size-4 text-[#ffb03f]" aria-hidden="true" />
                       {label}
                     </Link>
                   </DropdownMenuItem>
                 ))}
+                {links.length === 0 && <p className="px-2 py-2 text-xs text-[#b9b6b1]">Nenhum módulo disponível.</p>}
               </DropdownMenuContent>
             </DropdownMenu>
-            {user && <UserNav branded />}
           </div>
         </div>
       </header>

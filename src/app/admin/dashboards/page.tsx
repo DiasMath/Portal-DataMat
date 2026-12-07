@@ -99,7 +99,7 @@ export default function DashboardsManagementPage() {
   // Se os dados do usuário já carregaram e ele é apenas "user", manda para o dashboard
   useEffect(() => {
     if (userData && !isAdmin && !isMasterAdmin) {
-      router.replace("/dashboard");
+      router.replace("/unauthorized");
     }
   }, [userData, isAdmin, isMasterAdmin, router]);
 
@@ -304,7 +304,7 @@ export default function DashboardsManagementPage() {
 
   if (loading && dashboards.length === 0) {
     return (
-      <ProtectedRoute>
+      <ProtectedRoute requireAdmin>
         <BrandTableSkeleton label="Carregando dashboards" />
       </ProtectedRoute>
     );
@@ -316,9 +316,9 @@ export default function DashboardsManagementPage() {
   }
 
   return (
-    <ProtectedRoute>
-      <main className="brand-page brand-management-page container mx-auto px-4 pt-24 pb-12 md:px-8 md:pt-28">
-        <div className="max-w-6xl mx-auto space-y-6">
+    <ProtectedRoute requireAdmin>
+      <main className="brand-page brand-management-page w-full px-4 pt-24 pb-12 md:px-8 md:pt-28">
+        <div className="w-full space-y-6">
           <Card className="brand-management-header">
             <CardHeader>
               <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">

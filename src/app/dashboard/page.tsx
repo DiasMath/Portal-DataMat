@@ -80,7 +80,7 @@ function MasterAdminCompaniesView() {
 
   return (
     <main className="brand-page min-h-screen px-4 pt-24 pb-12 md:px-8 md:pt-28">
-      <div className="mx-auto max-w-6xl space-y-8">
+      <div className="w-full space-y-8">
         <div className="brand-catalog-heading">
           <p className="text-xs font-bold uppercase tracking-[0.18em] text-primary">Explorar dados</p>
           <h1 className="mt-2 text-3xl font-semibold tracking-tight text-foreground">Dashboards</h1>
@@ -93,7 +93,7 @@ function MasterAdminCompaniesView() {
             </CardHeader>
           </Card>
         ) : (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
             {companies.map((company) => (
               <Link
                 key={company.id}
@@ -183,7 +183,7 @@ function DashboardPage() {
 
 export default function ProtectedDashboardPage() {
   return (
-    <ProtectedRoute>
+    <ProtectedRoute requireModule="dashboard">
       <DashboardPage />
     </ProtectedRoute>
   );

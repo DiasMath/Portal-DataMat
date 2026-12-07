@@ -95,7 +95,7 @@ export function UserNav({ branded = false }: { branded?: boolean }) {
           </div>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuGroup>
+        {!branded && <DropdownMenuGroup>
           {hasAdminAccess && (
             <DropdownMenuItem asChild>
               <Link href="/admin">Painel Administrativo</Link>
@@ -114,8 +114,8 @@ export function UserNav({ branded = false }: { branded?: boolean }) {
               <Link href="/resources">Recursos</Link>
             </DropdownMenuItem>
           )}
-        </DropdownMenuGroup>
-        <DropdownMenuSeparator />
+        </DropdownMenuGroup>}
+        {!branded && <DropdownMenuSeparator />}
         <DropdownMenuItem onClick={handleLogout}>Sair</DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

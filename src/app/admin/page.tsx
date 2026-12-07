@@ -86,7 +86,7 @@ export default function AdminPage() {
   }, [authLoading, sessionReady, isMasterAdmin]);
 
   useEffect(() => {
-    if (userData && !isAdmin) router.replace("/dashboard");
+    if (userData && !isAdmin) router.replace("/unauthorized");
   }, [userData, isAdmin, router]);
 
   if (userData && !isAdmin) return null;

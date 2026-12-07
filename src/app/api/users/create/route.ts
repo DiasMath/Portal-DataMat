@@ -47,6 +47,7 @@ export async function POST(request: NextRequest) {
     const safePermissions = {
       ...(permissions || {}),
       canEdit: role === 'admin' ? (permissions?.canEdit || false) : false,
+      canAccessCrm: permissions?.canAccessCrm === true,
       // Se tem acesso total, garantir que allowed está vazio
       canViewDashboardList: hasFullDashboardAccess ? true : (permissions?.canViewDashboardList ?? false),
       canViewResourceList: hasFullResourceAccess ? true : (permissions?.canViewResourceList ?? false),

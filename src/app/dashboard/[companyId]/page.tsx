@@ -137,7 +137,7 @@ function CompanyDashboardsPage() {
 
   return (
     <main className="brand-page px-4 pt-24 pb-12 md:px-8 md:pt-28">
-      <div className="mx-auto max-w-6xl space-y-8">
+      <div className="w-full space-y-8">
         <header className="brand-catalog-heading flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-1">
             <h1 className="text-2xl font-sans font-semibold">
@@ -166,7 +166,7 @@ function CompanyDashboardsPage() {
             </CardHeader>
           </Card>
         ) : (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
             {dashboards.map((dashboard) => (
               <Link key={dashboard.id} href={`/dashboard/${params.companyId}/${dashboard.id}`} className="block">
                 <Card className="brand-catalog-card">
@@ -189,7 +189,7 @@ function CompanyDashboardsPage() {
 
 export default function ProtectedCompanyDashboardsPage() {
   return (
-    <ProtectedRoute>
+    <ProtectedRoute requireModule="dashboard">
       <CompanyDashboardsPage />
     </ProtectedRoute>
   );

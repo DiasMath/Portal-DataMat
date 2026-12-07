@@ -114,7 +114,7 @@ export function AdminOverview({
 }: AdminOverviewProps) {
   return (
     <main className="brand-page min-h-screen px-4 pb-16 pt-24 md:px-8 md:pt-28">
-      <div className="mx-auto max-w-7xl space-y-10">
+      <div className="w-full space-y-10">
         <header className="brand-admin-hero">
           <div className="relative z-10 max-w-2xl">
             <p className="brand-admin-eyebrow">ÁREA DE GESTÃO</p>
