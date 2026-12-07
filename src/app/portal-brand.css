@@ -319,6 +319,13 @@ body.datamat-portal [data-slot="dialog-content"] {
   color: var(--foreground);
 }
 
+@media (max-width: 640px) {
+  body.datamat-portal [data-slot="dialog-content"] {
+    max-height: min(90dvh, calc(100dvh - 1.5rem));
+    overflow-y: auto;
+  }
+}
+
 body.datamat-portal .brand-login {
   min-height: 100svh;
   background: #171719;

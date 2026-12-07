@@ -8,6 +8,7 @@ import { UserNav } from "./UserNav";
 import { isPortalBrandPath } from "@/lib/portal-brand";
 import { canAccessPortalModule, type PortalModule } from "@/lib/portal-access";
 import { ChartNoAxesCombined, Database, FolderOpen, LayoutDashboard, Menu, PanelsTopLeft, Users } from "lucide-react";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
 export function Header() {
   const { user, userData } = useAuth();
@@ -42,8 +43,8 @@ export function Header() {
               PORTAL
             </span>
           </Link>
-          <nav aria-label="Navegação do Portal" className="portal-module-nav ml-auto flex min-w-0 items-center gap-0.5 overflow-x-auto whitespace-nowrap lg:gap-4 lg:overflow-visible xl:gap-6">
-            {links.map(({ href, label, icon: Icon }) => {
+          <nav aria-label="Navegação do Portal" className="ml-auto hidden min-w-0 items-center whitespace-nowrap lg:flex lg:gap-4 xl:gap-6">
+            {links.map(({ href, label }) => {
               const active = pathname === href || pathname.startsWith(href + "/");
               return (
                 <Link
@@ -51,20 +52,46 @@ export function Header() {
                   href={href}
                   aria-current={active ? "page" : undefined}
                   className={
-                    `relative inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-[13px] font-medium transition-colors duration-200 after:absolute after:inset-x-0 after:bottom-0.5 after:h-px after:origin-left after:bg-[#ffb03f] after:transition-transform after:duration-300 lg:h-auto lg:w-auto lg:rounded-none ${embeddedDashboard ? "lg:py-1" : "lg:py-2 lg:after:bottom-1.5"} xl:text-sm ` +
+                    `relative inline-flex shrink-0 items-center justify-center text-[13px] font-medium transition-colors duration-200 after:absolute after:inset-x-0 after:bottom-0.5 after:h-px after:origin-left after:bg-[#ffb03f] after:transition-transform after:duration-300 ${embeddedDashboard ? "py-1" : "py-2 after:bottom-1.5"} xl:text-sm ` +
                     (active
-                      ? "bg-[#ffb03f]/10 text-[#f1e8d9] after:scale-x-100 lg:bg-transparent"
-                      : "text-[#f1e8d9]/70 after:scale-x-0 hover:bg-white/5 hover:text-[#ffb03f] hover:after:scale-x-100 lg:hover:bg-transparent")
+                      ? "text-[#f1e8d9] after:scale-x-100"
+                      : "text-[#f1e8d9]/70 after:scale-x-0 hover:text-[#ffb03f] hover:after:scale-x-100")
                   }
                   title={label}
                 >
-                  <Icon className="size-4 lg:hidden" aria-hidden="true" />
-                  <span className="sr-only lg:not-sr-only">{label}</span>
+                  <span>{label}</span>
                 </Link>
               );
             })}
           </nav>
-          {user && <UserNav branded hamburger compact={embeddedDashboard} />}
+          <div className="ml-auto flex shrink-0 items-center gap-2 lg:ml-0">
+            {user && <UserNav branded hamburger compact={embeddedDashboard} />}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  aria-label="Abrir módulos do Portal"
+                  className={`inline-flex ${embeddedDashboard ? "size-8" : "size-10"} items-center justify-center rounded-full border border-white/15 text-[#f1e8d9] transition-colors hover:border-[#ffb03f]/50 hover:text-[#ffb03f] lg:hidden`}
+                >
+                  <Menu className="size-5" aria-hidden="true" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-60 border-white/10 bg-[#242326] p-2 text-[#f1e8d9] lg:hidden">
+                {links.map(({ href, label, icon: Icon }) => {
+                  const active = pathname === href || pathname.startsWith(href + "/");
+                  return (
+                    <DropdownMenuItem key={href} asChild className="min-h-11 cursor-pointer rounded-lg focus:bg-[#ffb03f]/10 focus:text-[#ffb03f]">
+                      <Link href={href} aria-current={active ? "page" : undefined} className="flex items-center gap-3">
+                        <Icon className="size-4 text-[#ffb03f]" aria-hidden="true" />
+                        {label}
+                      </Link>
+                    </DropdownMenuItem>
+                  );
+                })}
+                {links.length === 0 && <p className="px-2 py-2 text-xs text-[#b9b6b1]">Nenhum módulo disponível.</p>}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         </div>
       </header>
     );

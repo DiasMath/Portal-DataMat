@@ -39,17 +39,16 @@ export default function AdminPage() {
     let active = true;
     const fetchStats = async () => {
       try {
-        const [users, companies, dashboards, dashboardDocs] = await Promise.all([
+        const [users, companies, dashboardDocs] = await Promise.all([
           getCountFromServer(collection(db, "users")),
           getCountFromServer(collection(db, "companies")),
-          getCountFromServer(collection(db, "dashboards")),
           getDocs(collection(db, "dashboards")),
         ]);
         if (!active) return;
         setStats({
           totalUsers: users.data().count,
           totalCompanies: companies.data().count,
-          totalDashboards: dashboards.data().count,
+          totalDashboards: dashboardDocs.size,
           activeDashboards: dashboardDocs.docs.filter((entry) => entry.data().active === true).length,
         });
       } catch (error) {

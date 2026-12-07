@@ -218,8 +218,8 @@ export function AddConnectionDialog({ open, onOpenChange, onSave, onApiSaved, ap
             />
           </div>
 
-          <div className="grid grid-cols-3 gap-4">
-            <div className="col-span-2 grid gap-2">
+          <div className="grid gap-4 sm:grid-cols-3">
+            <div className="grid gap-2 sm:col-span-2">
               <Label htmlFor="host">Host</Label>
               <Input
                 id="host"
@@ -239,7 +239,7 @@ export function AddConnectionDialog({ open, onOpenChange, onSave, onApiSaved, ap
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid gap-4 sm:grid-cols-2">
             <div className="grid gap-2">
               <Label htmlFor="user">Usuário</Label>
               <Input

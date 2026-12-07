@@ -31,6 +31,8 @@ import {
   ZoomIn,
   ZoomOut,
   Eye,
+  PanelLeft,
+  X,
 } from 'lucide-react';
 
 const editorLoading = () => <div className="h-full w-full animate-pulse bg-muted/20" aria-label="Carregando editor SQL" />;
@@ -66,6 +68,16 @@ export function SqlWorkbench() {
   } = useSqlWorkbench();
   const containerRef = useRef<HTMLDivElement>(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [mobileSourcesOpen, setMobileSourcesOpen] = useState(false);
+
+  useEffect(() => {
+    if (!mobileSourcesOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileSourcesOpen(false);
+    };
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [mobileSourcesOpen]);
   const [showReuseInfo, setShowReuseInfo] = useState(false);
   const [reuseLiveData, setReuseLiveData] = useState(true);
   const [browserLive, setBrowserLive] = useState(false);
@@ -385,8 +397,8 @@ export function SqlWorkbench() {
   }, [state.resultsHeight, dispatch]);
 
   const editorHeight = state.resultsCollapsed
-    ? 'calc(100vh - 64px)'
-    : `calc(100vh - 64px - ${state.resultsHeight}px - 4px)`;
+    ? 'calc(100dvh - 64px)'
+    : `calc(100dvh - 64px - ${state.resultsHeight}px - 4px)`;
 
   const renderTabContent = (tab: QueryTab) => {
     switch (tab.kind) {
@@ -455,23 +467,49 @@ export function SqlWorkbench() {
   };
 
   return (
-    <div className={`${styles.workbench} flex flex-col h-[calc(100vh-64px)] mt-[64px] bg-background`}>
-      <div className="flex flex-1 overflow-y-hidden">
+    <div className={`${styles.workbench} mt-[64px] flex h-[calc(100dvh-64px)] flex-col bg-background`}>
+      <div className="flex min-w-0 flex-1 overflow-y-hidden">
+        {mobileSourcesOpen && (
+          <button
+            type="button"
+            aria-label="Fechar fontes e conexões"
+            className="fixed inset-x-0 bottom-0 top-16 z-20 bg-black/60 md:hidden"
+            onClick={() => setMobileSourcesOpen(false)}
+          />
+        )}
           <>
             <div
-              style={{ width: state.sidebarCollapsed ? 40 : state.sidebarWidth }}
-              className="flex-shrink-0 border-r border-border overflow-hidden transition-all duration-200"
+              style={{ width: state.sidebarCollapsed ? 40 : state.sidebarWidth, maxWidth: 'calc(100vw - 2rem)' }}
+              className={`${mobileSourcesOpen ? 'flex' : 'hidden'} fixed bottom-0 left-0 top-16 z-30 flex-col overflow-hidden border-r border-border bg-card shadow-2xl md:static md:z-auto md:flex md:flex-shrink-0 md:shadow-none transition-all duration-200`}
             >
-              <Sidebar />
+              <div className="flex h-11 flex-shrink-0 items-center justify-between border-b border-border px-3 text-sm font-medium md:hidden">
+                Fontes e conexões
+                <button type="button" aria-label="Fechar fontes e conexões" onClick={() => setMobileSourcesOpen(false)} className="rounded p-2 hover:bg-accent"><X className="size-4" /></button>
+              </div>
+              <div className="min-h-0 flex-1"><Sidebar /></div>
             </div>
             <div
-              className="w-1 bg-border hover:bg-primary/50 cursor-col-resize flex-shrink-0 transition-colors"
+              className="hidden w-1 bg-border hover:bg-primary/50 cursor-col-resize flex-shrink-0 transition-colors md:block"
               onMouseDown={handleSidebarResizeStart}
             />
           </>
 
-        <div className="flex-1 flex flex-col overflow-y-hidden" ref={containerRef}>
+        <div className="flex min-w-0 flex-1 flex-col overflow-y-hidden" ref={containerRef}>
           <div className="border-b border-border bg-card">
+            <div className="border-b border-border px-2 py-1 md:hidden">
+              <button
+                type="button"
+                aria-label="Abrir fontes e conexões"
+                aria-expanded={mobileSourcesOpen}
+                onClick={() => {
+                  if (state.sidebarCollapsed) toggleSidebar();
+                  setMobileSourcesOpen(true);
+                }}
+                className="inline-flex min-h-10 items-center gap-2 rounded px-2 text-sm font-medium hover:bg-accent"
+              >
+                <PanelLeft className="size-4" /> Fontes e conexões
+              </button>
+            </div>
             <div className="px-2 py-1">
               <QueryTabs />
             </div>
