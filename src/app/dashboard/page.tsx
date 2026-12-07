@@ -6,11 +6,12 @@ import { useAuth } from "@/contexts/AuthContext";
 import { collection, getDocs, orderBy, query } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
-import { ArrowUpRight, Building2 } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BrandLoadingGate } from "@/components/brand/BrandLoadingGate";
 import { BrandCardListSkeleton } from "@/components/brand/BrandCardListSkeleton";
+import { CompanyCatalogIcon } from "@/components/brand/CompanyCatalogIcon";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +19,7 @@ interface Company {
   id: string;
   name: string;
   description?: string;
+  logoDataUrl?: string | null;
   active?: boolean;
 }
 
@@ -41,6 +43,7 @@ function MasterAdminCompaniesView() {
             id: doc.id,
             name: d.name ?? doc.id,
             description: d.description,
+            logoDataUrl: d.logoDataUrl,
             active: d.active ?? true,
           };
         }).filter(c => c.active !== false);
@@ -64,7 +67,7 @@ function MasterAdminCompaniesView() {
     }
 
     fetchCompanies();
-  }, [isMasterAdmin]);
+  }, [isMasterAdmin, userData?.permissions?.canViewDashboardList, userData?.permissions?.allowedDashboards]);
 
   if (loading) {
     return <BrandCardListSkeleton label="Carregando empresas" />;
@@ -102,9 +105,7 @@ function MasterAdminCompaniesView() {
               >
                 <Card className="brand-catalog-card">
                   <CardHeader className="flex flex-row items-center gap-4">
-                    <span className="brand-catalog-icon">
-                      <Building2 className="h-5 w-5" aria-hidden="true" />
-                    </span>
+                    <CompanyCatalogIcon logoDataUrl={company.logoDataUrl} />
                     <CardTitle className="min-w-0 flex-1 text-base text-[#f1e8d9]">{company.name}</CardTitle>
                     <ArrowUpRight className="brand-catalog-arrow" aria-hidden="true" />
                   </CardHeader>

@@ -366,34 +366,6 @@ body.datamat-portal .brand-login.is-leaving .brand-login-cursor {
   100% { opacity: .16; transform: translate(var(--brand-exit-x), var(--brand-exit-y)) scale(var(--brand-exit-scale)); }
 }
 
-html:has(body.datamat-portal .brand-login),
-body.datamat-portal:has(.brand-login) {
-  scrollbar-width: thin;
-  scrollbar-color: #46454a #202023;
-}
-
-html:has(body.datamat-portal .brand-login)::-webkit-scrollbar,
-body.datamat-portal:has(.brand-login)::-webkit-scrollbar {
-  width: 8px;
-}
-
-html:has(body.datamat-portal .brand-login)::-webkit-scrollbar-track,
-body.datamat-portal:has(.brand-login)::-webkit-scrollbar-track {
-  background: #202023;
-}
-
-html:has(body.datamat-portal .brand-login)::-webkit-scrollbar-thumb,
-body.datamat-portal:has(.brand-login)::-webkit-scrollbar-thumb {
-  border: 1px solid #202023;
-  border-radius: 999px;
-  background: #46454a;
-}
-
-html:has(body.datamat-portal .brand-login)::-webkit-scrollbar-thumb:hover,
-body.datamat-portal:has(.brand-login)::-webkit-scrollbar-thumb:hover {
-  background: #68676c;
-}
-
 body.datamat-portal .brand-login-shell {
   display: grid;
   grid-template-columns: minmax(0, 3fr) minmax(420px, 2fr);
