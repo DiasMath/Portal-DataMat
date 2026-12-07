@@ -13,6 +13,7 @@ import { CircleAlert, Eye, EyeOff, Mail, Lock } from "lucide-react";
 import { toast } from "sonner";
 import { LoginHero } from "@/components/login/LoginHero";
 import { BrandLoadingGate } from "@/components/brand/BrandLoadingGate";
+import { LoginExitTransition, type LoginIconOrigin } from "@/components/login/LoginExitTransition";
 
 const isDev = process.env.NODE_ENV !== "production";
 
@@ -36,6 +37,8 @@ function showLoginError(message: string) {
 }
 
 type EmailCheckData = { exists?: boolean; error?: string };
+type LoginMode = "login" | "reset" | "sent";
+type ModePhase = "idle" | "exit" | "enter";
 
 async function checkEmailRegistration(email: string) {
   const response = await fetch('/api/users/check-email', {
@@ -58,6 +61,10 @@ async function checkEmailRegistration(email: string) {
     console.warn('[Login] Verificação de e-mail sem JSON válido:', response.status, contentType);
   }
 
+  if (response.status >= 500) {
+    throw new Error("Não foi possível verificar seu acesso agora. Tente novamente em instantes.");
+  }
+
   return { status: response.status, data };
 }
 
@@ -71,13 +78,21 @@ function LoginFocusOutline() {
 }
 
 export default function LoginPage() {
-  const { user, signInWithEmailPassword, isAuthorized, isAdmin, isMasterAdmin, loading: authLoading } = useAuth();
+  const { user, signInWithEmailPassword, isAuthorized, isAdmin, isMasterAdmin, loading: authLoading, sessionReady, sessionError } = useAuth();
   const [loading, setLoading] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [mode, setMode] = useState<"login" | "reset" | "sent">("login");
+  const [mode, setMode] = useState<LoginMode>("login");
+  const [modePhase, setModePhase] = useState<ModePhase>("idle");
+  const [loginAttempted, setLoginAttempted] = useState(false);
+  const [exitPhase, setExitPhase] = useState<"idle" | "running" | "done">("idle");
+  const [iconOrigin, setIconOrigin] = useState<LoginIconOrigin | null>(null);
   const [dots, setDots] = useState("");
+  const formLogo = useRef<HTMLImageElement>(null);
+  const nextMode = useRef<LoginMode | null>(null);
+  const emailInput = useRef<HTMLInputElement>(null);
+  const modeTitle = useRef<HTMLHeadingElement>(null);
   const navigationStarted = useRef(false);
   const navigationFallback = useRef<ReturnType<typeof setTimeout> | null>(null);
   const router = useRouter();
@@ -99,10 +114,72 @@ export default function LoginPage() {
     return () => clearInterval(interval);
   }, [loading]);
 
+  useEffect(() => {
+    if (exitPhase !== "running") return;
+    const fallback = window.setTimeout(() => setExitPhase("done"), 1200);
+    return () => window.clearTimeout(fallback);
+  }, [exitPhase]);
+
+  useEffect(() => {
+    if (!sessionError || authLoading) return;
+    setLoginAttempted(false);
+    setExitPhase("idle");
+    setIconOrigin(null);
+    navigationStarted.current = false;
+    showLoginError(sessionError);
+  }, [sessionError, authLoading]);
+
+  const changeMode = (next: LoginMode) => {
+    if (modePhase !== "idle" || next === mode) return;
+    toast.dismiss("login-error");
+    nextMode.current = next;
+    setModePhase("exit");
+  };
+
+  const handleModeAnimationEnd = (event: React.AnimationEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget) return;
+    if (modePhase === "exit" && nextMode.current) {
+      setMode(nextMode.current);
+      nextMode.current = null;
+      setModePhase("enter");
+    } else if (modePhase === "enter") {
+      setModePhase("idle");
+      if (mode === "sent") modeTitle.current?.focus({ preventScroll: true });
+      else emailInput.current?.focus({ preventScroll: true });
+    }
+  };
+
+  const beginLoginExit = () => {
+    const rect = formLogo.current?.getBoundingClientRect();
+    if (!rect) {
+      setExitPhase("done");
+      return;
+    }
+    // No SVG horizontal, o símbolo ocupa apenas a primeira faixa da imagem.
+    const iconWidth = rect.width * (327.7 / 2302);
+    const iconHeight = iconWidth * (1076 / 837);
+    const iconLeft = rect.left;
+    const iconTop = rect.top + rect.height * (27.7 / 453);
+    const rem = Number.parseFloat(window.getComputedStyle(document.documentElement).fontSize) || 16;
+    const loaderWidth = Math.min(7.5 * rem, Math.max(5.5 * rem, window.innerWidth * .1));
+    setIconOrigin({
+      left: iconLeft,
+      top: iconTop,
+      width: iconWidth,
+      height: iconHeight,
+      dx: window.innerWidth / 2 - (iconLeft + iconWidth / 2),
+      dy: window.innerHeight / 2 - (iconTop + iconHeight / 2),
+      scale: loaderWidth / iconWidth,
+    });
+    setExitPhase("running");
+  };
+
   const handleEmailPasswordLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
+    setLoginAttempted(true);
     toast.dismiss("login-error");
+    let signedIn = false;
 
     try {
       const check = await checkEmailRegistration(email);
@@ -122,12 +199,15 @@ export default function LoginPage() {
       }
 
       await signInWithEmailPassword(email, password);
+      signedIn = true;
+      beginLoginExit();
     } catch (error: unknown) {
       console.error('[Login] Erro no login:', error);
       const errorMessage = error instanceof Error ? error.message : "Falha no login com email/senha.";
       showLoginError(errorMessage);
     } finally {
       setLoading(false);
+      if (!signedIn) setLoginAttempted(false);
     }
   };
 
@@ -148,7 +228,7 @@ export default function LoginPage() {
       }
 
       await sendPasswordResetEmail(auth, email);
-      setMode("sent");
+      changeMode("sent");
     } catch (resetError: unknown) {
       console.error('[Login] Erro ao enviar redefinição de senha:', resetError);
       const code = (resetError as { code?: string })?.code;
@@ -160,18 +240,13 @@ export default function LoginPage() {
     }
   };
 
-  const changeMode = (nextMode: "login" | "reset") => {
-    toast.dismiss("login-error");
-    setMode(nextMode);
-  };
-
-  const isTransitioning = authLoading || Boolean(user);
+  const isTransitioning = (!loginAttempted && (authLoading || Boolean(user))) || exitPhase === "done";
   const transitionTitle = authLoading
     ? "Verificando sua sessão"
     : isAuthorized ? "Abrindo o Portal" : "Verificando seu acesso";
 
   const handleLoadingFilled = () => {
-    if (authLoading || !user || navigationStarted.current) return;
+    if (authLoading || !user || !sessionReady || navigationStarted.current) return;
     navigationStarted.current = true;
 
     if (!isAuthorized) {
@@ -187,8 +262,9 @@ export default function LoginPage() {
   };
 
   return (
+    <>
     <BrandLoadingGate pending={isTransitioning} label={transitionTitle} onFilled={handleLoadingFilled}>
-    <div className="brand-login">
+    <div className={`brand-login${exitPhase === "running" ? " is-leaving" : ""}`}>
       <span className="brand-login-cursor" aria-hidden="true" />
       <main className="brand-login-shell">
         <LoginHero />
@@ -196,6 +272,7 @@ export default function LoginPage() {
         <section className="brand-login-panel" aria-labelledby="login-form-title">
           <div className="brand-login-form">
             <Image
+              ref={formLogo}
               src="/brand/datamat-horizontal.svg"
               alt="DATAMAT"
               width={300}
@@ -203,8 +280,11 @@ export default function LoginPage() {
               priority
               className="brand-login-form-logo"
             />
-              <>
-                <h1 id="login-form-title" className="brand-login-form-title">
+              <div
+                className={`brand-login-mode${modePhase === "exit" ? " is-exiting" : modePhase === "enter" ? " is-entering" : ""}`}
+                onAnimationEnd={handleModeAnimationEnd}
+              >
+                <h1 ref={modeTitle} tabIndex={-1} id="login-form-title" className="brand-login-form-title">
                   {mode === "login" ? "Entrar no Portal" : mode === "reset" ? "Redefinir senha" : "Verifique seu e-mail"}
                 </h1>
                 <p className="brand-login-form-description">
@@ -234,6 +314,7 @@ export default function LoginPage() {
                     <div className="brand-login-field relative">
                       <Mail className="brand-login-field-icon absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2" aria-hidden="true" />
                       <Input
+                        ref={emailInput}
                         id="email"
                         type="email"
                         autoComplete="email"
@@ -289,11 +370,15 @@ export default function LoginPage() {
                   </div>
                 </form>
                 )}
-              </>
+              </div>
           </div>
         </section>
       </main>
     </div>
     </BrandLoadingGate>
+    {exitPhase === "running" && iconOrigin && (
+      <LoginExitTransition origin={iconOrigin} onComplete={() => setExitPhase("done")} />
+    )}
+    </>
   );
 }

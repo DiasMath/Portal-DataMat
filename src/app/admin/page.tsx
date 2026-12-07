@@ -13,7 +13,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { Users, Building2, LayoutDashboard, UserPlus, Building, Layout, Trash2, FileText, Info, ChartNoAxesCombined, Settings2, ListChecks, CircleCheck, CircleX } from "lucide-react";
 import Link from "next/link";
 import { useState, useEffect } from "react";
-import { doc, getDoc, getDocs, collection, getCountFromServer, query, orderBy, limit } from "firebase/firestore";
+import { doc, getDoc, getDocs, collection, getCountFromServer, query } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useRouter } from "next/navigation";
 
@@ -66,7 +66,7 @@ function formatRelativeTime(timestamp: unknown): string {
 }
 
 export default function AdminPage() {
-  const { userData, isAdmin, isMasterAdmin } = useAuth();
+  const { userData, isAdmin, isMasterAdmin, loading: authLoading, sessionReady } = useAuth();
   const router = useRouter();
   const hasEditPermission = isMasterAdmin || userData?.permissions?.canEdit;
   const [companyName, setCompanyName] = useState<string>("");
@@ -74,6 +74,7 @@ export default function AdminPage() {
   const [recentActivity, setRecentActivity] = useState<AuditLog[]>([]);
   const [loadingStats, setLoadingStats] = useState(true);
   const [loadingActivity, setLoadingActivity] = useState(true);
+  const [activityError, setActivityError] = useState<string | null>(null);
 
   useEffect(() => {
     if (userData?.companyId) {
@@ -86,6 +87,7 @@ export default function AdminPage() {
   }, [userData?.companyId]);
 
   useEffect(() => {
+    if (authLoading || !isAdmin) return;
     const fetchStats = async () => {
       try {
         const [usersSnap, companiesSnap, dashboardsSnap] = await Promise.all([
@@ -111,12 +113,16 @@ export default function AdminPage() {
       }
     };
     fetchStats();
-  }, []);
+  }, [authLoading, isAdmin]);
 
   useEffect(() => {
+    if (authLoading || !sessionReady || !isMasterAdmin) return;
     const fetchActivity = async () => {
+      setLoadingActivity(true);
+      setActivityError(null);
       try {
         const response = await fetch("/api/admin/activity");
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
         const data = await response.json();
         
         if (data.logs) {
@@ -124,12 +130,13 @@ export default function AdminPage() {
         }
       } catch (error) {
         console.error("Erro ao buscar atividade recente:", error);
+        setActivityError("Não foi possível carregar a atividade recente.");
       } finally {
         setLoadingActivity(false);
       }
     };
     fetchActivity();
-  }, []);
+  }, [authLoading, sessionReady, isMasterAdmin]);
 
   useEffect(() => {
     if (userData && !isAdmin && !isMasterAdmin) {
@@ -295,6 +302,7 @@ export default function AdminPage() {
           )}
 
           {/* Atividade Recente */}
+          {isMasterAdmin && (
           <Card className="bg-card border border-primary/20 shadow-lg shadow-primary/5">
             <CardHeader>
               <CardTitle className="text-foreground flex items-center gap-2 font-sans">
@@ -311,6 +319,8 @@ export default function AdminPage() {
                     </div>
                   ))}
                 </div>
+              ) : activityError ? (
+                <p className="text-muted-foreground text-center py-4 font-sans">{activityError}</p>
               ) : recentActivity.length === 0 ? (
                 <p className="text-muted-foreground text-center py-4 font-sans">Nenhuma atividade registrada ainda.</p>
               ) : (
@@ -342,6 +352,7 @@ export default function AdminPage() {
               )}
             </CardContent>
           </Card>
+          )}
         </div>
       </main>
     </ProtectedRoute>

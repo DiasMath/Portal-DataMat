@@ -133,6 +133,48 @@ body.datamat-portal .brand-login {
   background: #171719;
 }
 
+body.datamat-portal .brand-login.is-leaving .brand-login-shell {
+  pointer-events: none;
+  animation: brand-login-screen-up .82s cubic-bezier(.35, .05, .45, 1) forwards;
+}
+
+body.datamat-portal .brand-login.is-leaving .brand-login-form-logo {
+  clip-path: inset(0 0 0 16%);
+}
+
+body.datamat-portal .brand-login.is-leaving .brand-login-cursor {
+  opacity: 0;
+}
+
+.brand-login-exit {
+  position: fixed;
+  inset: 0;
+  z-index: 1500;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.brand-login-exit-symbol {
+  position: absolute;
+  z-index: 2;
+  overflow: visible;
+  transform-origin: center;
+  filter: drop-shadow(0 0 20px rgba(255, 176, 63, .28));
+  animation: brand-login-icon-center .82s cubic-bezier(.22, .78, .2, 1) forwards;
+}
+
+@keyframes brand-login-screen-up {
+  0% { opacity: 1; transform: translateY(0); }
+  100% { opacity: 0; transform: translateY(-5rem); }
+}
+
+@keyframes brand-login-icon-center {
+  0% { opacity: 1; transform: translate(0, 0) scale(1); }
+  68% { opacity: 1; transform: translate(var(--brand-exit-x), var(--brand-exit-y)) scale(var(--brand-exit-scale)); }
+  100% { opacity: .16; transform: translate(var(--brand-exit-x), var(--brand-exit-y)) scale(var(--brand-exit-scale)); }
+}
+
 html:has(body.datamat-portal .brand-login),
 body.datamat-portal:has(.brand-login) {
   scrollbar-width: thin;
@@ -203,13 +245,8 @@ body.datamat-portal .brand-login-story.is-pointer-active::after {
   opacity: 1;
 }
 
-body.datamat-portal .brand-login.is-pointer-active .brand-login-story,
-body.datamat-portal .brand-login.is-pointer-active .brand-login-story * {
-  cursor: none !important;
-}
-
-body.datamat-portal .brand-login.is-panel-pointer .brand-login-panel,
-body.datamat-portal .brand-login.is-panel-pointer .brand-login-panel * {
+body.datamat-portal .brand-login[data-cursor],
+body.datamat-portal .brand-login[data-cursor] * {
   cursor: none !important;
 }
 
@@ -668,11 +705,12 @@ body.datamat-portal .brand-login-story.is-paused .brand-login-live-caret {
 body.datamat-portal .brand-login-panel {
   position: relative;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
   min-width: 0;
   min-height: 100svh;
   padding: clamp(2.25rem, 5vw, 5.5rem);
+  padding-top: max(clamp(2.25rem, 5vw, 5.5rem), calc((100svh - 31.5rem) / 2));
   color: #f1e8d9;
   color-scheme: dark;
   background:
@@ -692,6 +730,25 @@ body.datamat-portal .brand-login-panel::before {
 body.datamat-portal .brand-login-form {
   width: min(100%, 26rem);
   margin-inline: auto;
+}
+
+body.datamat-portal .brand-login-mode.is-exiting {
+  pointer-events: none;
+  animation: brand-login-mode-out .18s ease-in forwards;
+}
+
+body.datamat-portal .brand-login-mode.is-entering {
+  pointer-events: none;
+  animation: brand-login-mode-in .28s cubic-bezier(.2, .8, .2, 1) both;
+}
+
+@keyframes brand-login-mode-out {
+  to { opacity: 0; transform: translateY(-8px); }
+}
+
+@keyframes brand-login-mode-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 body.datamat-portal .brand-login-form-logo {
@@ -902,6 +959,7 @@ body.datamat-portal [data-sonner-toast].brand-login-toast [data-close-button] {
   body.datamat-portal .brand-login-panel {
     min-height: 100svh;
     padding: 3rem 2rem 4rem;
+    padding-top: max(3rem, calc((100svh - 31.5rem) / 2));
   }
 
   body.datamat-portal .brand-login-panel::before {

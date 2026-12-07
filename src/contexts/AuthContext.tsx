@@ -52,6 +52,8 @@ interface AuthContextType {
   userData: UserData | null;
   setUserData: React.Dispatch<React.SetStateAction<UserData | null>>;
   loading: boolean;
+  sessionReady: boolean;
+  sessionError: string | null;
   signInWithEmailPassword: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
   isAdmin: boolean;
@@ -72,6 +74,8 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
   const [user, setUser] = useState<User | null>(null);
   const [userData, setUserData] = useState<UserData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [sessionReady, setSessionReady] = useState(false);
+  const [sessionError, setSessionError] = useState<string | null>(null);
   
   // useRef para não causar re-renderizações (loops) invisíveis
   const sessionCookieCreated = useRef(false);
@@ -116,6 +120,8 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
       setUser(user);
       
       if (user) {
+        setSessionReady(false);
+        setSessionError(null);
         // Espera puxar as regras do Firestore (role, authorized, etc)
         await fetchUserData(user);
 
@@ -132,22 +138,29 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
               body: JSON.stringify({ idToken }),
             });
 
-            if (response.ok) {
-              if (isDev) {
-                console.log("[AuthContext] Session cookie criado com sucesso");
-              }
-              sessionCookieCreated.current = true;
-            } else {
-              console.error(
-                "[AuthContext] Falha ao criar session cookie:",
-                await response.text()
-              );
+            if (!response.ok) {
+              throw new Error(`Falha ao criar session cookie (HTTP ${response.status})`);
             }
+            if (isDev) console.log("[AuthContext] Session cookie criado com sucesso");
+            sessionCookieCreated.current = true;
           } catch (error) {
             console.error("[AuthContext] Erro ao criar session cookie:", error);
+            setSessionError("Não foi possível iniciar sua sessão. Tente entrar novamente.");
+            setSessionReady(false);
+            try {
+              await firebaseSignOut(auth);
+            } catch (signOutError) {
+              console.error("[AuthContext] Erro ao encerrar login incompleto:", signOutError);
+            }
+            setUser(null);
+            setUserData(null);
+            setLoading(false);
+            return;
           }
         }
+        setSessionReady(true);
       } else {
+        setSessionReady(false);
         setUserData(null);
 
         // Remover session cookie no logout
@@ -179,6 +192,7 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
   }, []); 
 
   const signInWithEmailPassword = async (email: string, password: string) => {
+    setSessionError(null);
     try {
       await signInWithEmailAndPassword(auth, email, password);
     } catch (error: unknown) {
@@ -224,6 +238,8 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
 
   const signOut = async () => {
     try {
+      setSessionError(null);
+      setSessionReady(false);
       try {
         const [{ cancelBrowserLive }, { clearLiveCache }] = await Promise.all([
           import('@/lib/sql/browser-live'), import('@/lib/sql/live-page-cache'),
@@ -253,6 +269,8 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
     userData,
     setUserData,
     loading,
+    sessionReady,
+    sessionError,
     signInWithEmailPassword,
     signOut,
     isAdmin,
