@@ -31,7 +31,7 @@ export function Header() {
 
     return (
       <header className="fixed inset-x-0 top-0 z-50 border-b border-white/10 bg-[#171719]/95 text-[#f1e8d9] backdrop-blur-xl">
-        <div className="mx-auto flex h-16 w-full max-w-7xl items-center gap-6 px-4 md:px-8">
+        <div className="flex h-16 w-full items-center gap-6 px-4 md:px-8">
           <Link href="/" aria-label="DATAMAT, início do Portal" className="flex shrink-0 items-center gap-3">
             <Image
               src="/brand/datamat-horizontal.svg"
