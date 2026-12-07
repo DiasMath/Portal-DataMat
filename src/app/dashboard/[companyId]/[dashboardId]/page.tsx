@@ -150,7 +150,7 @@ function CompanyDashboardEmbedPage() {
           </div>
         </div>
       ) : embedConfig ? (
-        <div className="relative mt-16 h-[calc(100vh-4rem)] w-full overflow-hidden">
+        <div className="relative h-screen w-full overflow-hidden">
           <PowerBIEmbed
             embedConfig={embedConfig}
             eventHandlers={new Map([

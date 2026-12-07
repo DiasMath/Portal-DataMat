@@ -13,6 +13,7 @@ export function Header() {
   const { user, userData } = useAuth();
   const pathname = usePathname();
   const branded = isPortalBrandPath(pathname) || pathname.startsWith('/studio') || pathname.startsWith('/crm');
+  const embeddedDashboard = /^\/dashboard\/[^/]+\/[^/]+\/?$/.test(pathname);
 
   if (branded) {
     const modules: Array<{ module: PortalModule; href: string; label: string; icon: typeof Menu }> = [
@@ -26,7 +27,7 @@ export function Header() {
     const links = modules.filter(({ module }) => canAccessPortalModule(userData, module));
 
     return (
-      <header className="fixed inset-x-0 top-0 z-50 border-b border-white/10 bg-[#171719]/95 text-[#f1e8d9] backdrop-blur-xl">
+      <header className={`fixed inset-x-0 top-0 z-50 border-b border-white/10 text-[#f1e8d9] backdrop-blur-xl ${embeddedDashboard ? "bg-[#171719]" : "bg-[#171719]/95"}`}>
         <div className="flex h-16 w-full items-center gap-2 px-4 md:px-8 lg:gap-6">
           <Link href="/" aria-label="DATAMAT, início do Portal" className="flex shrink-0 items-center gap-3">
             <Image
