@@ -230,13 +230,14 @@ export default function CompaniesManagementPage() {
 
   return (
     <ProtectedRoute>
-      <main className="brand-page container mx-auto px-4 pt-20 pb-10 md:px-8">
+      <main className="brand-page brand-management-page container mx-auto px-4 pt-24 pb-12 md:px-8 md:pt-28">
         <div className="max-w-6xl mx-auto space-y-6">
-          <Card className="bg-card border border-primary/20 shadow-lg shadow-primary/5">
+          <Card className="brand-management-header">
             <CardHeader>
               <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <CardTitle className="text-2xl text-foreground">Gerenciamento de Empresas</CardTitle>
+                  <p className="brand-admin-section-kicker">ADMINISTRAÇÃO</p>
+                  <h1 className="brand-management-title">Empresas</h1>
                   <CardDescription className="text-muted-foreground">
                     Cadastre e gerencie os clientes (empresas) que possuem workspaces no Power BI.
                   </CardDescription>

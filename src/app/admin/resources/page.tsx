@@ -327,13 +327,14 @@ export default function ResourcesManagementPage() {
 
   return (
     <ProtectedRoute>
-      <main className="brand-page container mx-auto px-4 pt-20 pb-10 md:px-8">
+      <main className="brand-page brand-management-page container mx-auto px-4 pt-24 pb-12 md:px-8 md:pt-28">
         <div className="max-w-6xl mx-auto space-y-6">
-          <Card className="bg-card border border-border">
+          <Card className="brand-management-header">
             <CardHeader>
               <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <CardTitle className="text-2xl text-foreground font-sans">Gerenciamento de Recursos</CardTitle>
+                  <p className="brand-admin-section-kicker">ADMINISTRAÇÃO</p>
+                  <h1 className="brand-management-title">Recursos</h1>
                   <CardDescription className="text-muted-foreground font-sans">
                     Cadastre e gerencie formulários Google e planilhas das empresas.
                   </CardDescription>

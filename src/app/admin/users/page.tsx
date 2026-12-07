@@ -6,7 +6,7 @@ import { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { Button } from "@/components/ui/button";
-import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import { Card, CardHeader, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -728,16 +728,15 @@ const renderPermissionsBlock = (isEditing: boolean) => {
 
   return (
     <ProtectedRoute>
-      <main className="brand-page container mx-auto px-4 pt-20 pb-10 md:px-8">
+      <main className="brand-page brand-management-page container mx-auto px-4 pt-24 pb-12 md:px-8 md:pt-28">
         <div className="max-w-7xl mx-auto space-y-6">
           {/* Header */}
-          <Card className="bg-card border border-primary/20 shadow-lg shadow-primary/5">
+          <Card className="brand-management-header">
             <CardHeader>
               <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <CardTitle className="text-2xl text-foreground">
-                    Gerenciamento de Usuários
-                  </CardTitle>
+                  <p className="brand-admin-section-kicker">ADMINISTRAÇÃO</p>
+                  <h1 className="brand-management-title">Usuários</h1>
                   <p className="text-muted-foreground mt-2">
                     Gerencie usuários, suas permissões e acesso aos dashboards
                   </p>

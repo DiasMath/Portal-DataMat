@@ -57,6 +57,151 @@ body.datamat-portal .brand-page :is(a:hover [data-slot="card"], [data-slot="card
   box-shadow: 0 22px 56px rgba(0, 0, 0, 0.2);
 }
 
+.brand-admin-hero {
+  position: relative;
+  overflow: hidden;
+  min-height: 15rem;
+  padding: clamp(1.75rem, 4vw, 3rem);
+  border: 1px solid rgba(245, 240, 231, .1);
+  border-radius: 1.25rem;
+  background:
+    radial-gradient(circle at 88% 32%, rgba(255, 176, 63, .12), transparent 21rem),
+    linear-gradient(120deg, #242326, #1d1d20);
+}
+
+.brand-admin-hero::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: #ffb03f;
+}
+
+.brand-admin-hero-mark {
+  position: absolute;
+  right: clamp(2rem, 8vw, 8rem);
+  top: -2.5rem;
+  width: 15rem;
+  height: 20rem;
+  background: url("/brand/datamat-symbol.svg") center / contain no-repeat;
+  opacity: .08;
+  transform: rotate(-10deg);
+  pointer-events: none;
+}
+
+.brand-admin-eyebrow,
+.brand-admin-section-kicker {
+  color: #ffb03f;
+  font-size: .68rem;
+  font-weight: 800;
+  letter-spacing: .2em;
+}
+
+.brand-admin-stat,
+.brand-admin-panel {
+  border: 1px solid rgba(245, 240, 231, .1);
+  border-radius: 1rem;
+  background: #242326;
+}
+
+.brand-admin-stat {
+  min-height: 8.75rem;
+  padding: 1.25rem 1.5rem;
+}
+
+.brand-admin-panel {
+  padding: clamp(1.5rem, 3vw, 2rem);
+}
+
+.brand-admin-link {
+  display: flex;
+  min-height: 5.5rem;
+  align-items: center;
+  gap: 1rem;
+  padding: 1rem;
+  border: 1px solid rgba(245, 240, 231, .11);
+  border-radius: .75rem;
+  background: rgba(255, 255, 255, .025);
+  transition: border-color .2s ease, background .2s ease, transform .2s ease;
+}
+
+.brand-admin-link:hover {
+  border-color: rgba(255, 176, 63, .48);
+  background: rgba(255, 176, 63, .055);
+  transform: translateY(-2px);
+}
+
+.brand-admin-link-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: .7rem;
+  background: rgba(255, 176, 63, .1);
+  color: #ffb03f;
+}
+
+body.datamat-portal .brand-management-page .brand-management-header {
+  position: relative;
+  overflow: hidden;
+  border-color: rgba(245, 240, 231, .1);
+  background:
+    radial-gradient(circle at 94% 4%, rgba(255, 176, 63, .095), transparent 17rem),
+    #242326;
+}
+
+body.datamat-portal .brand-management-page .brand-management-header::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: #ffb03f;
+}
+
+.brand-management-title {
+  margin-top: .45rem;
+  color: #f1e8d9;
+  font-size: clamp(1.9rem, 3vw, 2.6rem);
+  font-weight: 650;
+  letter-spacing: -.035em;
+  line-height: 1.15;
+}
+
+body.datamat-portal .brand-management-page [data-slot="table-header"] {
+  background: rgba(255, 255, 255, .035);
+  color: #b9b6b1;
+}
+
+body.datamat-portal .brand-management-page [data-slot="table-head"] {
+  height: 3rem;
+  padding-inline: 1rem;
+  font-size: .72rem;
+  font-weight: 700;
+  letter-spacing: .06em;
+}
+
+body.datamat-portal .brand-management-page [data-slot="table-cell"] {
+  padding: .85rem 1rem;
+}
+
+body.datamat-portal .brand-management-page [data-slot="table-row"]:hover {
+  background: rgba(255, 176, 63, .045);
+}
+
+body.datamat-portal [data-slot="dialog-content"] {
+  border-color: rgba(245, 240, 231, .15);
+  background: #242326;
+  color: #f1e8d9;
+}
+
+@media (max-width: 640px) {
+  .brand-admin-hero-mark {
+    right: -4rem;
+    opacity: .04;
+  }
+}
+
 .brand-loading-screen {
   position: fixed;
   inset: 0;

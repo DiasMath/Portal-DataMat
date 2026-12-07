@@ -6,6 +6,14 @@ import { usePathname } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
 import { UserNav } from "./UserNav";
 import { isPortalBrandPath } from "@/lib/portal-brand";
+import { Menu } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 export function Header() {
   const { user, userData, isAdmin, isMasterAdmin } = useAuth();
@@ -23,7 +31,7 @@ export function Header() {
 
     return (
       <header className="fixed inset-x-0 top-0 z-50 border-b border-white/10 bg-[#171719]/95 text-[#f1e8d9] backdrop-blur-xl">
-        <div className="mx-auto flex h-14 w-full max-w-7xl items-center gap-6 px-4 md:px-8">
+        <div className="mx-auto flex h-16 w-full max-w-7xl items-center gap-6 px-4 md:px-8">
           <Link href="/" aria-label="DATAMAT, início do Portal" className="flex shrink-0 items-center gap-3">
             <Image
               src="/brand/datamat-horizontal.svg"
@@ -37,7 +45,7 @@ export function Header() {
               PORTAL
             </span>
           </Link>
-          <nav aria-label="Navegação do Portal" className="ml-auto hidden items-center gap-1 sm:flex">
+          <nav aria-label="Navegação do Portal" className="ml-auto hidden items-center gap-7 md:flex">
             {links.map(({ href, label }) => {
               const active = pathname === href || pathname.startsWith(href + "/");
               return (
@@ -46,10 +54,10 @@ export function Header() {
                   href={href}
                   aria-current={active ? "page" : undefined}
                   className={
-                    "rounded-md px-3 py-2 text-sm font-medium transition-colors " +
+                    "relative py-2 text-sm font-medium transition-colors after:absolute after:inset-x-0 after:-bottom-0.5 after:h-px after:origin-left after:bg-[#ffb03f] after:transition-transform after:duration-300 " +
                     (active
-                      ? "bg-[#ffb03f]/10 text-[#ffb03f]"
-                      : "text-[#f1e8d9]/75 hover:bg-white/5 hover:text-[#ffb03f]")
+                      ? "text-[#f1e8d9] after:scale-x-100"
+                      : "text-[#f1e8d9]/70 after:scale-x-0 hover:text-[#ffb03f] hover:after:scale-x-100")
                   }
                 >
                   {label}
@@ -57,7 +65,30 @@ export function Header() {
               );
             })}
           </nav>
-          <div className="ml-auto sm:ml-2">{user && <UserNav branded />}</div>
+          <div className="ml-auto flex items-center gap-2 md:ml-2">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  aria-label="Abrir navegação do Portal"
+                  className="inline-flex size-10 items-center justify-center rounded-full border border-white/15 text-[#f1e8d9] transition-colors hover:border-[#ffb03f]/50 hover:text-[#ffb03f] md:hidden"
+                >
+                  <Menu className="size-5" aria-hidden="true" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56 border-white/10 bg-[#242326] p-2 text-[#f1e8d9] md:hidden">
+                <DropdownMenuLabel className="px-2 pb-2 text-[10px] font-bold uppercase tracking-[0.18em] text-[#b9b6b1]">Navegação</DropdownMenuLabel>
+                {links.map(({ href, label }) => (
+                  <DropdownMenuItem key={href} asChild className="cursor-pointer focus:bg-[#ffb03f]/10 focus:text-[#ffb03f]">
+                    <Link href={href} aria-current={pathname === href || pathname.startsWith(href + "/") ? "page" : undefined}>
+                      {label}
+                    </Link>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+            {user && <UserNav branded />}
+          </div>
         </div>
       </header>
     );
