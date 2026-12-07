@@ -1,0 +1,164 @@
+@theme inline {
+  --font-display: var(--font-heading);
+  --color-crm-background: var(--crm-background);
+  --color-crm-surface: var(--crm-surface);
+  --color-crm-accent: var(--crm-accent);
+  --color-crm-accent-foreground: var(--crm-accent-foreground);
+  --color-crm-ink: var(--crm-ink);
+  --color-crm-positive: var(--crm-positive);
+}
+
+:root {
+  --crm-background: oklch(0.985 0.008 75);
+  --crm-surface: oklch(0.998 0.003 75);
+  --crm-accent: oklch(0.75 0.15 72);
+  --crm-accent-foreground: oklch(0.22 0.03 55);
+  --crm-ink: oklch(0.22 0.015 65);
+  --crm-positive: oklch(0.62 0.12 155);
+}
+
+.dark {
+  --crm-background: oklch(0.13 0 0);
+  --crm-surface: oklch(0.17 0 0);
+  --crm-accent: oklch(0.76 0.14 72);
+  --crm-accent-foreground: oklch(0.15 0 0);
+  --crm-ink: oklch(0.97 0 0);
+  --crm-positive: oklch(0.7 0.12 155);
+}
+@utility crm-card {
+  border: 1px solid color-mix(in oklab, var(--color-border) 78%, transparent);
+  border-radius: var(--crm-radius-lg);
+  background: var(--color-crm-surface);
+  box-shadow: var(--crm-shadow-sm);
+}
+
+@utility crm-glass {
+  border: 1px solid color-mix(in oklab, var(--color-border) 72%, transparent);
+  background: color-mix(in oklab, var(--color-crm-surface) 82%, transparent);
+}
+
+/* ─── CRM Design System Tokens ─── */
+
+:root {
+  /* Espaçamento */
+  --crm-space-xs: 0.5rem;
+  --crm-space-sm: 0.75rem;
+  --crm-space-md: 1rem;
+  --crm-space-lg: 1.25rem;
+  --crm-space-xl: 1.75rem;
+  --crm-space-2xl: 2.5rem;
+
+  /* Border radius */
+  --crm-radius-sm: 0.5rem;
+  --crm-radius-md: 0.75rem;
+  --crm-radius-lg: 1rem;
+  --crm-radius-xl: 1.25rem;
+
+  /* Shadows */
+  --crm-shadow-sm: 0 1px 2px color-mix(in oklab, var(--color-foreground) 5%, transparent);
+  --crm-shadow-md: 0 4px 12px color-mix(in oklab, var(--color-foreground) 8%, transparent);
+  --crm-shadow-lg: 0 8px 24px color-mix(in oklab, var(--color-foreground) 12%, transparent);
+
+  /* Z-index */
+  --z-nav: 20;
+  --z-sticky: 30;
+  --z-floating: 40;
+  --z-overlay: 50;
+
+  /* Stage colors (para gráficos) */
+  --crm-stage-prospecting: var(--crm-accent);
+  --crm-stage-connection: oklch(0.65 0.12 200);
+  --crm-stage-diagnosis: oklch(0.55 0.15 250);
+  --crm-stage-proposal: oklch(0.6 0.18 300);
+  --crm-stage-negotiation: oklch(0.5 0.2 340);
+  --crm-stage-won: var(--crm-positive);
+  --crm-stage-lost: var(--destructive);
+
+  /* Temperatura */
+  --crm-temp-quente: oklch(0.65 0.18 30);
+  --crm-temp-morno: oklch(0.7 0.14 72);
+  --crm-temp-frio: oklch(0.6 0.08 240);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .crm-shell, .crm-shell *, .crm-shell *::before, .crm-shell *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
+/* ─── CRM Utilities: Espaçamento ─── */
+@utility p-crm-xs { padding: var(--crm-space-xs); }
+@utility p-crm-sm { padding: var(--crm-space-sm); }
+@utility p-crm-md { padding: var(--crm-space-md); }
+@utility p-crm-lg { padding: var(--crm-space-lg); }
+@utility p-crm-xl { padding: var(--crm-space-xl); }
+
+/* ─── CRM Utilities: Border Radius ─── */
+@utility rounded-crm-sm { border-radius: var(--crm-radius-sm); }
+@utility rounded-crm-md { border-radius: var(--crm-radius-md); }
+@utility rounded-crm-lg { border-radius: var(--crm-radius-lg); }
+@utility rounded-crm-xl { border-radius: var(--crm-radius-xl); }
+
+/* ─── CRM Utilities: Shadows ─── */
+@utility shadow-crm-sm { box-shadow: var(--crm-shadow-sm); }
+@utility shadow-crm-md { box-shadow: var(--crm-shadow-md); }
+@utility shadow-crm-lg { box-shadow: var(--crm-shadow-lg); }
+
+/* ─── CRM Utilities: Icon Sizes ─── */
+@utility crm-icon-sm { width: 0.75rem; height: 0.75rem; }
+@utility crm-icon-md { width: 1rem; height: 1rem; }
+@utility crm-icon-lg { width: 1.25rem; height: 1.25rem; }
+@utility crm-icon-xl { width: 1.5rem; height: 1.5rem; }
+@utility crm-icon-2xl { width: 2rem; height: 2rem; }
+@utility crm-icon-hero { width: 2.5rem; height: 2.5rem; }
+
+/* ─── CRM Utilities: Z-Index ─── */
+@utility z-crm-nav { z-index: var(--z-nav); }
+@utility z-crm-sticky { z-index: var(--z-sticky); }
+@utility z-crm-floating { z-index: var(--z-floating); }
+@utility z-crm-overlay { z-index: var(--z-overlay); }
+
+/* ─── CRM Utilities: Tipografia ─── */
+@utility crm-text-xs { font-size: 0.6875rem; line-height: 1rem; letter-spacing: 0.01em; }
+@utility crm-text-sm { font-size: 0.8125rem; line-height: 1.25rem; letter-spacing: 0.005em; }
+@utility crm-text-base { font-size: 0.875rem; line-height: 1.375rem; }
+@utility crm-text-lg { font-size: 1rem; line-height: 1.5rem; }
+@utility crm-text-xl { font-size: 1.125rem; line-height: 1.625rem; }
+@utility crm-text-2xl { font-size: 1.5rem; line-height: 2rem; }
+@utility crm-text-3xl { font-size: 1.875rem; line-height: 2.375rem; }
+
+/* ─── CRM Utilities: Interatividade ─── */
+@utility crm-focus { @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2; }
+@utility crm-card-interactive { @apply transition-all duration-200 ease-out hover:-translate-y-0.5 hover:shadow-crm-md; }
+@utility crm-card-alert { @apply transition-all duration-200 ease-out hover:-translate-y-0.5 hover:border-crm-accent hover:shadow-crm-md; }
+@utility crm-disabled { @apply cursor-not-allowed opacity-50 pointer-events-none; }
+
+/* ─── CRM Animations ─── */
+@keyframes crm-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes crm-slide-up {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes crm-slide-down {
+  from { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes crm-scale-in {
+  from { opacity: 0; transform: scale(0.96); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@utility crm-touch { min-height: 44px; min-width: 44px; }
+@utility crm-animate-fade-in { animation: crm-fade-in 200ms ease-out; }
+@utility crm-animate-slide-up { animation: crm-slide-up 250ms ease-out; }
+@utility crm-animate-slide-down { animation: crm-slide-down 250ms ease-out; }
+@utility crm-animate-scale-in { animation: crm-scale-in 200ms ease-out; }

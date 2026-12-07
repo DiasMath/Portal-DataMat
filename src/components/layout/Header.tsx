@@ -12,7 +12,7 @@ import { ChartNoAxesCombined, Database, FolderOpen, LayoutDashboard, Menu, Panel
 export function Header() {
   const { user, userData } = useAuth();
   const pathname = usePathname();
-  const branded = isPortalBrandPath(pathname) || pathname.startsWith('/studio');
+  const branded = isPortalBrandPath(pathname) || pathname.startsWith('/studio') || pathname.startsWith('/crm');
 
   if (branded) {
     const modules: Array<{ module: PortalModule; href: string; label: string; icon: typeof Menu }> = [
@@ -41,7 +41,7 @@ export function Header() {
               PORTAL
             </span>
           </Link>
-          <nav aria-label="Navegação do Portal" className="portal-module-nav ml-auto flex min-w-0 items-center gap-0.5 overflow-x-auto whitespace-nowrap lg:gap-4 xl:gap-6">
+          <nav aria-label="Navegação do Portal" className="portal-module-nav ml-auto flex min-w-0 items-center gap-0.5 overflow-x-auto whitespace-nowrap lg:gap-4 lg:overflow-visible xl:gap-6">
             {links.map(({ href, label, icon: Icon }) => {
               const active = pathname === href || pathname.startsWith(href + "/");
               return (
@@ -50,10 +50,10 @@ export function Header() {
                   href={href}
                   aria-current={active ? "page" : undefined}
                   className={
-                    "relative inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-[13px] font-medium transition-colors after:absolute after:inset-x-0 after:-bottom-0.5 after:h-px after:origin-left after:bg-[#ffb03f] after:transition-transform after:duration-300 lg:h-auto lg:w-auto lg:rounded-none lg:py-2 xl:text-sm " +
+                    "relative inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-[13px] font-medium transition-colors duration-200 after:absolute after:inset-x-0 after:-bottom-0.5 after:h-px after:origin-left after:bg-[#ffb03f] after:transition-transform after:duration-300 lg:h-auto lg:w-auto lg:rounded-none lg:py-2 xl:text-sm " +
                     (active
-                      ? "text-[#f1e8d9] after:scale-x-100"
-                      : "text-[#f1e8d9]/70 after:scale-x-0 hover:text-[#ffb03f] hover:after:scale-x-100")
+                      ? "bg-[#ffb03f]/10 text-[#f1e8d9] after:scale-x-100 lg:bg-transparent"
+                      : "text-[#f1e8d9]/70 after:scale-x-0 hover:bg-white/5 hover:text-[#ffb03f] hover:after:scale-x-100 lg:hover:bg-transparent")
                   }
                   title={label}
                 >

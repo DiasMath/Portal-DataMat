@@ -4,6 +4,6 @@ export function isPortalBrandPath(pathname: string): boolean {
     pathname === "/login" ||
     pathname === "/forgot-password" ||
     pathname === "/unauthorized" ||
-    /^\/(admin|dashboard|resources|sql-workbench|crm)(\/|$)/.test(pathname)
+    /^\/(admin|dashboard|resources|sql-workbench)(\/|$)/.test(pathname)
   );
 }

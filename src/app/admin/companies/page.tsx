@@ -3,6 +3,7 @@
 import { BrandTableSkeleton } from "@/components/brand/BrandTableSkeleton";
 
 import { useEffect, useState } from "react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
@@ -33,13 +34,42 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useAuth } from "@/contexts/AuthContext";
+import { isCompanyLogoDataUrl, prepareCompanyLogo } from "@/lib/company-logo";
 
 interface Company {
   id: string;
   name: string;
   pbiGroupId: string;
   description?: string;
+  logoDataUrl?: string | null;
   active: boolean;
+}
+
+function CompanyLogoField({ id, value, processing, onFileChange, onRemove }: {
+  id: string;
+  value: string;
+  processing: boolean;
+  onFileChange: (file: File | undefined) => void;
+  onRemove: () => void;
+}) {
+  return (
+    <div className="space-y-2">
+      <Label htmlFor={id}>Logo da empresa</Label>
+      <div className="flex items-center gap-4 rounded-xl border border-border p-3">
+        <div className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted text-xs text-muted-foreground">
+          {value ? <Image src={value} alt="Prévia da logo da empresa" width={64} height={64} unoptimized className="size-full object-contain" /> : "Sem logo"}
+        </div>
+        <div className="min-w-0 flex-1 space-y-2">
+          <Input id={id} type="file" accept="image/png,image/jpeg,image/webp" disabled={processing} onChange={(event) => {
+            onFileChange(event.currentTarget.files?.[0]);
+            event.currentTarget.value = "";
+          }} />
+          <p className="text-xs text-muted-foreground">PNG, JPG ou WebP. A imagem será reduzida para caber na navbar.</p>
+          {value && <Button type="button" variant="ghost" size="sm" onClick={onRemove}>Remover logo</Button>}
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export default function CompaniesManagementPage() {
@@ -53,12 +83,13 @@ export default function CompaniesManagementPage() {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmMode, setConfirmMode] = useState<"toggleActive" | "delete" | null>(null);
   const [targetCompany, setTargetCompany] = useState<Company | null>(null);
-  const [confirmName, setConfirmName] = useState("");
+  const [logoProcessing, setLogoProcessing] = useState(false);
 
   const [formData, setFormData] = useState({
     name: "",
     pbiGroupId: "",
     description: "",
+    logoDataUrl: "",
     active: true,
   });
 
@@ -89,6 +120,7 @@ export default function CompaniesManagementPage() {
           name: d.name ?? doc.id,
           pbiGroupId: d.pbiGroupId ?? "",
           description: d.description,
+          logoDataUrl: isCompanyLogoDataUrl(d.logoDataUrl) ? d.logoDataUrl : null,
           active: d.active ?? true,
         } as Company;
       });
@@ -98,6 +130,20 @@ export default function CompaniesManagementPage() {
       toast.error("Erro ao buscar empresas.");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleLogoFile = async (file: File | undefined, isEditing: boolean) => {
+    if (!file) return;
+    setLogoProcessing(true);
+    try {
+      const logoDataUrl = await prepareCompanyLogo(file);
+      if (isEditing) setEditFormData((previous) => ({ ...previous, logoDataUrl }));
+      else setFormData((previous) => ({ ...previous, logoDataUrl }));
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Não foi possível processar a logo.");
+    } finally {
+      setLogoProcessing(false);
     }
   };
 
@@ -113,6 +159,7 @@ export default function CompaniesManagementPage() {
         name: formData.name,
         pbiGroupId: formData.pbiGroupId,
         description: formData.description || null,
+        logoDataUrl: formData.logoDataUrl || null,
         active: formData.active,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -124,6 +171,7 @@ export default function CompaniesManagementPage() {
         name: "",
         pbiGroupId: "",
         description: "",
+        logoDataUrl: "",
         active: true,
       });
       await fetchCompanies();
@@ -137,6 +185,7 @@ export default function CompaniesManagementPage() {
     name: "",
     pbiGroupId: "",
     description: "",
+    logoDataUrl: "",
     active: true,
   });
 
@@ -146,6 +195,7 @@ export default function CompaniesManagementPage() {
       name: company.name,
       pbiGroupId: company.pbiGroupId,
       description: company.description ?? "",
+      logoDataUrl: company.logoDataUrl ?? "",
       active: company.active,
     });
     setShowEditModal(true);
@@ -160,6 +210,7 @@ export default function CompaniesManagementPage() {
         name: editFormData.name,
         pbiGroupId: editFormData.pbiGroupId,
         description: editFormData.description || null,
+        logoDataUrl: editFormData.logoDataUrl || null,
         active: editFormData.active,
         updatedAt: serverTimestamp(),
       });
@@ -298,6 +349,14 @@ export default function CompaniesManagementPage() {
                         />
                       </div>
 
+                      <CompanyLogoField
+                        id="company-logo"
+                        value={formData.logoDataUrl}
+                        processing={logoProcessing}
+                        onFileChange={(file) => void handleLogoFile(file, false)}
+                        onRemove={() => setFormData((previous) => ({ ...previous, logoDataUrl: "" }))}
+                      />
+
                       <div className="flex items-center space-x-2">
                         <Checkbox
                           id="active"
@@ -322,7 +381,7 @@ export default function CompaniesManagementPage() {
                         >
                           Cancelar
                         </Button>
-                        <Button type="submit">Criar Empresa</Button>
+                        <Button type="submit" disabled={logoProcessing}>Criar Empresa</Button>
                       </DialogFooter>
                     </form>
                   </DialogContent>
@@ -358,7 +417,10 @@ export default function CompaniesManagementPage() {
                     {companies.map((company) => (
                       <TableRow key={company.id}>
                         <TableCell className="font-medium text-left">
-                          {company.name}
+                          <div className="flex items-center gap-3">
+                            {company.logoDataUrl && <Image src={company.logoDataUrl} alt="" width={32} height={32} unoptimized className="size-8 rounded-md object-contain" />}
+                            {company.name}
+                          </div>
                         </TableCell>
                         <TableCell className="text-center">
                           <span className="text-xs font-mono">{company.id}</span>
@@ -463,6 +525,14 @@ export default function CompaniesManagementPage() {
               />
             </div>
 
+            <CompanyLogoField
+              id="edit-company-logo"
+              value={editFormData.logoDataUrl}
+              processing={logoProcessing}
+              onFileChange={(file) => void handleLogoFile(file, true)}
+              onRemove={() => setEditFormData((previous) => ({ ...previous, logoDataUrl: "" }))}
+            />
+
             <div className="flex items-center space-x-2">
               <Checkbox
                 id="edit-active"
@@ -487,7 +557,7 @@ export default function CompaniesManagementPage() {
               >
                 Cancelar
               </Button>
-              <Button type="submit">Salvar Alterações</Button>
+              <Button type="submit" disabled={logoProcessing}>Salvar Alterações</Button>
             </DialogFooter>
           </form>
         </DialogContent>
