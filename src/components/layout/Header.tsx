@@ -27,8 +27,8 @@ export function Header() {
     const links = modules.filter(({ module }) => canAccessPortalModule(userData, module));
 
     return (
-      <header className={`fixed inset-x-0 top-0 z-50 border-b border-white/10 text-[#f1e8d9] backdrop-blur-xl ${embeddedDashboard ? "bg-[#171719]" : "bg-[#171719]/95"}`}>
-        <div className="flex h-14 w-full items-center gap-2 px-4 md:px-8 lg:gap-6">
+      <header className={`fixed inset-x-0 top-0 z-50 border-b border-white/10 text-[#f1e8d9] backdrop-blur-xl ${embeddedDashboard ? "h-[42px] bg-[#171719]" : "h-16 bg-[#171719]/95"}`}>
+        <div className="flex h-full w-full items-center gap-2 px-4 md:px-8 lg:gap-6">
           <Link href="/" aria-label="DATAMAT, início do Portal" className="flex shrink-0 items-center gap-3">
             <Image
               src="/brand/datamat-horizontal.svg"
@@ -36,7 +36,7 @@ export function Header() {
               width={174}
               height={35}
               priority
-              className="h-8 w-auto max-w-[96px] sm:max-w-[150px] lg:max-w-none"
+              className={`${embeddedDashboard ? "h-7" : "h-8"} w-auto max-w-[96px] sm:max-w-[150px] lg:max-w-none`}
             />
             <span className="hidden border-l border-white/15 pl-3 text-[10px] font-bold tracking-[0.22em] text-[#b9b6b1] lg:block">
               PORTAL
@@ -51,7 +51,7 @@ export function Header() {
                   href={href}
                   aria-current={active ? "page" : undefined}
                   className={
-                    "relative inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-[13px] font-medium transition-colors duration-200 after:absolute after:inset-x-0 after:-bottom-0.5 after:h-px after:origin-left after:bg-[#ffb03f] after:transition-transform after:duration-300 lg:h-auto lg:w-auto lg:rounded-none lg:py-2 xl:text-sm " +
+                    `relative inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-[13px] font-medium transition-colors duration-200 after:absolute after:inset-x-0 after:-bottom-0.5 after:h-px after:origin-left after:bg-[#ffb03f] after:transition-transform after:duration-300 lg:h-auto lg:w-auto lg:rounded-none ${embeddedDashboard ? "lg:py-1" : "lg:py-2"} xl:text-sm ` +
                     (active
                       ? "bg-[#ffb03f]/10 text-[#f1e8d9] after:scale-x-100 lg:bg-transparent"
                       : "text-[#f1e8d9]/70 after:scale-x-0 hover:bg-white/5 hover:text-[#ffb03f] hover:after:scale-x-100 lg:hover:bg-transparent")
@@ -64,7 +64,7 @@ export function Header() {
               );
             })}
           </nav>
-          {user && <UserNav branded hamburger />}
+          {user && <UserNav branded hamburger compact={embeddedDashboard} />}
         </div>
       </header>
     );

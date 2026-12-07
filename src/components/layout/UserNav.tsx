@@ -19,7 +19,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
-export function UserNav({ branded = false, hamburger = false }: { branded?: boolean; hamburger?: boolean }) {
+export function UserNav({ branded = false, hamburger = false, compact = false }: { branded?: boolean; hamburger?: boolean; compact?: boolean }) {
   const { user, userData, signOut, isAdmin, isMasterAdmin } = useAuth();
   const hasAdminAccess = isAdmin || isMasterAdmin || userData?.permissions?.canEdit;
   const hasCompanyAccess = !!userData?.companyId; // Usuário comum com empresa
@@ -88,9 +88,9 @@ export function UserNav({ branded = false, hamburger = false }: { branded?: bool
         <Button
           variant="ghost"
           aria-label={hamburger ? "Abrir menu do usuário" : "Abrir menu da conta"}
-          className={branded ? "relative size-10 rounded-full border border-white/15 bg-white/5 p-0 text-[#f1e8d9] hover:border-[#ffb03f]/50 hover:bg-white/10 hover:text-[#ffb03f]" : "relative h-8 w-8 rounded-full"}
+          className={branded ? `relative ${compact ? "size-8" : "size-10"} rounded-full border border-white/15 bg-white/5 p-0 text-[#f1e8d9] hover:border-[#ffb03f]/50 hover:bg-white/10 hover:text-[#ffb03f]` : "relative h-8 w-8 rounded-full"}
         >
-          <Avatar className={branded ? "size-9 border border-[#ffb03f]/30" : "h-8 w-8 shadow-md"}>
+          <Avatar className={branded ? `${compact ? "size-7" : "size-9"} border border-[#ffb03f]/30` : "h-8 w-8 shadow-md"}>
             {(hamburger ? linkedCompany?.dataUrl || user.photoURL : user.photoURL) && (
               <AvatarImage
                 src={hamburger ? linkedCompany?.dataUrl || user.photoURL || undefined : user.photoURL || undefined}

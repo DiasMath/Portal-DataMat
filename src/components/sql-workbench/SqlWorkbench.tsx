@@ -385,8 +385,8 @@ export function SqlWorkbench() {
   }, [state.resultsHeight, dispatch]);
 
   const editorHeight = state.resultsCollapsed
-    ? 'calc(100vh - 56px)'
-    : `calc(100vh - 56px - ${state.resultsHeight}px - 4px)`;
+    ? 'calc(100vh - 64px)'
+    : `calc(100vh - 64px - ${state.resultsHeight}px - 4px)`;
 
   const renderTabContent = (tab: QueryTab) => {
     switch (tab.kind) {
@@ -455,7 +455,7 @@ export function SqlWorkbench() {
   };
 
   return (
-    <div className={`${styles.workbench} flex flex-col h-[calc(100vh-56px)] mt-[56px] bg-background`}>
+    <div className={`${styles.workbench} flex flex-col h-[calc(100vh-64px)] mt-[64px] bg-background`}>
       <div className="flex flex-1 overflow-y-hidden">
           <>
             <div

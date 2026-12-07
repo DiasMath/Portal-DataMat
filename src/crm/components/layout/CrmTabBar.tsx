@@ -33,7 +33,7 @@ export function CrmTabBar() {
     if (user) updateDoc(doc(db, "users", user.uid), { crmTheme: next }).catch(() => {});
   };
 
-  return <nav aria-label="Seções do CRM" className="sticky top-14 z-crm-sticky border-b border-border/40 bg-crm-background px-3 py-2">
+  return <nav aria-label="Seções do CRM" className="sticky top-16 z-crm-sticky border-b border-border/40 bg-crm-background px-3 py-2">
     <div className="mx-auto flex max-w-[1600px] items-center gap-3">
       <div className="flex flex-1 justify-center gap-1 overflow-x-auto rounded-xl p-1">{tabs.map(([href, label, Icon]) => {
         const active = href === "/crm/cadastro" ? pathname.startsWith(href) : pathname === href;

@@ -27,7 +27,7 @@ export function CrmShell({ children }: { children: ReactNode }) {
   }, [user, setTheme]);
 
   return (
-    <div className="crm-shell mt-14 min-h-[calc(100vh-3.5rem)] bg-crm-background text-crm-ink">
+    <div className="crm-shell mt-16 min-h-[calc(100vh-4rem)] bg-crm-background text-crm-ink">
       <div className="hidden md:block"><CrmTabBar /></div>
       <main className="mx-auto max-w-[1600px] px-4 pb-24 pt-7 md:px-8 md:pb-16 crm-animate-fade-in">{children}</main>
       <BottomNav />
