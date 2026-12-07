@@ -10,7 +10,7 @@ import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { useAuth } from "@/contexts/AuthContext";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { FileText, FileSpreadsheet, ArrowLeft } from "lucide-react";
+import { FileText, FileSpreadsheet, ArrowLeft, ExternalLink } from "lucide-react";
 
 interface Company {
   id: string;
@@ -26,8 +26,17 @@ interface Resource {
   active: boolean;
 }
 
+function safeExternalUrl(value: string): string | undefined {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" || url.protocol === "http:" ? url.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function CompanyResourcesPage() {
-  const { isMasterAdmin, userData, companyId } = useAuth();
+  const { isMasterAdmin, userData } = useAuth();
   const params = useParams<{ companyId: string }>();
   
   // Master admin tem acesso total
@@ -143,9 +152,9 @@ function CompanyResourcesPage() {
   }
 
   return (
-    <main className="brand-page px-4 pt-20 pb-10 md:px-8">
-      <div className="space-y-6">
-        <header className="flex flex-col gap-4 border-l-2 border-primary pl-5 sm:flex-row sm:items-center sm:justify-between">
+    <main className="brand-page px-4 pt-24 pb-12 md:px-8 md:pt-28">
+      <div className="mx-auto max-w-6xl space-y-8">
+        <header className="brand-catalog-heading flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-1">
             <h1 className="text-2xl font-sans font-semibold">
               Recursos – {company?.name ?? "Empresa"}
@@ -174,31 +183,39 @@ function CompanyResourcesPage() {
           </Card>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {resources.map((resource) => (
-              <Card
-                key={resource.id}
-                className="hover:shadow-lg hover:border-primary cursor-pointer transition-all"
-                onClick={() => window.open(resource.url, "_blank")}
-              >
-                <CardHeader className="flex items-center gap-3">
-                  <span className="rounded-full bg-primary/10 p-2">
-                    {resource.type === "form" ? (
-                      <FileText className="h-4 w-4 text-primary" />
-                    ) : (
-                      <FileSpreadsheet className="h-4 w-4 text-green-500" />
+            {resources.map((resource) => {
+              const url = safeExternalUrl(resource.url);
+              return (
+                <a
+                  key={resource.id}
+                  href={url}
+                  target={url ? "_blank" : undefined}
+                  rel={url ? "noopener noreferrer" : undefined}
+                  aria-disabled={!url}
+                  className={url ? "block" : "block cursor-not-allowed opacity-60"}
+                >
+                  <Card className="brand-catalog-card">
+                    <CardHeader className="flex flex-row items-center gap-4">
+                      <span className="brand-catalog-icon">
+                        {resource.type === "form" ? (
+                          <FileText className="h-5 w-5" aria-hidden="true" />
+                        ) : (
+                          <FileSpreadsheet className="h-5 w-5" aria-hidden="true" />
+                        )}
+                      </span>
+                      <CardTitle className="min-w-0 flex-1 text-base text-[#f1e8d9]">{resource.name}</CardTitle>
+                      <ExternalLink className="brand-catalog-arrow" aria-hidden="true" />
+                    </CardHeader>
+                    {resource.description && (
+                      <div className="px-6 pb-4">
+                        <p className="line-clamp-2 text-sm text-muted-foreground">{resource.description}</p>
+                      </div>
                     )}
-                  </span>
-                  <CardTitle className="text-base font-sans">{resource.name}</CardTitle>
-                </CardHeader>
-                {resource.description && (
-                  <div className="px-6 pb-4">
-                    <p className="text-sm text-muted-foreground font-sans line-clamp-2">
-                      {resource.description}
-                    </p>
-                  </div>
-                )}
-              </Card>
-            ))}
+                    {!url && <p className="px-6 pb-4 text-xs text-muted-foreground">Link indisponível</p>}
+                  </Card>
+                </a>
+              );
+            })}
           </div>
         )}
       </div>

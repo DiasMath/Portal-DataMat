@@ -9,8 +9,7 @@ import { db } from "@/lib/firebase";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { useAuth } from "@/contexts/AuthContext";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Building2 } from "lucide-react";
+import { ArrowUpRight, Building2 } from "lucide-react";
 import Link from "next/link";
 
 interface Company {
@@ -73,9 +72,9 @@ function MasterAdminResourcesView() {
   }
 
   return (
-    <main className="brand-page min-h-screen px-4 pt-20 pb-10 md:px-8">
+    <main className="brand-page min-h-screen px-4 pt-24 pb-12 md:px-8 md:pt-28">
       <div className="mx-auto max-w-6xl space-y-8">
-        <div className="border-l-2 border-primary pl-5">
+        <div className="brand-catalog-heading">
           <p className="text-xs font-bold uppercase tracking-[0.18em] text-primary">Materiais e ferramentas</p>
           <h1 className="mt-2 text-3xl font-semibold tracking-tight text-foreground">Recursos</h1>
           <p className="mt-2 text-sm text-muted-foreground">Escolha uma empresa para acessar seus recursos.</p>
@@ -94,12 +93,13 @@ function MasterAdminResourcesView() {
                 href={`/resources/${company.id}`}
                 className="block"
               >
-                <Card className="hover:shadow-lg hover:border-primary cursor-pointer transition-all">
-                  <CardHeader className="flex items-center gap-3">
-                    <span className="rounded-full bg-primary/10 p-2">
-                      <Building2 className="h-4 w-4 text-primary" />
+                <Card className="brand-catalog-card">
+                  <CardHeader className="flex flex-row items-center gap-4">
+                    <span className="brand-catalog-icon">
+                      <Building2 className="h-5 w-5" aria-hidden="true" />
                     </span>
-                    <CardTitle className="text-base">{company.name}</CardTitle>
+                    <CardTitle className="min-w-0 flex-1 text-base text-[#f1e8d9]">{company.name}</CardTitle>
+                    <ArrowUpRight className="brand-catalog-arrow" aria-hidden="true" />
                   </CardHeader>
                 </Card>
               </Link>

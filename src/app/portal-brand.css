@@ -195,6 +195,44 @@ body.datamat-portal [data-slot="dialog-content"] {
   color: #f1e8d9;
 }
 
+.brand-catalog-heading {
+  padding-left: 1.25rem;
+  border-left: 2px solid #ffb03f;
+}
+
+body.datamat-portal .brand-page .brand-catalog-card {
+  min-height: 6rem;
+  justify-content: center;
+  border-color: rgba(245, 240, 231, .12);
+  background: #242326;
+  transition: border-color .2s ease, transform .2s ease, box-shadow .2s ease;
+}
+
+.brand-catalog-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: .7rem;
+  background: rgba(255, 176, 63, .1);
+  color: #ffb03f;
+}
+
+.brand-catalog-arrow {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  color: #b9b6b1;
+  transition: color .2s ease, transform .2s ease;
+}
+
+a:hover .brand-catalog-arrow,
+a:focus-visible .brand-catalog-arrow {
+  color: #ffb03f;
+  transform: translate(2px, -2px);
+}
+
 @media (max-width: 640px) {
   .brand-admin-hero-mark {
     right: -4rem;

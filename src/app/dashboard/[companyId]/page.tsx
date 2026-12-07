@@ -8,8 +8,9 @@ import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { useAuth } from "@/contexts/AuthContext";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { BarChart3, ArrowLeft } from "lucide-react";
+import { BarChart3, ArrowLeft, ArrowUpRight } from "lucide-react";
 import { BrandCardListSkeleton } from "@/components/brand/BrandCardListSkeleton";
+import Link from "next/link";
 
 interface Company {
   id: string;
@@ -23,7 +24,7 @@ interface Dashboard {
 }
 
 function CompanyDashboardsPage() {
-  const { isMasterAdmin, userData, companyId } = useAuth();
+  const { isMasterAdmin, userData } = useAuth();
   const params = useParams<{ companyId: string }>();
   
   // Master admin tem acesso total
@@ -135,9 +136,9 @@ function CompanyDashboardsPage() {
   }
 
   return (
-    <main className="brand-page px-4 pt-20 pb-10 md:px-8">
-      <div className="space-y-6">
-        <header className="flex flex-col gap-4 border-l-2 border-primary pl-5 sm:flex-row sm:items-center sm:justify-between">
+    <main className="brand-page px-4 pt-24 pb-12 md:px-8 md:pt-28">
+      <div className="mx-auto max-w-6xl space-y-8">
+        <header className="brand-catalog-heading flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="space-y-1">
             <h1 className="text-2xl font-sans font-semibold">
               Dashboards – {company?.name ?? "Empresa"}
@@ -167,20 +168,17 @@ function CompanyDashboardsPage() {
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {dashboards.map((dashboard) => (
-              <Card
-                key={dashboard.id}
-                className="hover:shadow-lg hover:border-primary cursor-pointer transition-all"
-                onClick={() =>
-                  router.push(`/dashboard/${company!.id}/${dashboard.id}`)
-                }
-              >
-                <CardHeader className="flex items-center gap-3">
-                  <span className="rounded-full bg-primary/10 p-2">
-                    <BarChart3 className="h-4 w-4 text-primary" />
-                  </span>
-                  <CardTitle className="text-base font-sans">{dashboard.name}</CardTitle>
-                </CardHeader>
-              </Card>
+              <Link key={dashboard.id} href={`/dashboard/${params.companyId}/${dashboard.id}`} className="block">
+                <Card className="brand-catalog-card">
+                  <CardHeader className="flex flex-row items-center gap-4">
+                    <span className="brand-catalog-icon">
+                      <BarChart3 className="h-5 w-5" aria-hidden="true" />
+                    </span>
+                    <CardTitle className="min-w-0 flex-1 text-base text-[#f1e8d9]">{dashboard.name}</CardTitle>
+                    <ArrowUpRight className="brand-catalog-arrow" aria-hidden="true" />
+                  </CardHeader>
+                </Card>
+              </Link>
             ))}
           </div>
         )}
