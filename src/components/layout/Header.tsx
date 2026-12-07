@@ -51,7 +51,7 @@ export function Header() {
                   href={href}
                   aria-current={active ? "page" : undefined}
                   className={
-                    `relative inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-[13px] font-medium transition-colors duration-200 after:absolute after:inset-x-0 after:-bottom-0.5 after:h-px after:origin-left after:bg-[#ffb03f] after:transition-transform after:duration-300 lg:h-auto lg:w-auto lg:rounded-none ${embeddedDashboard ? "lg:py-1" : "lg:py-2"} xl:text-sm ` +
+                    `relative inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-[13px] font-medium transition-colors duration-200 after:absolute after:inset-x-0 after:bottom-0.5 after:h-px after:origin-left after:bg-[#ffb03f] after:transition-transform after:duration-300 lg:h-auto lg:w-auto lg:rounded-none ${embeddedDashboard ? "lg:py-1" : "lg:py-2 lg:after:bottom-1.5"} xl:text-sm ` +
                     (active
                       ? "bg-[#ffb03f]/10 text-[#f1e8d9] after:scale-x-100 lg:bg-transparent"
                       : "text-[#f1e8d9]/70 after:scale-x-0 hover:bg-white/5 hover:text-[#ffb03f] hover:after:scale-x-100 lg:hover:bg-transparent")
