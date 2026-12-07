@@ -30,6 +30,7 @@ function CompanyDashboardEmbedPage() {
   const params = useParams<{ companyId: string; dashboardId: string }>();
 
   const [embedConfig, setEmbedConfig] = useState<IEmbedConfiguration | null>(null);
+  const [mobileLayoutFallback, setMobileLayoutFallback] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -39,7 +40,9 @@ function CompanyDashboardEmbedPage() {
     const updateLayout = async () => {
       const { models } = await import("powerbi-client");
       if (!active) return;
-      const layoutType = phonePortrait.matches ? models.LayoutType.MobilePortrait : models.LayoutType.Master;
+      const layoutType = phonePortrait.matches && !mobileLayoutFallback
+        ? models.LayoutType.MobilePortrait
+        : models.LayoutType.Master;
       setEmbedConfig((current) => current && current.settings?.layoutType !== layoutType
         ? { ...current, settings: { ...current.settings, layoutType } }
         : current);
@@ -50,7 +53,7 @@ function CompanyDashboardEmbedPage() {
       active = false;
       phonePortrait.removeEventListener("change", updateLayout);
     };
-  }, []);
+  }, [mobileLayoutFallback]);
 
   useEffect(() => {
     if (!params?.companyId || !params?.dashboardId || !userData) return;
@@ -59,6 +62,7 @@ function CompanyDashboardEmbedPage() {
       try {
         setLoading(true);
         setError(null);
+        setMobileLayoutFallback(false);
 
         // --- VALIDAÇÃO DE PERMISSÕES ANTES DE CARREGAR O RELATÓRIO ---
         let hasAccess = false;
@@ -172,7 +176,12 @@ function CompanyDashboardEmbedPage() {
           </div>
         </div>
       ) : embedConfig ? (
-        <div className="relative h-dvh w-full overflow-hidden">
+        <div className="relative h-dvh w-full overflow-x-auto overflow-y-hidden">
+          {mobileLayoutFallback && (
+            <p className="absolute bottom-3 left-3 z-10 rounded-md border border-white/15 bg-[#171719]/90 px-3 py-2 text-xs text-[#f1e8d9] shadow-lg sm:hidden" role="status">
+              Este relatório não tem layout móvel. Deslize para os lados para explorar.
+            </p>
+          )}
           <PowerBIEmbed
             key={embedConfig.settings?.layoutType}
             embedConfig={embedConfig}
@@ -185,9 +194,19 @@ function CompanyDashboardEmbedPage() {
                   }
                 },
               ],
-              ["error", (event?: { detail?: unknown }) => console.error("Erro do Power BI:", event?.detail)],
+              ["error", (event?: { detail?: unknown }) => {
+                const detail = event?.detail;
+                const message = detail && typeof detail === "object" && "message" in detail
+                  ? detail.message
+                  : undefined;
+                if (message === "mobileLayoutError") {
+                  setMobileLayoutFallback(true);
+                  return;
+                }
+                console.error("Erro do Power BI:", detail);
+              }],
             ])}
-            cssClassName="h-full w-full"
+            cssClassName={mobileLayoutFallback ? "h-full w-full min-w-[960px] sm:min-w-0" : "h-full w-full"}
           />
         </div>
       ) : null}

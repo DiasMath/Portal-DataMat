@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { collection, doc, getCountFromServer, getDoc, getDocs } from "firebase/firestore";
+import { collection, doc, getCountFromServer, getDoc, query, where } from "firebase/firestore";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { AdminOverview, type AdminStats, type AuditLog } from "@/components/admin/AdminOverview";
 import { useAuth } from "@/contexts/AuthContext";
@@ -39,17 +39,18 @@ export default function AdminPage() {
     let active = true;
     const fetchStats = async () => {
       try {
-        const [users, companies, dashboardDocs] = await Promise.all([
+        const [users, companies, dashboards, activeDashboards] = await Promise.all([
           getCountFromServer(collection(db, "users")),
           getCountFromServer(collection(db, "companies")),
-          getDocs(collection(db, "dashboards")),
+          getCountFromServer(collection(db, "dashboards")),
+          getCountFromServer(query(collection(db, "dashboards"), where("active", "==", true))),
         ]);
         if (!active) return;
         setStats({
           totalUsers: users.data().count,
           totalCompanies: companies.data().count,
-          totalDashboards: dashboardDocs.size,
-          activeDashboards: dashboardDocs.docs.filter((entry) => entry.data().active === true).length,
+          totalDashboards: dashboards.data().count,
+          activeDashboards: activeDashboards.data().count,
         });
       } catch (error) {
         console.error("Erro ao buscar estatísticas:", error);

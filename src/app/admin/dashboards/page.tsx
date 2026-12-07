@@ -1,6 +1,8 @@
 "use client";
 
 import { BrandTableSkeleton } from "@/components/brand/BrandTableSkeleton";
+import { AdminTablePagination } from "@/components/admin/AdminTablePagination";
+import { usePaginatedItems } from "@/hooks/usePaginatedItems";
 
 import { useEffect, useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
@@ -115,7 +117,14 @@ export default function DashboardsManagementPage() {
         collection(db, "companies"),
         orderBy("name", "asc")
       );
-      const companiesSnap = await getDocs(companiesQuery);
+      const dashboardsQuery = query(
+        collection(db, "dashboards"),
+        orderBy("name", "asc")
+      );
+      const [companiesSnap, dashboardsSnap] = await Promise.all([
+        getDocs(companiesQuery),
+        getDocs(dashboardsQuery),
+      ]);
       const companiesData: Company[] = companiesSnap.docs.map((doc) => {
         const d = doc.data() as Partial<Company>;
         return {
@@ -125,12 +134,7 @@ export default function DashboardsManagementPage() {
       });
       setCompanies(companiesData);
 
-      // Carregar dashboards
-      const dashboardsQuery = query(
-        collection(db, "dashboards"),
-        orderBy("name", "asc")
-      );
-      const dashboardsSnap = await getDocs(dashboardsQuery);
+      // As duas listas são independentes e carregam em paralelo.
       const dashboardsData: Dashboard[] = dashboardsSnap.docs.map((doc) => {
         const d = doc.data() as Partial<Dashboard>;
         return {
@@ -301,6 +305,7 @@ export default function DashboardsManagementPage() {
       return true;
     });
   }, [dashboards, companyFilter, statusFilter, searchQuery, companies]);
+  const dashboardsPagination = usePaginatedItems(filteredDashboards);
 
   if (loading && dashboards.length === 0) {
     return (
@@ -468,10 +473,10 @@ export default function DashboardsManagementPage() {
                 <Input
                   placeholder="Buscar por nome, descrição ou empresa..."
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onChange={(e) => { setSearchQuery(e.target.value); dashboardsPagination.setPage(1); }}
                   className="max-w-xs"
                 />
-                <Select value={companyFilter} onValueChange={setCompanyFilter}>
+                <Select value={companyFilter} onValueChange={(value) => { setCompanyFilter(value); dashboardsPagination.setPage(1); }}>
                   <SelectTrigger className="w-[200px]">
                     <SelectValue placeholder="Todas as empresas" />
                   </SelectTrigger>
@@ -484,7 +489,7 @@ export default function DashboardsManagementPage() {
                     ))}
                   </SelectContent>
                 </Select>
-                <Select value={statusFilter} onValueChange={setStatusFilter}>
+                <Select value={statusFilter} onValueChange={(value) => { setStatusFilter(value); dashboardsPagination.setPage(1); }}>
                   <SelectTrigger className="w-[160px]">
                     <SelectValue placeholder="Todos os status" />
                   </SelectTrigger>
@@ -498,7 +503,7 @@ export default function DashboardsManagementPage() {
                   <Button
                     variant="ghost"
                     size="sm"
-                    onClick={() => { setCompanyFilter("all"); setStatusFilter("all"); setSearchQuery(""); }}
+                    onClick={() => { setCompanyFilter("all"); setStatusFilter("all"); setSearchQuery(""); dashboardsPagination.setPage(1); }}
                     className="text-muted-foreground hover:text-foreground"
                   >
                     Limpar filtros
@@ -512,8 +517,8 @@ export default function DashboardsManagementPage() {
                   Nenhum dashboard cadastrado até o momento.
                 </p>
               ) : (
-                <Table>
-                  <TableHeader>
+                <Table containerClassName="max-h-[min(65vh,680px)] overflow-auto" containerAriaLabel="Lista de dashboards">
+                  <TableHeader className="[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-card">
                     <TableRow>
                       <TableHead className="text-foreground/80 text-left">Dashboard</TableHead>
                       <TableHead className="text-foreground/80 text-center">Empresa</TableHead>
@@ -524,7 +529,7 @@ export default function DashboardsManagementPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {filteredDashboards.map((dashboard) => {
+                    {dashboardsPagination.pageItems.map((dashboard) => {
                       const company = companies.find(
                         (c) => c.id === dashboard.companyId
                       );
@@ -599,6 +604,7 @@ export default function DashboardsManagementPage() {
                 </Table>
               )}
             </CardContent>
+            {filteredDashboards.length > 0 && <AdminTablePagination label="dashboards" page={dashboardsPagination.page} pageSize={dashboardsPagination.pageSize} totalItems={filteredDashboards.length} totalPages={dashboardsPagination.totalPages} onPageChange={dashboardsPagination.setPage} />}
           </Card>
         </div>
       </main>

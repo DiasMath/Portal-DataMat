@@ -1,6 +1,8 @@
 "use client";
 
 import { BrandTableSkeleton } from "@/components/brand/BrandTableSkeleton";
+import { AdminTablePagination } from "@/components/admin/AdminTablePagination";
+import { usePaginatedItems } from "@/hooks/usePaginatedItems";
 
 import { useEffect, useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
@@ -112,7 +114,14 @@ export default function ResourcesManagementPage() {
         collection(db, "companies"),
         orderBy("name", "asc")
       );
-      const companiesSnap = await getDocs(companiesQuery);
+      const resourcesQuery = query(
+        collection(db, "resources"),
+        orderBy("name", "asc")
+      );
+      const [companiesSnap, resourcesSnap] = await Promise.all([
+        getDocs(companiesQuery),
+        getDocs(resourcesQuery),
+      ]);
       const companiesData: Company[] = companiesSnap.docs.map((doc) => {
         const d = doc.data() as Partial<Company>;
         return {
@@ -122,11 +131,6 @@ export default function ResourcesManagementPage() {
       });
       setCompanies(companiesData);
 
-      const resourcesQuery = query(
-        collection(db, "resources"),
-        orderBy("name", "asc")
-      );
-      const resourcesSnap = await getDocs(resourcesQuery);
       let resourcesData: Resource[] = resourcesSnap.docs.map((doc) => {
         const d = doc.data() as Partial<Resource>;
         return {
@@ -312,6 +316,7 @@ export default function ResourcesManagementPage() {
       return true;
     });
   }, [resources, companyFilter, statusFilter, searchQuery, companies, isMasterAdmin, isAdmin, userData]);
+  const resourcesPagination = usePaginatedItems(filteredResources);
 
   if (loading && resources.length === 0) {
     return (
@@ -478,10 +483,10 @@ export default function ResourcesManagementPage() {
                 <Input
                   placeholder="Buscar por nome, tipo ou empresa..."
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onChange={(e) => { setSearchQuery(e.target.value); resourcesPagination.setPage(1); }}
                   className="max-w-xs"
                 />
-                <Select value={companyFilter} onValueChange={setCompanyFilter}>
+                <Select value={companyFilter} onValueChange={(value) => { setCompanyFilter(value); resourcesPagination.setPage(1); }}>
                   <SelectTrigger className="w-[200px]">
                     <SelectValue placeholder="Todas as empresas" />
                   </SelectTrigger>
@@ -494,7 +499,7 @@ export default function ResourcesManagementPage() {
                     ))}
                   </SelectContent>
                 </Select>
-                <Select value={statusFilter} onValueChange={setStatusFilter}>
+                <Select value={statusFilter} onValueChange={(value) => { setStatusFilter(value); resourcesPagination.setPage(1); }}>
                   <SelectTrigger className="w-[160px]">
                     <SelectValue placeholder="Todos os status" />
                   </SelectTrigger>
@@ -508,7 +513,7 @@ export default function ResourcesManagementPage() {
                   <Button
                     variant="ghost"
                     size="sm"
-                    onClick={() => { setCompanyFilter("all"); setStatusFilter("all"); setSearchQuery(""); }}
+                    onClick={() => { setCompanyFilter("all"); setStatusFilter("all"); setSearchQuery(""); resourcesPagination.setPage(1); }}
                     className="text-muted-foreground hover:text-foreground"
                   >
                     Limpar filtros
@@ -522,8 +527,8 @@ export default function ResourcesManagementPage() {
                   Nenhum recurso cadastrado até o momento.
                 </p>
               ) : (
-                <Table>
-                  <TableHeader>
+                <Table containerClassName="max-h-[min(65vh,680px)] overflow-auto" containerAriaLabel="Lista de recursos">
+                  <TableHeader className="[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-card">
                     <TableRow>
                       <TableHead className="text-foreground/80 text-left">Recurso</TableHead>
                       <TableHead className="text-foreground/80 text-center">Tipo</TableHead>
@@ -533,7 +538,7 @@ export default function ResourcesManagementPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {filteredResources.map((resource) => (
+                    {resourcesPagination.pageItems.map((resource) => (
                       <TableRow key={resource.id}>
                         <TableCell className="text-foreground">
                           <div className="flex items-center gap-2">
@@ -600,6 +605,7 @@ export default function ResourcesManagementPage() {
                 </Table>
               )}
             </CardContent>
+            {filteredResources.length > 0 && <AdminTablePagination label="recursos" page={resourcesPagination.page} pageSize={resourcesPagination.pageSize} totalItems={filteredResources.length} totalPages={resourcesPagination.totalPages} onPageChange={resourcesPagination.setPage} />}
           </Card>
 
         {editingResource && (

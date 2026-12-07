@@ -1,6 +1,8 @@
 "use client";
 
 import { BrandTableSkeleton } from "@/components/brand/BrandTableSkeleton";
+import { AdminTablePagination } from "@/components/admin/AdminTablePagination";
+import { usePaginatedItems } from "@/hooks/usePaginatedItems";
 
 import { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
@@ -735,6 +737,7 @@ const renderPermissionsBlock = (isEditing: boolean) => {
       return true;
     });
   }, [users, companyFilter, statusFilter, searchQuery, companies]);
+  const usersPagination = usePaginatedItems(filteredUsers);
 
   if (loading && users.length === 0) {
     return <BrandTableSkeleton label="Carregando usuários" />;
@@ -936,10 +939,10 @@ const renderPermissionsBlock = (isEditing: boolean) => {
                 <Input
                   placeholder="Buscar por nome, email ou empresa..."
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onChange={(e) => { setSearchQuery(e.target.value); usersPagination.setPage(1); }}
                   className="max-w-xs"
                 />
-                <Select value={companyFilter} onValueChange={setCompanyFilter}>
+                <Select value={companyFilter} onValueChange={(value) => { setCompanyFilter(value); usersPagination.setPage(1); }}>
                   <SelectTrigger className="w-[200px]">
                     <SelectValue placeholder="Todas as empresas" />
                   </SelectTrigger>
@@ -952,7 +955,7 @@ const renderPermissionsBlock = (isEditing: boolean) => {
                     ))}
                   </SelectContent>
                 </Select>
-                <Select value={statusFilter} onValueChange={setStatusFilter}>
+                <Select value={statusFilter} onValueChange={(value) => { setStatusFilter(value); usersPagination.setPage(1); }}>
                   <SelectTrigger className="w-[160px]">
                     <SelectValue placeholder="Todos os status" />
                   </SelectTrigger>
@@ -966,7 +969,7 @@ const renderPermissionsBlock = (isEditing: boolean) => {
                   <Button
                     variant="ghost"
                     size="sm"
-                    onClick={() => { setCompanyFilter("all"); setStatusFilter("all"); setSearchQuery(""); }}
+                    onClick={() => { setCompanyFilter("all"); setStatusFilter("all"); setSearchQuery(""); usersPagination.setPage(1); }}
                     className="text-muted-foreground hover:text-foreground"
                   >
                     Limpar filtros
@@ -975,8 +978,8 @@ const renderPermissionsBlock = (isEditing: boolean) => {
               </div>
             </CardContent>
             <CardContent className="p-0">
-              <Table>
-                  <TableHeader>
+              <Table containerClassName="max-h-[min(65vh,680px)] overflow-auto" containerAriaLabel="Lista de usuários">
+                  <TableHeader className="[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-card">
                     <TableRow>
                     <TableHead className="text-foreground/80 text-left">Usuário</TableHead>
                     <TableHead className="text-foreground/80 text-center">Empresa</TableHead>
@@ -987,7 +990,7 @@ const renderPermissionsBlock = (isEditing: boolean) => {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {filteredUsers.map((user) => (
+                  {usersPagination.pageItems.map((user) => (
                     <TableRow key={user.id}>
                       <TableCell className="text-left">
                         <div>
@@ -1078,6 +1081,7 @@ const renderPermissionsBlock = (isEditing: boolean) => {
                 </TableBody>
               </Table>
             </CardContent>
+            <AdminTablePagination label="usuários" page={usersPagination.page} pageSize={usersPagination.pageSize} totalItems={filteredUsers.length} totalPages={usersPagination.totalPages} onPageChange={usersPagination.setPage} />
           </Card>
         </div>
       </main>

@@ -1,6 +1,8 @@
 "use client";
 
 import { BrandTableSkeleton } from "@/components/brand/BrandTableSkeleton";
+import { AdminTablePagination } from "@/components/admin/AdminTablePagination";
+import { usePaginatedItems } from "@/hooks/usePaginatedItems";
 
 import { useEffect, useState } from "react";
 import Image from "next/image";
@@ -266,6 +268,8 @@ export default function CompaniesManagementPage() {
     setTargetCompany(null);
   };
 
+  const companiesPagination = usePaginatedItems(companies);
+
   if (loading && companies.length === 0) {
     return (
       <ProtectedRoute requireAdmin>
@@ -403,8 +407,8 @@ export default function CompaniesManagementPage() {
                   Nenhuma empresa cadastrada até o momento.
                 </p>
               ) : (
-                <Table>
-                  <TableHeader>
+                <Table containerClassName="max-h-[min(65vh,680px)] overflow-auto" containerAriaLabel="Lista de empresas">
+                  <TableHeader className="[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-card">
                     <TableRow>
                       <TableHead className="text-foreground/80 text-left">Empresa</TableHead>
                       <TableHead className="text-foreground/80 text-center">ID</TableHead>
@@ -414,7 +418,7 @@ export default function CompaniesManagementPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {companies.map((company) => (
+                    {companiesPagination.pageItems.map((company) => (
                       <TableRow key={company.id}>
                         <TableCell className="font-medium text-left">
                           <div className="flex items-center gap-3">
@@ -468,6 +472,7 @@ export default function CompaniesManagementPage() {
                 </Table>
               )}
             </CardContent>
+            {companies.length > 0 && <AdminTablePagination label="empresas" page={companiesPagination.page} pageSize={companiesPagination.pageSize} totalItems={companies.length} totalPages={companiesPagination.totalPages} onPageChange={companiesPagination.setPage} />}
           </Card>
         </div>
       </main>
