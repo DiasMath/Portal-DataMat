@@ -28,7 +28,7 @@ export function Header() {
 
     return (
       <header className={`fixed inset-x-0 top-0 z-50 border-b border-white/10 text-[#f1e8d9] backdrop-blur-xl ${embeddedDashboard ? "bg-[#171719]" : "bg-[#171719]/95"}`}>
-        <div className="flex h-16 w-full items-center gap-2 px-4 md:px-8 lg:gap-6">
+        <div className="flex h-14 w-full items-center gap-2 px-4 md:px-8 lg:gap-6">
           <Link href="/" aria-label="DATAMAT, início do Portal" className="flex shrink-0 items-center gap-3">
             <Image
               src="/brand/datamat-horizontal.svg"

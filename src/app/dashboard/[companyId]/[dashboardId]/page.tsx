@@ -130,7 +130,7 @@ function CompanyDashboardEmbedPage() {
   return (
     <BrandLoadingGate pending={loading} label="Carregando relatório">
       {error ? (
-        <div className="mt-16 flex h-[calc(100vh-4rem)] w-full items-center justify-center bg-background">
+        <div className="mt-14 flex h-[calc(100vh-3.5rem)] w-full items-center justify-center bg-background">
           <div className="text-center space-y-6 max-w-md px-4">
             <div className="w-24 h-24 mx-auto rounded-full bg-gradient-to-br from-red-500/10 to-red-500/5 border border-red-500/20 flex items-center justify-center">
               <svg className="w-12 h-12 text-red-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">

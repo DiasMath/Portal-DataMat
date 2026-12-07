@@ -32,7 +32,7 @@ export function LayoutClient({ children }: { children: React.ReactNode }) {
     return (
       <div className="h-screen w-full overflow-hidden">
         <Header />
-        <main className="mt-16 h-[calc(100vh-4rem)] w-full overflow-hidden">{children}</main>
+        <main className="mt-14 h-[calc(100vh-3.5rem)] w-full overflow-hidden">{children}</main>
       </div>
     );
   }
