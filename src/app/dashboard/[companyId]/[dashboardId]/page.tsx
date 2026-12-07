@@ -34,6 +34,25 @@ function CompanyDashboardEmbedPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    const phonePortrait = window.matchMedia("(max-width: 640px) and (orientation: portrait)");
+    let active = true;
+    const updateLayout = async () => {
+      const { models } = await import("powerbi-client");
+      if (!active) return;
+      const layoutType = phonePortrait.matches ? models.LayoutType.MobilePortrait : models.LayoutType.Master;
+      setEmbedConfig((current) => current && current.settings?.layoutType !== layoutType
+        ? { ...current, settings: { ...current.settings, layoutType } }
+        : current);
+    };
+
+    phonePortrait.addEventListener("change", updateLayout);
+    return () => {
+      active = false;
+      phonePortrait.removeEventListener("change", updateLayout);
+    };
+  }, []);
+
+  useEffect(() => {
     if (!params?.companyId || !params?.dashboardId || !userData) return;
 
     async function fetchEmbedInfo() {
@@ -101,6 +120,9 @@ function CompanyDashboardEmbedPage() {
           embedUrl: data.embedUrl,
           id: data.embedReportId,
           settings: {
+            layoutType: window.matchMedia("(max-width: 640px) and (orientation: portrait)").matches
+              ? models.LayoutType.MobilePortrait
+              : models.LayoutType.Master,
             panes: {
               pageNavigation: { visible: false },
               filters: { visible: true },
@@ -150,8 +172,9 @@ function CompanyDashboardEmbedPage() {
           </div>
         </div>
       ) : embedConfig ? (
-        <div className="relative h-screen w-full overflow-hidden">
+        <div className="relative h-dvh w-full overflow-hidden">
           <PowerBIEmbed
+            key={embedConfig.settings?.layoutType}
             embedConfig={embedConfig}
             eventHandlers={new Map([
               [
