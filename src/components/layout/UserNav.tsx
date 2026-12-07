@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { Menu } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -15,7 +16,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
-export function UserNav({ branded = false }: { branded?: boolean }) {
+export function UserNav({ branded = false, hamburger = false }: { branded?: boolean; hamburger?: boolean }) {
   const { user, userData, signOut, isAdmin, isMasterAdmin } = useAuth();
   const hasAdminAccess = isAdmin || isMasterAdmin || userData?.permissions?.canEdit;
   const hasCompanyAccess = !!userData?.companyId; // Usuário comum com empresa
@@ -66,10 +67,10 @@ export function UserNav({ branded = false }: { branded?: boolean }) {
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
-          aria-label="Abrir menu da conta"
-          className={branded ? "relative h-9 w-9 rounded-full border border-white/15 bg-white/5 hover:bg-white/10" : "relative h-8 w-8 rounded-full"}
+          aria-label={hamburger ? "Abrir menu do usuário" : "Abrir menu da conta"}
+          className={branded ? "relative size-10 rounded-full border border-white/15 bg-white/5 text-[#f1e8d9] hover:border-[#ffb03f]/50 hover:bg-white/10 hover:text-[#ffb03f]" : "relative h-8 w-8 rounded-full"}
         >
-          <Avatar className={branded ? "h-8 w-8 border border-[#ffb03f]/30" : "h-8 w-8 shadow-md"}>
+          {hamburger ? <Menu className="size-5" aria-hidden="true" /> : <Avatar className={branded ? "h-8 w-8 border border-[#ffb03f]/30" : "h-8 w-8 shadow-md"}>
             {user.photoURL && (
               <AvatarImage
                 src={user.photoURL}
@@ -77,7 +78,7 @@ export function UserNav({ branded = false }: { branded?: boolean }) {
               />
             )}
             <AvatarFallback>{getInitials()}</AvatarFallback>
-          </Avatar>
+          </Avatar>}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent className={branded ? "w-60 border-white/10 bg-[#242326] text-[#f5f0e7]" : "w-56"} align="end" forceMount>

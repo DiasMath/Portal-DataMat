@@ -8,13 +8,6 @@ import { UserNav } from "./UserNav";
 import { isPortalBrandPath } from "@/lib/portal-brand";
 import { canAccessPortalModule, type PortalModule } from "@/lib/portal-access";
 import { ChartNoAxesCombined, Database, FolderOpen, LayoutDashboard, Menu, PanelsTopLeft, Users } from "lucide-react";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 
 export function Header() {
   const { user, userData } = useAuth();
@@ -34,7 +27,7 @@ export function Header() {
 
     return (
       <header className="fixed inset-x-0 top-0 z-50 border-b border-white/10 bg-[#171719]/95 text-[#f1e8d9] backdrop-blur-xl">
-        <div className="flex h-16 w-full items-center gap-6 px-4 md:px-8">
+        <div className="flex h-16 w-full items-center gap-2 px-4 md:px-8 lg:gap-6">
           <Link href="/" aria-label="DATAMAT, início do Portal" className="flex shrink-0 items-center gap-3">
             <Image
               src="/brand/datamat-horizontal.svg"
@@ -42,38 +35,35 @@ export function Header() {
               width={174}
               height={35}
               priority
-              className="h-8 w-auto max-w-[150px] sm:max-w-none"
+              className="h-8 w-auto max-w-[96px] sm:max-w-[150px] lg:max-w-none"
             />
             <span className="hidden border-l border-white/15 pl-3 text-[10px] font-bold tracking-[0.22em] text-[#b9b6b1] lg:block">
               PORTAL
             </span>
           </Link>
-          <div className="ml-auto flex items-center gap-2">
-            {user && <UserNav branded />}
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <button
-                  type="button"
-                  aria-label="Abrir navegação do Portal"
-                  className="inline-flex size-10 items-center justify-center rounded-full border border-white/15 text-[#f1e8d9] transition-colors hover:border-[#ffb03f]/50 hover:text-[#ffb03f]"
+          <nav aria-label="Navegação do Portal" className="portal-module-nav ml-auto flex min-w-0 items-center gap-0.5 overflow-x-auto whitespace-nowrap lg:gap-4 xl:gap-6">
+            {links.map(({ href, label, icon: Icon }) => {
+              const active = pathname === href || pathname.startsWith(href + "/");
+              return (
+                <Link
+                  key={href}
+                  href={href}
+                  aria-current={active ? "page" : undefined}
+                  className={
+                    "relative inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-[13px] font-medium transition-colors after:absolute after:inset-x-0 after:-bottom-0.5 after:h-px after:origin-left after:bg-[#ffb03f] after:transition-transform after:duration-300 lg:h-auto lg:w-auto lg:rounded-none lg:py-2 xl:text-sm " +
+                    (active
+                      ? "text-[#f1e8d9] after:scale-x-100"
+                      : "text-[#f1e8d9]/70 after:scale-x-0 hover:text-[#ffb03f] hover:after:scale-x-100")
+                  }
+                  title={label}
                 >
-                  <Menu className="size-5" aria-hidden="true" />
-                </button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-64 border-white/10 bg-[#242326] p-2 text-[#f1e8d9]">
-                <DropdownMenuLabel className="px-2 pb-2 text-[10px] font-bold uppercase tracking-[0.18em] text-[#b9b6b1]">Navegação</DropdownMenuLabel>
-                {links.map(({ href, label, icon: Icon }) => (
-                  <DropdownMenuItem key={href} asChild className="cursor-pointer py-2.5 focus:bg-[#ffb03f]/10 focus:text-[#ffb03f]">
-                    <Link href={href} aria-current={pathname === href || pathname.startsWith(href + "/") ? "page" : undefined} className="flex items-center gap-3">
-                      <Icon className="size-4 text-[#ffb03f]" aria-hidden="true" />
-                      {label}
-                    </Link>
-                  </DropdownMenuItem>
-                ))}
-                {links.length === 0 && <p className="px-2 py-2 text-xs text-[#b9b6b1]">Nenhum módulo disponível.</p>}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
+                  <Icon className="size-4 lg:hidden" aria-hidden="true" />
+                  <span className="sr-only lg:not-sr-only">{label}</span>
+                </Link>
+              );
+            })}
+          </nav>
+          {user && <UserNav branded hamburger />}
         </div>
       </header>
     );

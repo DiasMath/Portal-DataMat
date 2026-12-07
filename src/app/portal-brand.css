@@ -45,6 +45,14 @@ body.datamat-portal .brand-page {
     var(--background);
 }
 
+.portal-module-nav {
+  scrollbar-width: none;
+}
+
+.portal-module-nav::-webkit-scrollbar {
+  display: none;
+}
+
 body.datamat-portal .brand-page [data-slot="card"] {
   border-color: var(--border);
   background: var(--card);
