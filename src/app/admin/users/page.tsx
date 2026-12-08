@@ -3,6 +3,7 @@
 import { BrandTableSkeleton } from "@/components/brand/BrandTableSkeleton";
 import { AdminTablePagination } from "@/components/admin/AdminTablePagination";
 import { usePaginatedItems } from "@/hooks/usePaginatedItems";
+import { useFirestorePagedCollection } from "@/hooks/useFirestorePagedCollection";
 
 import { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
@@ -96,8 +97,6 @@ interface Resource {
 export default function UsersManagementPage() {
   const { isMasterAdmin, isAdmin, userData } = useAuth(); 
   const router = useRouter();
-  const [users, setUsers] = useState<User[]>([]);
-  const [loading, setLoading] = useState(true);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [companies, setCompanies] = useState<Company[]>([]);
   const [dashboards, setDashboards] = useState<Dashboard[]>([]);
@@ -117,6 +116,13 @@ export default function UsersManagementPage() {
   const [companyFilter, setCompanyFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const filtersActive = companyFilter !== "all" || statusFilter !== "all" || searchQuery.trim() !== "";
+  const usersSource = useFirestorePagedCollection("users", "createdAt", "desc", filtersActive);
+  const users = useMemo(
+    () => usersSource.documents.map((entry) => ({ id: entry.id, ...entry.data() })) as User[],
+    [usersSource.documents]
+  );
+  const loading = usersSource.loading;
 
   const defaultPerms = {
     canViewDashboardList: false,
@@ -164,7 +170,6 @@ export default function UsersManagementPage() {
       }
     });
 
-    fetchUsers();
     fetchCompanies();
     fetchDashboards();
     fetchResources();
@@ -172,25 +177,7 @@ export default function UsersManagementPage() {
     return () => unsubscribe();
   }, []);
 
-  const fetchUsers = async () => {
-    setLoading(true);
-    try {
-      const usersQuery = query(
-        collection(db, "users"),
-        orderBy("createdAt", "desc")
-      );
-      const querySnapshot = await getDocs(usersQuery);
-      const usersData = querySnapshot.docs.map((doc) => ({
-        id: doc.id,
-        ...doc.data(),
-      })) as User[];
-      setUsers(usersData);
-    } catch (error) {
-      console.error("Erro ao buscar usuários:", error);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const fetchUsers = usersSource.refresh;
 
   const fetchCompanies = async () => {
     try {
@@ -738,6 +725,13 @@ const renderPermissionsBlock = (isEditing: boolean) => {
     });
   }, [users, companyFilter, statusFilter, searchQuery, companies]);
   const usersPagination = usePaginatedItems(filteredUsers);
+  const visibleUsers = filtersActive
+    ? usersPagination.pageItems
+    : users.slice((usersSource.page - 1) * usersSource.pageSize, usersSource.page * usersSource.pageSize);
+  const usersTotal = filtersActive ? filteredUsers.length : usersSource.totalItems;
+  const usersPage = filtersActive ? usersPagination.page : usersSource.page;
+  const usersPages = filtersActive ? usersPagination.totalPages : usersSource.totalPages;
+  const changeUsersPage = filtersActive ? usersPagination.setPage : usersSource.goToPage;
 
   if (loading && users.length === 0) {
     return <BrandTableSkeleton label="Carregando usuários" />;
@@ -990,7 +984,7 @@ const renderPermissionsBlock = (isEditing: boolean) => {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {usersPagination.pageItems.map((user) => (
+                  {visibleUsers.map((user) => (
                     <TableRow key={user.id}>
                       <TableCell className="text-left">
                         <div>
@@ -1081,7 +1075,7 @@ const renderPermissionsBlock = (isEditing: boolean) => {
                 </TableBody>
               </Table>
             </CardContent>
-            <AdminTablePagination label="usuários" page={usersPagination.page} pageSize={usersPagination.pageSize} totalItems={filteredUsers.length} totalPages={usersPagination.totalPages} onPageChange={usersPagination.setPage} />
+            <AdminTablePagination label="usuários" page={usersPage} pageSize={usersSource.pageSize} totalItems={usersTotal} totalPages={usersPages} onPageChange={changeUsersPage} pending={usersSource.loadingPage} />
           </Card>
         </div>
       </main>

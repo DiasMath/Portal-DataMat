@@ -2,9 +2,9 @@
 
 import { BrandTableSkeleton } from "@/components/brand/BrandTableSkeleton";
 import { AdminTablePagination } from "@/components/admin/AdminTablePagination";
-import { usePaginatedItems } from "@/hooks/usePaginatedItems";
+import { useFirestorePagedCollection } from "@/hooks/useFirestorePagedCollection";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
@@ -23,7 +23,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
-import { collection, getDocs, addDoc, serverTimestamp, query, orderBy, doc, updateDoc, deleteDoc } from "firebase/firestore";
+import { collection, addDoc, serverTimestamp, doc, updateDoc, deleteDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { Plus, Edit, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -77,8 +77,19 @@ function CompanyLogoField({ id, value, processing, onFileChange, onRemove }: {
 export default function CompaniesManagementPage() {
   const { isMasterAdmin, isAdmin, userData } = useAuth(); 
   const router = useRouter();
-  const [companies, setCompanies] = useState<Company[]>([]);
-  const [loading, setLoading] = useState(true);
+  const companiesSource = useFirestorePagedCollection("companies", "name", "asc", false);
+  const companies = useMemo(() => companiesSource.documents.map((entry) => {
+    const data = entry.data() as Partial<Company>;
+    return {
+      id: entry.id,
+      name: data.name ?? entry.id,
+      pbiGroupId: data.pbiGroupId ?? "",
+      description: data.description,
+      logoDataUrl: isCompanyLogoDataUrl(data.logoDataUrl) ? data.logoDataUrl : null,
+      active: data.active ?? true,
+    } as Company;
+  }), [companiesSource.documents]);
+  const loading = companiesSource.loading;
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingCompany, setEditingCompany] = useState<Company | null>(null);
   const [showEditModal, setShowEditModal] = useState(false);
@@ -103,37 +114,7 @@ export default function CompaniesManagementPage() {
     }
   }, [userData, isAdmin, isMasterAdmin, router]);
 
-  useEffect(() => {
-    fetchCompanies();
-  }, []);
-
-  const fetchCompanies = async () => {
-    setLoading(true);
-    try {
-      const companiesQuery = query(
-        collection(db, "companies"),
-        orderBy("name", "asc")
-      );
-      const snapshot = await getDocs(companiesQuery);
-      const data = snapshot.docs.map((doc) => {
-        const d = doc.data() as Partial<Company>;
-        return {
-          id: doc.id,
-          name: d.name ?? doc.id,
-          pbiGroupId: d.pbiGroupId ?? "",
-          description: d.description,
-          logoDataUrl: isCompanyLogoDataUrl(d.logoDataUrl) ? d.logoDataUrl : null,
-          active: d.active ?? true,
-        } as Company;
-      });
-      setCompanies(data);
-    } catch (error) {
-      console.error("Erro ao buscar empresas:", error);
-      toast.error("Erro ao buscar empresas.");
-    } finally {
-      setLoading(false);
-    }
-  };
+  const fetchCompanies = companiesSource.refresh;
 
   const handleLogoFile = async (file: File | undefined, isEditing: boolean) => {
     if (!file) return;
@@ -268,7 +249,10 @@ export default function CompaniesManagementPage() {
     setTargetCompany(null);
   };
 
-  const companiesPagination = usePaginatedItems(companies);
+  const visibleCompanies = companies.slice(
+    (companiesSource.page - 1) * companiesSource.pageSize,
+    companiesSource.page * companiesSource.pageSize
+  );
 
   if (loading && companies.length === 0) {
     return (
@@ -418,7 +402,7 @@ export default function CompaniesManagementPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {companiesPagination.pageItems.map((company) => (
+                    {visibleCompanies.map((company) => (
                       <TableRow key={company.id}>
                         <TableCell className="font-medium text-left">
                           <div className="flex items-center gap-3">
@@ -472,7 +456,7 @@ export default function CompaniesManagementPage() {
                 </Table>
               )}
             </CardContent>
-            {companies.length > 0 && <AdminTablePagination label="empresas" page={companiesPagination.page} pageSize={companiesPagination.pageSize} totalItems={companies.length} totalPages={companiesPagination.totalPages} onPageChange={companiesPagination.setPage} />}
+            {companiesSource.totalItems > 0 && <AdminTablePagination label="empresas" page={companiesSource.page} pageSize={companiesSource.pageSize} totalItems={companiesSource.totalItems} totalPages={companiesSource.totalPages} onPageChange={companiesSource.goToPage} pending={companiesSource.loadingPage} />}
           </Card>
         </div>
       </main>

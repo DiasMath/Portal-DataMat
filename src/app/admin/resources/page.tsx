@@ -3,6 +3,7 @@
 import { BrandTableSkeleton } from "@/components/brand/BrandTableSkeleton";
 import { AdminTablePagination } from "@/components/admin/AdminTablePagination";
 import { usePaginatedItems } from "@/hooks/usePaginatedItems";
+import { useFirestorePagedCollection } from "@/hooks/useFirestorePagedCollection";
 
 import { useEffect, useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
@@ -73,10 +74,8 @@ export default function ResourcesManagementPage() {
   const router = useRouter();
   const canWriteResources = isMasterAdmin || userData?.permissions?.canEdit;
   const canReadResources = canWriteResources || companyId; // Pode ver se tem companyId ou é admin
-  const [resources, setResources] = useState<Resource[]>([]);
   const [companies, setCompanies] = useState<Company[]>([]);
-  const [resourceTypes, setResourceTypes] = useState<string[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [extraResourceTypes, setExtraResourceTypes] = useState<string[]>([]);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingResource, setEditingResource] = useState<Resource | null>(null);
   const [showEditModal, setShowEditModal] = useState(false);
@@ -87,6 +86,25 @@ export default function ResourcesManagementPage() {
   const [companyFilter, setCompanyFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const filtersActive = companyFilter !== "all" || statusFilter !== "all" || searchQuery.trim() !== "";
+  const loadAllResources = filtersActive || !isMasterAdmin;
+  const resourcesSource = useFirestorePagedCollection("resources", "name", "asc", loadAllResources);
+  const resources = useMemo(() => resourcesSource.documents.map((entry) => {
+    const data = entry.data() as Partial<Resource>;
+    return {
+      id: entry.id,
+      name: data.name ?? entry.id,
+      description: data.description,
+      companyId: data.companyId ?? "",
+      url: data.url ?? "",
+      type: data.type ?? "",
+      active: data.active ?? true,
+    } as Resource;
+  }).filter((resource) => isMasterAdmin || resource.companyId === userData?.companyId), [resourcesSource.documents, isMasterAdmin, userData?.companyId]);
+  const resourceTypes = useMemo(() => [...new Set([
+    "form", "spreadsheet", ...resources.map((resource) => resource.type), ...extraResourceTypes,
+  ].filter(Boolean))], [resources, extraResourceTypes]);
+  const loading = resourcesSource.loading;
 
   const [formData, setFormData] = useState({
     name: "",
@@ -103,67 +121,38 @@ export default function ResourcesManagementPage() {
     }
   }, [userData, isAdmin, isMasterAdmin, router]);
 
+  async function readCompanies(): Promise<Company[]> {
+    const companiesSnap = await getDocs(query(collection(db, "companies"), orderBy("name", "asc")));
+    return companiesSnap.docs.map((doc) => ({ id: doc.id, name: (doc.data() as Partial<Company>).name ?? doc.id }));
+  }
+
+  async function fetchCompanies() {
+    try {
+      setCompanies(await readCompanies());
+    } catch (error) {
+      console.error("Erro ao buscar empresas:", error);
+      toast.error("Erro ao buscar empresas.");
+    }
+  }
+
   useEffect(() => {
-    fetchCompaniesAndResources();
+    void readCompanies().then(setCompanies).catch((error) => {
+      console.error("Erro ao buscar empresas:", error);
+      toast.error("Erro ao buscar empresas.");
+    });
   }, []);
 
   const fetchCompaniesAndResources = async () => {
-    setLoading(true);
+    await Promise.all([fetchCompanies(), resourcesSource.refresh()]);
+  };
+
+  const loadResourceTypes = async () => {
+    if (!isMasterAdmin) return;
     try {
-      const companiesQuery = query(
-        collection(db, "companies"),
-        orderBy("name", "asc")
-      );
-      const resourcesQuery = query(
-        collection(db, "resources"),
-        orderBy("name", "asc")
-      );
-      const [companiesSnap, resourcesSnap] = await Promise.all([
-        getDocs(companiesQuery),
-        getDocs(resourcesQuery),
-      ]);
-      const companiesData: Company[] = companiesSnap.docs.map((doc) => {
-        const d = doc.data() as Partial<Company>;
-        return {
-          id: doc.id,
-          name: d.name ?? doc.id,
-        };
-      });
-      setCompanies(companiesData);
-
-      let resourcesData: Resource[] = resourcesSnap.docs.map((doc) => {
-        const d = doc.data() as Partial<Resource>;
-        return {
-          id: doc.id,
-          name: d.name ?? doc.id,
-          description: d.description,
-          companyId: d.companyId ?? "",
-          url: d.url ?? "",
-          type: d.type ?? "",
-          active: d.active ?? true,
-        };
-      });
-
-      // Filtrar resources: master_admin vê tudo, outros só veem da sua empresa
-      if (!isMasterAdmin) {
-        const userCompanyId = userData?.companyId;
-        if (userCompanyId) {
-          resourcesData = resourcesData.filter(r => r.companyId === userCompanyId);
-        } else {
-          resourcesData = []; // Sem companyId, não vê nada
-        }
-      }
-      setResources(resourcesData);
-
-      const uniqueTypes = [...new Set(resourcesData.map(r => r.type).filter(Boolean))];
-      const defaultTypes = ["form", "spreadsheet"];
-      const allTypes = [...new Set([...defaultTypes, ...uniqueTypes])];
-      setResourceTypes(allTypes);
+      const result = await getDocs(collection(db, "resources"));
+      setExtraResourceTypes(result.docs.map((entry) => entry.data().type).filter(Boolean));
     } catch (error) {
-      console.error("Erro ao buscar recursos/empresas:", error);
-      toast.error("Erro ao buscar recursos.");
-    } finally {
-      setLoading(false);
+      console.error("Erro ao buscar tipos de recursos:", error);
     }
   };
 
@@ -222,6 +211,7 @@ export default function ResourcesManagementPage() {
   });
 
   const handleOpenEdit = (resource: Resource) => {
+    void loadResourceTypes();
     setEditingResource(resource);
     setEditFormData({
       name: resource.name,
@@ -317,6 +307,13 @@ export default function ResourcesManagementPage() {
     });
   }, [resources, companyFilter, statusFilter, searchQuery, companies, isMasterAdmin, isAdmin, userData]);
   const resourcesPagination = usePaginatedItems(filteredResources);
+  const visibleResources = loadAllResources
+    ? resourcesPagination.pageItems
+    : filteredResources.slice((resourcesSource.page - 1) * resourcesSource.pageSize, resourcesSource.page * resourcesSource.pageSize);
+  const resourcePage = loadAllResources ? resourcesPagination.page : resourcesSource.page;
+  const resourceTotalItems = loadAllResources ? filteredResources.length : resourcesSource.totalItems;
+  const resourceTotalPages = loadAllResources ? resourcesPagination.totalPages : resourcesSource.totalPages;
+  const changeResourcePage = loadAllResources ? resourcesPagination.setPage : resourcesSource.goToPage;
 
   if (loading && resources.length === 0) {
     return (
@@ -346,7 +343,7 @@ export default function ResourcesManagementPage() {
                 </div>
 
                 {canWriteResources && (
-                <Dialog open={showCreateModal} onOpenChange={setShowCreateModal}>
+                <Dialog open={showCreateModal} onOpenChange={(open) => { setShowCreateModal(open); if (open) void loadResourceTypes(); }}>
                   <DialogTrigger asChild>
                     <Button className="bg-primary text-primary-foreground hover:bg-primary/90">
                       <Plus className="w-4 h-4 mr-2" />
@@ -538,7 +535,7 @@ export default function ResourcesManagementPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {resourcesPagination.pageItems.map((resource) => (
+                    {visibleResources.map((resource) => (
                       <TableRow key={resource.id}>
                         <TableCell className="text-foreground">
                           <div className="flex items-center gap-2">
@@ -605,7 +602,7 @@ export default function ResourcesManagementPage() {
                 </Table>
               )}
             </CardContent>
-            {filteredResources.length > 0 && <AdminTablePagination label="recursos" page={resourcesPagination.page} pageSize={resourcesPagination.pageSize} totalItems={filteredResources.length} totalPages={resourcesPagination.totalPages} onPageChange={resourcesPagination.setPage} />}
+            {resourceTotalItems > 0 && <AdminTablePagination label="recursos" page={resourcePage} pageSize={resourcesPagination.pageSize} totalItems={resourceTotalItems} totalPages={resourceTotalPages} onPageChange={changeResourcePage} pending={resourcesSource.loadingPage} />}
           </Card>
 
         {editingResource && (

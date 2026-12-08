@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import dynamicImport from "next/dynamic";
 import type { IEmbedConfiguration } from "powerbi-client";
 import { useParams } from "next/navigation";
+import { RotateCw } from "lucide-react";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { useAuth } from "@/contexts/AuthContext";
 import { BrandLoadingGate } from "@/components/brand/BrandLoadingGate";
@@ -25,35 +26,64 @@ interface EmbedInfo {
   embedReportId: string;
 }
 
+const portraitPhoneQuery = "(max-width: 640px) and (orientation: portrait)";
+function subscribePortraitPhone(onChange: () => void) {
+  const media = window.matchMedia(portraitPhoneQuery);
+  media.addEventListener("change", onChange);
+  return () => media.removeEventListener("change", onChange);
+}
+function getPortraitPhone() {
+  return window.matchMedia(portraitPhoneQuery).matches;
+}
+function getServerPortraitPhone() {
+  return false;
+}
+
 function CompanyDashboardEmbedPage() {
   const { isMasterAdmin, userData } = useAuth();
   const params = useParams<{ companyId: string; dashboardId: string }>();
 
   const [embedConfig, setEmbedConfig] = useState<IEmbedConfiguration | null>(null);
-  const [mobileLayoutFallback, setMobileLayoutFallback] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const phonePortrait = useSyncExternalStore(subscribePortraitPhone, getPortraitPhone, getServerPortraitPhone);
+  const [rotationDismissed, setRotationDismissed] = useState(false);
+  const [rotationPending, setRotationPending] = useState(false);
+  const [rotationError, setRotationError] = useState(false);
+  const ownsFullscreen = useRef(false);
+  const ownsOrientationLock = useRef(false);
 
   useEffect(() => {
-    const phonePortrait = window.matchMedia("(max-width: 640px) and (orientation: portrait)");
-    let active = true;
-    const updateLayout = async () => {
-      const { models } = await import("powerbi-client");
-      if (!active) return;
-      const layoutType = phonePortrait.matches && !mobileLayoutFallback
-        ? models.LayoutType.MobilePortrait
-        : models.LayoutType.Master;
-      setEmbedConfig((current) => current && current.settings?.layoutType !== layoutType
-        ? { ...current, settings: { ...current.settings, layoutType } }
-        : current);
-    };
-
-    phonePortrait.addEventListener("change", updateLayout);
     return () => {
-      active = false;
-      phonePortrait.removeEventListener("change", updateLayout);
+      if (ownsOrientationLock.current) screen.orientation.unlock();
+      if (ownsFullscreen.current && document.fullscreenElement) {
+        void document.exitFullscreen().catch(() => undefined);
+      }
     };
-  }, [mobileLayoutFallback]);
+  }, []);
+
+  const openLandscape = async () => {
+    setRotationPending(true);
+    setRotationError(false);
+    try {
+      const orientation = screen.orientation as ScreenOrientation & { lock?: (type: "landscape") => Promise<void> };
+      if (!document.documentElement.requestFullscreen || !orientation?.lock) {
+        throw new Error("Bloqueio de orientação indisponível");
+      }
+      await document.documentElement.requestFullscreen();
+      ownsFullscreen.current = true;
+      await orientation.lock("landscape");
+      ownsOrientationLock.current = true;
+    } catch {
+      if (ownsFullscreen.current && document.fullscreenElement) {
+        await document.exitFullscreen().catch(() => undefined);
+      }
+      ownsFullscreen.current = false;
+      setRotationError(true);
+    } finally {
+      setRotationPending(false);
+    }
+  };
 
   useEffect(() => {
     if (!params?.companyId || !params?.dashboardId || !userData) return;
@@ -62,7 +92,6 @@ function CompanyDashboardEmbedPage() {
       try {
         setLoading(true);
         setError(null);
-        setMobileLayoutFallback(false);
 
         // --- VALIDAÇÃO DE PERMISSÕES ANTES DE CARREGAR O RELATÓRIO ---
         let hasAccess = false;
@@ -124,9 +153,7 @@ function CompanyDashboardEmbedPage() {
           embedUrl: data.embedUrl,
           id: data.embedReportId,
           settings: {
-            layoutType: window.matchMedia("(max-width: 640px) and (orientation: portrait)").matches
-              ? models.LayoutType.MobilePortrait
-              : models.LayoutType.Master,
+            layoutType: models.LayoutType.Master,
             panes: {
               pageNavigation: { visible: false },
               filters: { visible: true },
@@ -177,13 +204,12 @@ function CompanyDashboardEmbedPage() {
         </div>
       ) : embedConfig ? (
         <div className="relative h-dvh w-full overflow-x-auto overflow-y-hidden">
-          {mobileLayoutFallback && (
+          {phonePortrait && rotationDismissed && (
             <p className="absolute bottom-3 left-3 z-10 rounded-md border border-white/15 bg-[#171719]/90 px-3 py-2 text-xs text-[#f1e8d9] shadow-lg sm:hidden" role="status">
-              Este relatório não tem layout móvel. Deslize para os lados para explorar.
+              Deslize para os lados para explorar o relatório.
             </p>
           )}
           <PowerBIEmbed
-            key={embedConfig.settings?.layoutType}
             embedConfig={embedConfig}
             eventHandlers={new Map([
               [
@@ -194,20 +220,35 @@ function CompanyDashboardEmbedPage() {
                   }
                 },
               ],
-              ["error", (event?: { detail?: unknown }) => {
-                const detail = event?.detail;
-                const message = detail && typeof detail === "object" && "message" in detail
-                  ? detail.message
-                  : undefined;
-                if (message === "mobileLayoutError") {
-                  setMobileLayoutFallback(true);
-                  return;
-                }
-                console.error("Erro do Power BI:", detail);
-              }],
+              ["error", (event?: { detail?: unknown }) => console.error("Erro do Power BI:", event?.detail)],
             ])}
-            cssClassName={mobileLayoutFallback ? "h-full w-full min-w-[960px] sm:min-w-0" : "h-full w-full"}
+            cssClassName="h-full w-full min-w-[960px] sm:min-w-0"
           />
+          {phonePortrait && !rotationDismissed && (
+            <div className="fixed inset-0 z-[60] flex items-center justify-center bg-[#171719]/95 px-5 text-[#f1e8d9] sm:hidden">
+              <div className="w-full max-w-sm rounded-2xl border border-white/10 bg-[#242326] p-6 text-center shadow-2xl">
+                <RotateCw className="mx-auto mb-4 size-10 text-[#ffb03f]" aria-hidden="true" />
+                <h2 className="text-xl font-semibold">Veja o relatório na horizontal</h2>
+                <p className="mt-3 text-sm leading-relaxed text-[#c9c1b5]">
+                  Este Power BI foi feito para telas largas. Gire o celular para ler os dados com mais conforto.
+                </p>
+                {rotationError && (
+                  <p className="mt-3 text-xs text-[#ffb03f]" role="status">
+                    O navegador não girou a tela automaticamente. Gire o aparelho manualmente.
+                  </p>
+                )}
+                <button type="button" onClick={() => void openLandscape()} disabled={rotationPending} className="mt-6 w-full rounded-lg bg-[#ffb03f] px-4 py-3 text-sm font-semibold text-[#171719] disabled:opacity-60">
+                  {rotationPending ? "Abrindo..." : "Girar e abrir em tela cheia"}
+                </button>
+                <button type="button" onClick={() => setRotationDismissed(true)} className="mt-3 w-full rounded-lg border border-white/20 px-4 py-3 text-sm text-[#f1e8d9]">
+                  Continuar na vertical
+                </button>
+                <button type="button" onClick={() => window.history.back()} className="mt-4 text-xs text-[#c9c1b5] underline underline-offset-4">
+                  Voltar aos dashboards
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       ) : null}
     </BrandLoadingGate>

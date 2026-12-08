@@ -3,6 +3,7 @@
 import { BrandTableSkeleton } from "@/components/brand/BrandTableSkeleton";
 import { AdminTablePagination } from "@/components/admin/AdminTablePagination";
 import { usePaginatedItems } from "@/hooks/usePaginatedItems";
+import { useFirestorePagedCollection } from "@/hooks/useFirestorePagedCollection";
 
 import { useEffect, useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
@@ -72,9 +73,7 @@ export default function DashboardsManagementPage() {
   const { isMasterAdmin, isAdmin, userData } = useAuth(); 
   const router = useRouter();
   const canWriteDashboards = isMasterAdmin || (isAdmin && userData?.permissions?.canEdit);
-  const [dashboards, setDashboards] = useState<Dashboard[]>([]);
   const [companies, setCompanies] = useState<Company[]>([]);
-  const [loading, setLoading] = useState(true);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingDashboard, setEditingDashboard] = useState<Dashboard | null>(null);
   const [showEditModal, setShowEditModal] = useState(false);
@@ -87,6 +86,21 @@ export default function DashboardsManagementPage() {
   const [companyFilter, setCompanyFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const filtersActive = companyFilter !== "all" || statusFilter !== "all" || searchQuery.trim() !== "";
+  const dashboardsSource = useFirestorePagedCollection("dashboards", "name", "asc", filtersActive);
+  const dashboards = useMemo(() => dashboardsSource.documents.map((entry) => {
+    const data = entry.data() as Partial<Dashboard>;
+    return {
+      id: entry.id,
+      name: data.name ?? entry.id,
+      description: data.description,
+      companyId: data.companyId ?? "",
+      pbiReportId: data.pbiReportId ?? "",
+      active: data.active ?? true,
+      isDefault: data.isDefault ?? false,
+    } as Dashboard;
+  }), [dashboardsSource.documents]);
+  const loading = dashboardsSource.loading;
 
   const [formData, setFormData] = useState({
     name: "",
@@ -105,55 +119,29 @@ export default function DashboardsManagementPage() {
     }
   }, [userData, isAdmin, isMasterAdmin, router]);
 
+  async function readCompanies(): Promise<Company[]> {
+    const companiesSnap = await getDocs(query(collection(db, "companies"), orderBy("name", "asc")));
+    return companiesSnap.docs.map((doc) => ({ id: doc.id, name: (doc.data() as Partial<Company>).name ?? doc.id }));
+  }
+
+  async function fetchCompanies() {
+    try {
+      setCompanies(await readCompanies());
+    } catch (error) {
+      console.error("Erro ao buscar empresas:", error);
+      toast.error("Erro ao buscar empresas.");
+    }
+  }
+
   useEffect(() => {
-    fetchCompaniesAndDashboards();
+    void readCompanies().then(setCompanies).catch((error) => {
+      console.error("Erro ao buscar empresas:", error);
+      toast.error("Erro ao buscar empresas.");
+    });
   }, []);
 
   const fetchCompaniesAndDashboards = async () => {
-    setLoading(true);
-    try {
-      // Carregar empresas para o select
-      const companiesQuery = query(
-        collection(db, "companies"),
-        orderBy("name", "asc")
-      );
-      const dashboardsQuery = query(
-        collection(db, "dashboards"),
-        orderBy("name", "asc")
-      );
-      const [companiesSnap, dashboardsSnap] = await Promise.all([
-        getDocs(companiesQuery),
-        getDocs(dashboardsQuery),
-      ]);
-      const companiesData: Company[] = companiesSnap.docs.map((doc) => {
-        const d = doc.data() as Partial<Company>;
-        return {
-          id: doc.id,
-          name: d.name ?? doc.id,
-        };
-      });
-      setCompanies(companiesData);
-
-      // As duas listas são independentes e carregam em paralelo.
-      const dashboardsData: Dashboard[] = dashboardsSnap.docs.map((doc) => {
-        const d = doc.data() as Partial<Dashboard>;
-        return {
-          id: doc.id,
-          name: d.name ?? doc.id,
-          description: d.description,
-          companyId: d.companyId ?? "",
-          pbiReportId: d.pbiReportId ?? "",
-          active: d.active ?? true,
-          isDefault: d.isDefault ?? false,
-        };
-      });
-      setDashboards(dashboardsData);
-    } catch (error) {
-      console.error("Erro ao buscar dashboards/empresas:", error);
-      toast.error("Erro ao buscar dashboards.");
-    } finally {
-      setLoading(false);
-    }
+    await Promise.all([fetchCompanies(), dashboardsSource.refresh()]);
   };
 
   const handleCreateDashboard = async (e: React.FormEvent) => {
@@ -306,6 +294,13 @@ export default function DashboardsManagementPage() {
     });
   }, [dashboards, companyFilter, statusFilter, searchQuery, companies]);
   const dashboardsPagination = usePaginatedItems(filteredDashboards);
+  const visibleDashboards = filtersActive
+    ? dashboardsPagination.pageItems
+    : dashboards.slice((dashboardsSource.page - 1) * dashboardsSource.pageSize, dashboardsSource.page * dashboardsSource.pageSize);
+  const dashboardsTotal = filtersActive ? filteredDashboards.length : dashboardsSource.totalItems;
+  const dashboardsPage = filtersActive ? dashboardsPagination.page : dashboardsSource.page;
+  const dashboardsPages = filtersActive ? dashboardsPagination.totalPages : dashboardsSource.totalPages;
+  const changeDashboardsPage = filtersActive ? dashboardsPagination.setPage : dashboardsSource.goToPage;
 
   if (loading && dashboards.length === 0) {
     return (
@@ -512,7 +507,7 @@ export default function DashboardsManagementPage() {
               </div>
             </CardContent>
             <CardContent className="p-0">
-              {filteredDashboards.length === 0 ? (
+              {dashboardsTotal === 0 && !loading ? (
                 <p className="p-4 text-sm text-muted-foreground">
                   Nenhum dashboard cadastrado até o momento.
                 </p>
@@ -529,7 +524,7 @@ export default function DashboardsManagementPage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {dashboardsPagination.pageItems.map((dashboard) => {
+                    {visibleDashboards.map((dashboard) => {
                       const company = companies.find(
                         (c) => c.id === dashboard.companyId
                       );
@@ -604,7 +599,7 @@ export default function DashboardsManagementPage() {
                 </Table>
               )}
             </CardContent>
-            {filteredDashboards.length > 0 && <AdminTablePagination label="dashboards" page={dashboardsPagination.page} pageSize={dashboardsPagination.pageSize} totalItems={filteredDashboards.length} totalPages={dashboardsPagination.totalPages} onPageChange={dashboardsPagination.setPage} />}
+            {dashboardsTotal > 0 && <AdminTablePagination label="dashboards" page={dashboardsPage} pageSize={dashboardsSource.pageSize} totalItems={dashboardsTotal} totalPages={dashboardsPages} onPageChange={changeDashboardsPage} pending={dashboardsSource.loadingPage} />}
           </Card>
         </div>
       </main>
