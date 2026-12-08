@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowUpRight } from "lucide-react";
-import { useEffect, useRef, type CSSProperties } from "react";
+import { useEffect, useRef } from "react";
 import { startSky } from "./loginSky";
 import { SYMBOL_BARS } from "./symbolBars";
 
@@ -40,8 +40,14 @@ const heroPairs = [
   { problem: "Site sem contatos", solution: "Site que traz clientes" },
 ];
 
-// Espaçamento de 90° mantém os quatro cartões afastados durante a volta completa.
-const cardAngles = [-90, 0, 90, 180] as const;
+// A defasagem mantém os cartões em quadrantes distintos, mesmo em anéis diferentes.
+const cardPlan = [
+  { lane: "outer", degrees: -90 },
+  { lane: "middle", degrees: 0 },
+  { lane: "inner", degrees: 180 },
+  { lane: "outer", degrees: 90 },
+] as const;
+const cardOrbitDuration = 300_000;
 
 export function LoginHero() {
   const sectionRef = useRef<HTMLElement>(null);
@@ -49,6 +55,122 @@ export function LoginHero() {
   const coreRef = useRef<HTMLDivElement>(null);
   const statusIconRef = useRef<HTMLSpanElement>(null);
   const statusRef = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    const section = sectionRef.current;
+    const art = section?.querySelector<HTMLElement>(".brand-login-story-art");
+    const caption = section?.querySelector<HTMLElement>(".brand-login-story-caption");
+    if (!section || !art || !caption) return;
+
+    const cards = Array.from(section.querySelectorAll<HTMLElement>(".brand-login-card-lane"))
+      .flatMap((lane, index) => {
+        const arm = lane.querySelector<HTMLElement>(".brand-login-card-arm");
+        const upright = lane.querySelector<HTMLElement>(".brand-login-card-upright");
+        const pair = lane.querySelector<HTMLElement>(".brand-login-card-pair");
+        return arm && upright && pair && cardPlan[index]
+          ? [{ lane, arm, upright, pair, degrees: cardPlan[index].degrees }]
+          : [];
+      });
+    let centerX = 0;
+    let centerY = 0;
+    let storyWidth = 0;
+    let storyHeight = 0;
+    let captionLeft = 0;
+    let captionRight = 0;
+    let captionTop = 0;
+    let cardSizes = cards.map(() => ({ radius: 0, width: 0, height: 0 }));
+    let elapsed = 0;
+    let previousTime = 0;
+    let previousPaint = 0;
+    let frameId = 0;
+    let visible = true;
+
+    const measure = () => {
+      const story = section.getBoundingClientRect();
+      const artwork = art.getBoundingClientRect();
+      const captionBounds = caption.getBoundingClientRect();
+      storyWidth = story.width;
+      storyHeight = story.height;
+      centerX = artwork.left - story.left + artwork.width / 2;
+      centerY = artwork.top - story.top + artwork.height / 2;
+      captionLeft = captionBounds.left - story.left;
+      captionRight = captionBounds.right - story.left;
+      captionTop = captionBounds.top - story.top;
+      cardSizes = cards.map(({ lane, pair }) => ({
+        radius: lane.offsetWidth / 2,
+        width: pair.offsetWidth,
+        height: pair.offsetHeight,
+      }));
+    };
+
+    const clamp = (value: number, low: number, high: number) =>
+      Math.max(low, Math.min(high, value));
+
+    const paint = () => {
+      if (!storyWidth || !storyHeight) return;
+      cards.forEach(({ arm, upright, pair, degrees }, index) => {
+        const { radius, width, height } = cardSizes[index];
+        if (!width || !height) return;
+        const angle = degrees + elapsed / cardOrbitDuration * 360;
+        const radians = angle * Math.PI / 180;
+        const anchorX = centerX + radius * Math.cos(radians);
+        const anchorY = centerY + radius * Math.sin(radians);
+        const x = clamp(anchorX, width / 2 + 12, storyWidth - width / 2 - 12);
+        const crossesCaption = x - width / 2 < captionRight + 12 &&
+          x + width / 2 > captionLeft - 12;
+        const bottomLimit = crossesCaption ? captionTop - 12 : storyHeight - 12;
+        const y = clamp(anchorY, height / 2 + 12, bottomLimit - height / 2);
+        arm.style.rotate = `${angle}deg`;
+        upright.style.rotate = `${-angle}deg`;
+        pair.style.translate = `calc(-50% + ${x - anchorX}px) calc(-50% + ${y - anchorY}px)`;
+      });
+    };
+
+    const tick = (now: number) => {
+      frameId = 0;
+      if (previousTime) elapsed = (elapsed + Math.min(now - previousTime, 100)) % cardOrbitDuration;
+      previousTime = now;
+      if (now - previousPaint >= 32) {
+        paint();
+        previousPaint = now;
+      }
+      frameId = requestAnimationFrame(tick);
+    };
+
+    const sync = () => {
+      const shouldRun = visible && !document.hidden && storyWidth > 0;
+      if (shouldRun && !frameId) {
+        previousTime = 0;
+        frameId = requestAnimationFrame(tick);
+      } else if (!shouldRun && frameId) {
+        cancelAnimationFrame(frameId);
+        frameId = 0;
+        previousTime = 0;
+      }
+    };
+
+    const resize = new ResizeObserver(() => { measure(); paint(); sync(); });
+    resize.observe(section);
+    resize.observe(art);
+    resize.observe(caption);
+    cards.forEach(({ pair }) => resize.observe(pair));
+    const intersection = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      sync();
+    });
+    intersection.observe(section);
+    document.addEventListener("visibilitychange", sync);
+    measure();
+    paint();
+    sync();
+
+    return () => {
+      if (frameId) cancelAnimationFrame(frameId);
+      resize.disconnect();
+      intersection.disconnect();
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, []);
 
   useEffect(() => {
     const section = sectionRef.current;
@@ -438,18 +560,12 @@ export function LoginHero() {
           </svg>
         </div>
         {heroPairs.map((pair, index) => {
-          const degrees = cardAngles[index];
-          const motion = {
-            "--card-arc-from": `${degrees}deg`,
-            "--card-arc-to": `${degrees + 360}deg`,
-            "--card-counter-from": `${-degrees}deg`,
-            "--card-counter-to": `${-degrees - 360}deg`,
-          } as CSSProperties;
+          const { lane, degrees } = cardPlan[index];
           return (
-            <div key={pair.problem} className="brand-login-card-lane" style={motion}>
-              <div className="brand-login-card-arm">
+            <div key={pair.problem} className={`brand-login-card-lane is-${lane}`}>
+              <div className="brand-login-card-arm" style={{ rotate: `${degrees}deg` }}>
                 <div className="brand-login-card-mount">
-                  <div className="brand-login-card-upright">
+                  <div className="brand-login-card-upright" style={{ rotate: `${-degrees}deg` }}>
                     <div className="brand-login-card-bob">
                       <div className="brand-login-card-pair">
                         <span className="brand-login-card-problem">{pair.problem}</span>

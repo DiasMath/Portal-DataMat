@@ -666,10 +666,19 @@ body.datamat-portal .brand-login-card-lane {
   margin: auto;
 }
 
+body.datamat-portal .brand-login-card-lane.is-middle {
+  width: 79%;
+  height: 79%;
+}
+
+body.datamat-portal .brand-login-card-lane.is-outer {
+  width: 98%;
+  height: 98%;
+}
+
 body.datamat-portal .brand-login-card-arm {
   position: absolute;
   inset: 0;
-  animation: brand-login-card-arc 160s linear infinite;
 }
 
 body.datamat-portal .brand-login-card-mount {
@@ -687,7 +696,6 @@ body.datamat-portal .brand-login-card-upright {
   width: 0;
   height: 0;
   transform-origin: 0 0;
-  animation: brand-login-card-counter-arc 160s linear infinite;
 }
 
 body.datamat-portal .brand-login-card-bob {
@@ -831,16 +839,6 @@ body.datamat-portal .brand-login-live-caret {
   to { rotate: 360deg; }
 }
 
-@keyframes brand-login-card-arc {
-  from { rotate: var(--card-arc-from); }
-  to { rotate: var(--card-arc-to); }
-}
-
-@keyframes brand-login-card-counter-arc {
-  from { rotate: var(--card-counter-from); }
-  to { rotate: var(--card-counter-to); }
-}
-
 @keyframes brand-login-core-pulse {
   50% { transform: scale(1.055); }
 }
@@ -854,8 +852,6 @@ body.datamat-portal .brand-login-live-caret {
 }
 
 body.datamat-portal .brand-login-story.is-paused .brand-login-orbit-carrier,
-body.datamat-portal .brand-login-story.is-paused .brand-login-card-arm,
-body.datamat-portal .brand-login-story.is-paused .brand-login-card-upright,
 body.datamat-portal .brand-login-story.is-paused .brand-login-card-bob,
 body.datamat-portal .brand-login-story.is-paused .brand-login-core,
 body.datamat-portal .brand-login-story.is-paused .brand-login-live-caret {
@@ -1084,7 +1080,7 @@ body.datamat-portal [data-sonner-toast].brand-login-toast [data-close-button] {
   }
 
   body.datamat-portal .brand-login-orbit-one {
-    width: 66%;
+    width: 70%;
   }
 
   body.datamat-portal .brand-login-orbit-two {
@@ -1092,8 +1088,18 @@ body.datamat-portal [data-sonner-toast].brand-login-toast [data-close-button] {
   }
 
   body.datamat-portal .brand-login-card-lane {
-    width: 66%;
-    height: 66%;
+    width: 70%;
+    height: 70%;
+  }
+
+  body.datamat-portal .brand-login-card-lane.is-middle {
+    width: 84%;
+    height: 84%;
+  }
+
+  body.datamat-portal .brand-login-card-lane.is-outer {
+    width: 98%;
+    height: 98%;
   }
 }
 
