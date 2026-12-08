@@ -38,7 +38,8 @@ import {
   doc,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { mutateAdminRecord } from "@/lib/admin-records-client";
+import { fetchAdminRecords, mutateAdminRecord } from "@/lib/admin-records-client";
+import { canSeeCatalogItem } from "@/lib/catalog-access";
 import { Plus, Edit, Trash2, ExternalLink, FileSpreadsheet, FileText } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -67,7 +68,7 @@ interface Resource {
 }
 
 export default function ResourcesManagementPage() {
-  const { isMasterAdmin, isAdmin, userData, companyId } = useAuth(); 
+  const { isMasterAdmin, isAdmin, userData, companyId, sessionReady } = useAuth();
   const router = useRouter();
   const canWriteResources = isMasterAdmin || userData?.permissions?.canEdit;
   const canReadResources = canWriteResources || companyId; // Pode ver se tem companyId ou é admin
@@ -85,7 +86,9 @@ export default function ResourcesManagementPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const filtersActive = companyFilter !== "all" || statusFilter !== "all" || searchQuery.trim() !== "";
   const loadAllResources = filtersActive || !isMasterAdmin;
-  const resourcesSource = useFirestorePagedCollection("resources", "name", "asc", loadAllResources);
+  const resourcesSource = useFirestorePagedCollection("resources", "name", "asc", loadAllResources, {
+    enabled: isAdmin && sessionReady, remoteWhen: userData?.role === "admin" && userData.permissions?.adminCompanyAccess === "assigned",
+  });
   const resources = useMemo(() => resourcesSource.documents.map((entry) => {
     const data = entry.data() as Partial<Resource>;
     return {
@@ -97,7 +100,8 @@ export default function ResourcesManagementPage() {
       type: data.type ?? "",
       active: data.active ?? true,
     } as Resource;
-  }).filter((resource) => isMasterAdmin || resource.companyId === userData?.companyId), [resourcesSource.documents, isMasterAdmin, userData?.companyId]);
+  }).filter((resource) => userData && canSeeCatalogItem(userData, "resource", resource.companyId, resource.id)),
+  [resourcesSource.documents, userData]);
   const resourceTypes = useMemo(() => [...new Set([
     "form", "spreadsheet", ...resources.map((resource) => resource.type), ...extraResourceTypes,
   ].filter(Boolean))], [resources, extraResourceTypes]);
@@ -119,8 +123,7 @@ export default function ResourcesManagementPage() {
   }, [userData, isAdmin, isMasterAdmin, router]);
 
   async function readCompanies(): Promise<Company[]> {
-    const companiesSnap = await getDocs(query(collection(db, "companies"), orderBy("name", "asc")));
-    return companiesSnap.docs.map((doc) => ({ id: doc.id, name: (doc.data() as Partial<Company>).name ?? doc.id }));
+    return fetchAdminRecords<Company>("companies", "resource");
   }
 
   async function fetchCompanies() {
@@ -133,11 +136,12 @@ export default function ResourcesManagementPage() {
   }
 
   useEffect(() => {
+    if (!sessionReady || !isAdmin) return;
     void readCompanies().then(setCompanies).catch((error) => {
       console.error("Erro ao buscar empresas:", error);
       toast.error("Erro ao buscar empresas.");
     });
-  }, []);
+  }, [sessionReady, isAdmin]);
 
   const fetchCompaniesAndResources = async () => {
     await Promise.all([fetchCompanies(), resourcesSource.refresh()]);

@@ -10,6 +10,7 @@ import { useRouter } from "next/navigation";
 import { BrandLoadingGate } from "@/components/brand/BrandLoadingGate";
 import { BrandCardListSkeleton } from "@/components/brand/BrandCardListSkeleton";
 import { CompanyCatalogIcon } from "@/components/brand/CompanyCatalogIcon";
+import { canSeeCatalogItem, catalogScope } from "@/lib/catalog-access";
 
 export const dynamic = "force-dynamic";
 
@@ -103,7 +104,8 @@ function DashboardPage() {
   const router = useRouter();
   const [redirecting, setRedirecting] = useState(true);
 
-  const canViewList = isMasterAdmin || userData?.permissions?.canViewDashboardList === true ||
+  const canViewList = isMasterAdmin || (userData?.role === "admin" && userData.permissions?.adminCompanyAccess !== "assigned") ||
+    userData?.permissions?.canViewDashboardList === true ||
     Object.keys(userData?.permissions?.allowedDashboards ?? {}).length > 0;
   const hasInitiatedNav = useRef(false);
   const redirectTarget = useRef<string | null>(null);
@@ -118,7 +120,8 @@ function DashboardPage() {
     const hasRedirectedThisSession = sessionStorage.getItem('dashboardRedirected');
 
     // Prioridade 1: Se tem defaultDashboardId, redirecionar para ele no primeiro acesso
-    if (userData.defaultDashboardId && companyId && !hasRedirectedThisSession) {
+    if (userData.defaultDashboardId && companyId && !hasRedirectedThisSession &&
+      canSeeCatalogItem(userData, "dashboard", companyId, userData.defaultDashboardId)) {
       sessionStorage.setItem('dashboardRedirected', 'true');
       redirectTarget.current = `/dashboard/${companyId}/${userData.defaultDashboardId}`;
       return;
@@ -131,10 +134,13 @@ function DashboardPage() {
     }
 
     // Prioridade 3: Se pode ver lista com exatamente 1 empresa permitida, redirecionar
-    if (canViewList && userData.permissions?.allowedDashboards) {
-      const allowedCompanies = Object.keys(userData.permissions.allowedDashboards);
-      if (allowedCompanies.length === 1) {
-        redirectTarget.current = `/dashboard/${allowedCompanies[0]}`;
+    if (canViewList && userData.role !== "master_admin" &&
+      !(userData.role === "admin" && userData.permissions?.adminCompanyAccess !== "assigned")) {
+      const accessibleCompanies = [...new Set([companyId, ...Object.keys(userData.permissions?.allowedDashboards ?? {})]
+        .filter((id): id is string => !!id))]
+        .filter((id) => catalogScope(userData, "dashboard", id) !== null);
+      if (accessibleCompanies.length === 1) {
+        redirectTarget.current = `/dashboard/${accessibleCompanies[0]}`;
         return;
       }
     }

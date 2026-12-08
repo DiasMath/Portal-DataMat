@@ -46,6 +46,7 @@ export async function POST(request: NextRequest) {
 
     const safePermissions = {
       ...(permissions || {}),
+      adminCompanyAccess: role === 'admin' && permissions?.adminCompanyAccess === 'all' ? 'all' : 'assigned',
       canEdit: role === 'admin' ? (permissions?.canEdit || false) : false,
       canAccessCrm: permissions?.canAccessCrm === true,
       // Se tem acesso total, garantir que allowed está vazio

@@ -74,9 +74,11 @@ function CompanyLogoField({ id, value, processing, onFileChange, onRemove }: {
 }
 
 export default function CompaniesManagementPage() {
-  const { isMasterAdmin, isAdmin, userData } = useAuth(); 
+  const { isMasterAdmin, isAdmin, userData, sessionReady } = useAuth();
   const router = useRouter();
-  const companiesSource = useFirestorePagedCollection("companies", "name", "asc", false);
+  const companiesSource = useFirestorePagedCollection("companies", "name", "asc", false, {
+    enabled: isAdmin && sessionReady, remoteWhen: userData?.role === "admin" && userData.permissions?.adminCompanyAccess === "assigned",
+  });
   const companies = useMemo(() => companiesSource.documents.map((entry) => {
     const data = entry.data() as Partial<Company>;
     return {

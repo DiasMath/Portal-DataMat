@@ -7,6 +7,7 @@ import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { AdminOverview, type AdminStats, type AuditLog } from "@/components/admin/AdminOverview";
 import { useAuth } from "@/contexts/AuthContext";
 import { db } from "@/lib/firebase";
+import { fetchAdminRecords } from "@/lib/admin-records-client";
 
 export default function AdminPage() {
   const { userData, isAdmin, isMasterAdmin, loading: authLoading, sessionReady } = useAuth();
@@ -35,10 +36,23 @@ export default function AdminPage() {
   }, [userData?.companyId]);
 
   useEffect(() => {
-    if (authLoading || !isAdmin) return;
+    if (authLoading || !sessionReady || !isAdmin) return;
     let active = true;
     const fetchStats = async () => {
       try {
+        if (userData?.role === "admin" && userData.permissions?.adminCompanyAccess === "assigned") {
+          const [companies, dashboards] = await Promise.all([
+            fetchAdminRecords<{ id: string }>("companies"),
+            fetchAdminRecords<{ id: string; active?: boolean }>("dashboards"),
+          ]);
+          if (active) setStats({
+            totalUsers: 0,
+            totalCompanies: companies.length,
+            totalDashboards: dashboards.length,
+            activeDashboards: dashboards.filter((dashboard) => dashboard.active !== false).length,
+          });
+          return;
+        }
         const [users, companies, dashboards, activeDashboards] = await Promise.all([
           getCountFromServer(collection(db, "users")),
           getCountFromServer(collection(db, "companies")),
@@ -60,7 +74,7 @@ export default function AdminPage() {
     };
     void fetchStats();
     return () => { active = false; };
-  }, [authLoading, isAdmin]);
+  }, [authLoading, sessionReady, isAdmin, userData?.role, userData?.permissions?.adminCompanyAccess]);
 
   useEffect(() => {
     if (authLoading || !sessionReady || !isMasterAdmin) return;
@@ -105,6 +119,7 @@ export default function AdminPage() {
         companyName={companyName}
         isAdmin={isAdmin}
         isMasterAdmin={isMasterAdmin}
+        canViewUserDirectory={isMasterAdmin || (userData?.role === "admin" && userData.permissions?.adminCompanyAccess !== "assigned")}
         hasEditPermission={Boolean(isMasterAdmin || userData?.permissions?.canEdit)}
         stats={stats}
         loadingStats={loadingStats}

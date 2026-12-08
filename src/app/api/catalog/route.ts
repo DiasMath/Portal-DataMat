@@ -18,8 +18,9 @@ export async function GET(request: NextRequest) {
   const profile = user.userData as CatalogUser;
   const grants = kind === "dashboard" ? profile.permissions?.allowedDashboards : profile.permissions?.allowedResources;
   const globalFlag = kind === "dashboard" ? profile.permissions?.canViewDashboardList : profile.permissions?.canViewResourceList;
-  const allCompanies = profile.role === "master_admin" || profile.role === "admin" ||
-    (globalFlag === true && Object.keys(grants ?? {}).length === 0);
+  const allCompanies = profile.role === "master_admin" ||
+    (profile.role === "admin" && profile.permissions?.adminCompanyAccess !== "assigned") ||
+    (profile.role !== "admin" && globalFlag === true && Object.keys(grants ?? {}).length === 0);
   try {
     const snapshots = allCompanies
       ? (await adminDb.collection("companies").orderBy("name").get()).docs

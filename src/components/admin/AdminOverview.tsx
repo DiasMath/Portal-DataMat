@@ -38,6 +38,7 @@ type AdminOverviewProps = {
   companyName?: string;
   isAdmin: boolean;
   isMasterAdmin: boolean;
+  canViewUserDirectory: boolean;
   hasEditPermission: boolean;
   stats: AdminStats;
   loadingStats: boolean;
@@ -105,6 +106,7 @@ export function AdminOverview({
   companyName,
   isAdmin,
   isMasterAdmin,
+  canViewUserDirectory,
   hasEditPermission,
   stats,
   loadingStats,
@@ -137,7 +139,7 @@ export function AdminOverview({
           </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-busy={loadingStats}>
             {loadingStats ? (
-              Array.from({ length: 4 }, (_, index) => (
+              Array.from({ length: canViewUserDirectory ? 4 : 3 }, (_, index) => (
                 <div key={index} className="brand-admin-stat" role="status" aria-label="Carregando estatísticas">
                   <div className="brand-skeleton h-4 w-24 rounded" />
                   <div className="brand-skeleton mt-8 h-9 w-16 rounded" />
@@ -145,7 +147,7 @@ export function AdminOverview({
               ))
             ) : (
               <>
-                <StatCard label="Usuários" value={stats.totalUsers} icon={Users} />
+                {canViewUserDirectory && <StatCard label="Usuários" value={stats.totalUsers} icon={Users} />}
                 <StatCard label="Empresas" value={stats.totalCompanies} icon={Building2} />
                 <StatCard label="Dashboards" value={stats.totalDashboards} icon={LayoutDashboard} />
                 <StatCard label="Dashboards ativos" value={`${stats.activeDashboards} / ${stats.totalDashboards}`} icon={ShieldCheck} />
@@ -161,7 +163,7 @@ export function AdminOverview({
               <h2 id="admin-tools-title" className="mt-1 text-xl font-semibold text-[#f1e8d9]">Gerenciar o Portal</h2>
               <p className="mt-2 text-sm text-[#b9b6b1]">Escolha a área que deseja administrar.</p>
               <div className="mt-6 grid gap-3 sm:grid-cols-2">
-                {managementLinks.map(({ href, label, detail, icon: Icon }) => (
+                {managementLinks.filter(({ href }) => canViewUserDirectory || href !== "/admin/users").map(({ href, label, detail, icon: Icon }) => (
                   <Link href={href} key={href} className="brand-admin-link group">
                     <span className="brand-admin-link-icon"><Icon className="size-5" aria-hidden="true" /></span>
                     <span className="min-w-0 flex-1">

@@ -7,7 +7,7 @@ const source = readFileSync(fileURLToPath(new URL('../src/lib/catalog-access.ts'
 const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 }).outputText;
-const { catalogScope, canSeeCatalogItem } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
+const { catalogScope, canSeeCatalogItem, canMutateCatalogItem } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`);
 
 const restricted = {
   role: 'user', companyId: 'company-a', defaultDashboardId: 'home',
@@ -35,4 +35,27 @@ assert.equal(catalogScope(ownCompany, 'dashboard', 'company-b'), null);
 const global = { role: 'user', permissions: { canViewDashboardList: true, allowedDashboards: {} } };
 assert.equal(catalogScope(global, 'dashboard', 'company-b'), 'all');
 assert.equal(catalogScope({ role: 'admin' }, 'resource', 'company-b'), 'all');
+const assignedAdmin = {
+  role: 'admin', companyId: 'company-a',
+  permissions: {
+    adminCompanyAccess: 'assigned',
+    canViewDashboardList: true,
+    canViewResourceList: true,
+    allowedDashboards: { 'company-b': ['report-1'] },
+    allowedResources: { 'company-b': 'all' },
+  },
+};
+assert.equal(catalogScope(assignedAdmin, 'dashboard', 'company-a'), 'all');
+assert.deepEqual(catalogScope(assignedAdmin, 'dashboard', 'company-b'), ['report-1']);
+assert.equal(canSeeCatalogItem(assignedAdmin, 'dashboard', 'company-b', 'report-2'), false);
+assert.equal(catalogScope(assignedAdmin, 'dashboard', 'company-c'), null);
+assert.equal(catalogScope(assignedAdmin, 'resource', 'company-b'), 'all');
+assert.equal(catalogScope(assignedAdmin, 'resource', 'company-c'), null);
+assert.equal(catalogScope({ ...assignedAdmin, permissions: { adminCompanyAccess: 'all' } }, 'dashboard', 'company-c'), 'all');
+assert.equal(canMutateCatalogItem(assignedAdmin, 'dashboard', 'POST', 'new', null, 'company-b'), false);
+assert.equal(canMutateCatalogItem(assignedAdmin, 'dashboard', 'PATCH', 'report-1', 'company-b', 'company-b'), true);
+assert.equal(canMutateCatalogItem(assignedAdmin, 'dashboard', 'PATCH', 'report-2', 'company-b', 'company-b'), false);
+assert.equal(canMutateCatalogItem(assignedAdmin, 'dashboard', 'PATCH', 'report-1', 'company-b', 'company-c'), false);
+assert.equal(canMutateCatalogItem(assignedAdmin, 'resource', 'POST', 'new', null, 'company-b'), true);
+assert.equal(canMutateCatalogItem(assignedAdmin, 'resource', 'DELETE', 'file-1', 'company-b', null), true);
 console.log('Permissões do catálogo: cenários autorizados e negados passaram.');

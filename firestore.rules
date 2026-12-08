@@ -13,14 +13,16 @@ service cloud.firestore {
       return signedIn() && profile().authorized == true;
     }
 
-    function admin() {
-      return authorized() && profile().role in ['admin', 'master_admin'];
+    function globalAdmin() {
+      return authorized() && (profile().role == 'master_admin' ||
+        (profile().role == 'admin' &&
+          profile().get('permissions', {}).get('adminCompanyAccess', 'all') == 'all'));
     }
 
     match /users/{userId} {
       // O perfil próprio precisa ser legível inclusive quando a autorização é revogada.
-      allow get: if (signedIn() && request.auth.uid == userId) || admin();
-      allow list: if admin();
+      allow get: if (signedIn() && request.auth.uid == userId) || globalAdmin();
+      allow list: if globalAdmin();
       // Login e preferência visual são os únicos campos editáveis pelo próprio usuário.
       allow update: if authorized() && request.auth.uid == userId &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastLogin', 'updatedAt', 'crmTheme']);
@@ -29,20 +31,20 @@ service cloud.firestore {
 
     match /companies/{companyId} {
       // A navbar lê somente a empresa vinculada; o catálogo filtrado vem da API.
-      allow get: if admin() || (authorized() && profile().companyId == companyId);
-      allow list: if admin();
+      allow get: if globalAdmin() || (authorized() && profile().companyId == companyId);
+      allow list: if globalAdmin();
       allow write: if false;
     }
 
     match /dashboards/{dashboardId} {
       // Relatórios de clientes são consultados pela API com controle por item.
-      allow read: if admin();
+      allow read: if globalAdmin();
       allow write: if false;
     }
 
     match /resources/{resourceId} {
       // URLs de recursos não podem ser enumeradas entre empresas.
-      allow read: if admin();
+      allow read: if globalAdmin();
       allow write: if false;
     }
 

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import admin, { adminDb } from "@/lib/firebase-admin";
 import { validateSession } from "@/lib/auth-helpers";
+import { canMutateCatalogItem, type CatalogKind, type CatalogUser } from "@/lib/catalog-access";
 
 type Collection = "users" | "companies" | "dashboards" | "resources";
 type Operation = "POST" | "PATCH" | "DELETE";
@@ -21,6 +22,7 @@ function validData(collection: Collection, data: Record<string, unknown>): boole
   for (const [key, value] of Object.entries(data)) {
     if (key === "permissions") {
       if (!isRecord(value) || JSON.stringify(value).length > 20_000) return false;
+      if (value.adminCompanyAccess !== undefined && !["all", "assigned"].includes(value.adminCompanyAccess as string)) return false;
     } else if (["authorized", "active", "isDefault"].includes(key)) {
       if (typeof value !== "boolean") return false;
     } else if (value === null) {
@@ -111,6 +113,16 @@ async function mutate(request: NextRequest, operation: Operation) {
       const companyId = changes.companyId ?? existing?.data()?.companyId;
       if (operation !== "DELETE" && (typeof companyId !== "string" || !(await adminDb.collection("companies").doc(companyId).get()).exists)) {
         return NextResponse.json({ error: "Empresa inválida" }, { status: 400 });
+      }
+      if (!isMaster) {
+        const kind: CatalogKind = collection === "dashboards" ? "dashboard" : "resource";
+        const profile = actor.userData as CatalogUser;
+        const originalCompany = existing?.data()?.companyId;
+        if (!canMutateCatalogItem(profile, kind, operation, ref.id,
+          typeof originalCompany === "string" ? originalCompany : null,
+          typeof companyId === "string" ? companyId : null)) {
+          return NextResponse.json({ error: "Sem permissão para esta empresa ou item" }, { status: 403 });
+        }
       }
     }
     const batch = adminDb.batch();

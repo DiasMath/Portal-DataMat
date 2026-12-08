@@ -38,7 +38,7 @@ import {
   doc,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
-import { mutateAdminRecord } from "@/lib/admin-records-client";
+import { fetchAdminRecords, mutateAdminRecord } from "@/lib/admin-records-client";
 import { Plus, Edit, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -67,7 +67,7 @@ interface Dashboard {
 }
 
 export default function DashboardsManagementPage() {
-  const { isMasterAdmin, isAdmin, userData } = useAuth(); 
+  const { isMasterAdmin, isAdmin, userData, sessionReady } = useAuth();
   const router = useRouter();
   const canWriteDashboards = isMasterAdmin || (isAdmin && userData?.permissions?.canEdit);
   const [companies, setCompanies] = useState<Company[]>([]);
@@ -84,7 +84,9 @@ export default function DashboardsManagementPage() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
   const filtersActive = companyFilter !== "all" || statusFilter !== "all" || searchQuery.trim() !== "";
-  const dashboardsSource = useFirestorePagedCollection("dashboards", "name", "asc", filtersActive);
+  const dashboardsSource = useFirestorePagedCollection("dashboards", "name", "asc", filtersActive, {
+    enabled: isAdmin && sessionReady, remoteWhen: userData?.role === "admin" && userData.permissions?.adminCompanyAccess === "assigned",
+  });
   const dashboards = useMemo(() => dashboardsSource.documents.map((entry) => {
     const data = entry.data() as Partial<Dashboard>;
     return {
@@ -117,8 +119,7 @@ export default function DashboardsManagementPage() {
   }, [userData, isAdmin, isMasterAdmin, router]);
 
   async function readCompanies(): Promise<Company[]> {
-    const companiesSnap = await getDocs(query(collection(db, "companies"), orderBy("name", "asc")));
-    return companiesSnap.docs.map((doc) => ({ id: doc.id, name: (doc.data() as Partial<Company>).name ?? doc.id }));
+    return fetchAdminRecords<Company>("companies", "dashboard");
   }
 
   async function fetchCompanies() {
@@ -131,11 +132,12 @@ export default function DashboardsManagementPage() {
   }
 
   useEffect(() => {
+    if (!sessionReady || !isAdmin) return;
     void readCompanies().then(setCompanies).catch((error) => {
       console.error("Erro ao buscar empresas:", error);
       toast.error("Erro ao buscar empresas.");
     });
-  }, []);
+  }, [sessionReady, isAdmin]);
 
   const fetchCompaniesAndDashboards = async () => {
     await Promise.all([fetchCompanies(), dashboardsSource.refresh()]);

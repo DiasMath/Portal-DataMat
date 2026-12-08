@@ -16,6 +16,7 @@ try {
       setDoc(doc(db, 'users', 'member-a'), { role: 'user', authorized: true, companyId: 'company-a' }),
       setDoc(doc(db, 'users', 'member-b'), { role: 'user', authorized: true, companyId: 'company-b' }),
       setDoc(doc(db, 'users', 'admin-a'), { role: 'admin', authorized: true, companyId: 'company-a' }),
+      setDoc(doc(db, 'users', 'admin-limited'), { role: 'admin', authorized: true, companyId: 'company-a', permissions: { adminCompanyAccess: 'assigned' } }),
       setDoc(doc(db, 'users', 'disabled-a'), { role: 'user', authorized: false, companyId: 'company-a' }),
       setDoc(doc(db, 'companies', 'company-a'), { name: 'Empresa A' }),
       setDoc(doc(db, 'companies', 'company-b'), { name: 'Empresa B' }),
@@ -26,6 +27,7 @@ try {
 
   const member = testEnv.authenticatedContext('member-a').firestore();
   const administrator = testEnv.authenticatedContext('admin-a').firestore();
+  const limitedAdmin = testEnv.authenticatedContext('admin-limited').firestore();
   const disabled = testEnv.authenticatedContext('disabled-a').firestore();
   const guest = testEnv.unauthenticatedContext().firestore();
 
@@ -49,6 +51,15 @@ try {
   await assertSucceeds(getDoc(doc(administrator, 'dashboards', 'report-a')));
   await assertSucceeds(getDoc(doc(administrator, 'resources', 'resource-a')));
   await assertFails(updateDoc(doc(administrator, 'dashboards', 'report-a'), { name: 'Sobrescrita' }));
+  await assertSucceeds(getDoc(doc(limitedAdmin, 'users', 'admin-limited')));
+  await assertFails(getDoc(doc(limitedAdmin, 'users', 'member-b')));
+  await assertFails(getDocs(collection(limitedAdmin, 'users')));
+  await assertSucceeds(getDoc(doc(limitedAdmin, 'companies', 'company-a')));
+  await assertFails(getDoc(doc(limitedAdmin, 'companies', 'company-b')));
+  await assertFails(getDocs(collection(limitedAdmin, 'companies')));
+  await assertFails(getDoc(doc(limitedAdmin, 'dashboards', 'report-a')));
+  await assertFails(getDocs(collection(limitedAdmin, 'dashboards')));
+  await assertFails(getDoc(doc(limitedAdmin, 'resources', 'resource-a')));
   await assertSucceeds(getDoc(doc(disabled, 'users', 'disabled-a')));
   await assertFails(getDoc(doc(disabled, 'companies', 'company-a')));
   await assertFails(getDoc(doc(guest, 'companies', 'company-a')));

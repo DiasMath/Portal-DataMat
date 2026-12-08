@@ -100,7 +100,8 @@ function ResourcesPage() {
   const { isMasterAdmin, userData, companyId } = useAuth();
   const router = useRouter();
 
-  const canViewList = isMasterAdmin || userData?.permissions?.canViewResourceList === true;
+  const canViewList = isMasterAdmin || (userData?.role === "admin" && userData.permissions?.adminCompanyAccess !== "assigned") ||
+    userData?.permissions?.canViewResourceList === true;
   const candidateCompanies = [companyId, ...Object.keys(userData?.permissions?.allowedResources ?? {})]
     .filter((id): id is string => Boolean(id));
   const accessibleCompanies = [...new Set(candidateCompanies)]

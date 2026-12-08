@@ -20,6 +20,7 @@ import { auth, db } from "../lib/firebase";
 const isDev = process.env.NODE_ENV !== "production";
 
 export interface UserPermissions {
+  adminCompanyAccess?: "all" | "assigned";
   canViewDashboardList: boolean;
   canViewResourceList: boolean;
   canEdit: boolean;

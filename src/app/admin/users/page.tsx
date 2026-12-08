@@ -47,12 +47,13 @@ import {
 } from "firebase/firestore";
 import { sendPasswordResetEmail } from "firebase/auth";
 import { db, auth } from "@/lib/firebase";
-import { mutateAdminRecord } from "@/lib/admin-records-client";
+import { fetchAdminRecords, mutateAdminRecord } from "@/lib/admin-records-client";
 import { Plus, Edit, Trash2, Check, X, Mail } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
 
 interface UserPermissions {
+  adminCompanyAccess?: "all" | "assigned";
   canViewDashboardList: boolean;
   canViewResourceList: boolean;
   canEdit: boolean;
@@ -94,7 +95,8 @@ interface Resource {
 }
 
 export default function UsersManagementPage() {
-  const { isMasterAdmin, isAdmin, userData } = useAuth(); 
+  const { isMasterAdmin, isAdmin, userData, sessionReady } = useAuth();
+  const canViewUserDirectory = isMasterAdmin || (userData?.role === "admin" && userData.permissions?.adminCompanyAccess !== "assigned");
   const router = useRouter();
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [companies, setCompanies] = useState<Company[]>([]);
@@ -116,14 +118,17 @@ export default function UsersManagementPage() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
   const filtersActive = companyFilter !== "all" || statusFilter !== "all" || searchQuery.trim() !== "";
-  const usersSource = useFirestorePagedCollection("users", "createdAt", "desc", filtersActive);
+  const usersSource = useFirestorePagedCollection("users", "createdAt", "desc", filtersActive, {
+    enabled: isAdmin && sessionReady && canViewUserDirectory,
+  });
   const users = useMemo(
     () => usersSource.documents.map((entry) => ({ id: entry.id, ...entry.data() })) as User[],
     [usersSource.documents]
   );
   const loading = usersSource.loading;
 
-  const defaultPerms = {
+  const defaultPerms: UserPermissions = {
+    adminCompanyAccess: "assigned",
     canViewDashboardList: false,
     canViewResourceList: false,
     canEdit: false,
@@ -155,10 +160,10 @@ export default function UsersManagementPage() {
   // TRAVA DE SEGURANÇA COM REDIRECIONAMENTO: 
   // Se os dados do usuário já carregaram e ele é apenas "user", manda para o dashboard
   useEffect(() => {
-    if (userData && !isAdmin && !isMasterAdmin) {
+    if (userData && !canViewUserDirectory) {
       router.replace("/unauthorized");
     }
-  }, [userData, isAdmin, isMasterAdmin, router]);
+  }, [userData, canViewUserDirectory, router]);
 
   useEffect(() => {
     const unsubscribe = auth.onAuthStateChanged((user) => {
@@ -169,30 +174,21 @@ export default function UsersManagementPage() {
       }
     });
 
-    fetchCompanies();
-    fetchDashboards();
-    fetchResources();
-
     return () => unsubscribe();
   }, []);
+
+  useEffect(() => {
+    if (!sessionReady || !canViewUserDirectory) return;
+    void fetchCompanies();
+    void fetchDashboards();
+    void fetchResources();
+  }, [sessionReady, canViewUserDirectory]);
 
   const fetchUsers = usersSource.refresh;
 
   const fetchCompanies = async () => {
     try {
-      const companiesQuery = query(
-        collection(db, "companies"),
-        orderBy("name", "asc")
-      );
-      const snapshot = await getDocs(companiesQuery);
-      const data: Company[] = snapshot.docs.map((doc) => {
-        const d = doc.data() as Partial<Company>;
-        return {
-          id: doc.id,
-          name: d.name ?? doc.id,
-        };
-      });
-      setCompanies(data);
+      setCompanies(await fetchAdminRecords<Company>("companies"));
     } catch (error) {
       console.error("Erro ao buscar empresas para seleção:", error);
     }
@@ -200,13 +196,7 @@ export default function UsersManagementPage() {
 
   const fetchDashboards = async () => {
     try {
-      const snap = await getDocs(collection(db, "dashboards"));
-      const data = snap.docs.map((doc) => ({
-        id: doc.id,
-        name: doc.data().name,
-        companyId: doc.data().companyId,
-      })) as Dashboard[];
-      setDashboards(data);
+      setDashboards(await fetchAdminRecords<Dashboard>("dashboards"));
     } catch (error) {
       console.error("Erro ao buscar dashboards", error);
     }
@@ -214,13 +204,7 @@ export default function UsersManagementPage() {
 
   const fetchResources = async () => {
     try {
-      const snap = await getDocs(collection(db, "resources"));
-      const data = snap.docs.map((doc) => ({
-        id: doc.id,
-        name: doc.data().name,
-        companyId: doc.data().companyId,
-      })) as Resource[];
-      setResources(data);
+      setResources(await fetchAdminRecords<Resource>("resources"));
     } catch (error) {
       console.error("Erro ao buscar recursos", error);
     }
@@ -369,6 +353,9 @@ export default function UsersManagementPage() {
       permissions: {
         ...defaultPerms,
         ...user.permissions,
+        adminCompanyAccess: user.role === "admin"
+          ? user.permissions?.adminCompanyAccess ?? "all"
+          : "assigned",
         allowedDashboards: user.permissions?.allowedDashboards
           ?? (user.companyId ? { [user.companyId]: "all" } : {}),
         allowedResources: user.permissions?.allowedResources ?? {},
@@ -490,19 +477,38 @@ const renderPermissionsBlock = (isEditing: boolean) => {
     if (state.role === "master_admin") return null;
 
     // Verifica se tem acesso total
-    const hasFullDashboardAccess = state.permissions.canViewDashboardList && Object.keys(state.permissions.allowedDashboards || {}).length === 0;
-    const hasFullResourceAccess = state.permissions.canViewResourceList && Object.keys(state.permissions.allowedResources || {}).length === 0;
+    const globalAdmin = state.role === "admin" && state.permissions.adminCompanyAccess !== "assigned";
+    const hasFullDashboardAccess = state.role !== "admin" && state.permissions.canViewDashboardList && Object.keys(state.permissions.allowedDashboards || {}).length === 0;
+    const hasFullResourceAccess = state.role !== "admin" && state.permissions.canViewResourceList && Object.keys(state.permissions.allowedResources || {}).length === 0;
 
     return (
       <div className="space-y-6 p-4 border rounded-md bg-muted/20">
         <h4 className="font-sans font-semibold border-b pb-2">Permissões de Acesso</h4>
+        {state.role === "admin" && (
+          <div className="space-y-2">
+            <Label htmlFor={`adminCompanyAccess-${isEditing}`}>Alcance do administrador</Label>
+            <Select value={state.permissions.adminCompanyAccess ?? "all"}
+              onValueChange={(value) => handlePermChange(isEditing, "adminCompanyAccess", value as "all" | "assigned")}>
+              <SelectTrigger id={`adminCompanyAccess-${isEditing}`}><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="assigned">Empresas e itens permitidos</SelectItem>
+                <SelectItem value="all">Todas as empresas</SelectItem>
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">
+              O acesso limitado inclui a empresa vinculada e os dashboards ou recursos escolhidos abaixo.
+            </p>
+          </div>
+        )}
+        {globalAdmin && <p className="text-sm text-muted-foreground">Este administrador pode consultar todas as empresas, dashboards e recursos.</p>}
+        <div className={globalAdmin ? "hidden" : "space-y-6"}>
         
         {/* SEÇÃO DASHBOARDS */}
         <div className="space-y-3">
           <Label className="font-sans font-semibold text-primary">Dashboards</Label>
           
           {/* Checkbox acesso total */}
-          <div className="flex items-center space-x-2">
+          {state.role !== "admin" && <div className="flex items-center space-x-2">
             <Checkbox 
               id={`dashFullAccess-${isEditing}`} 
               checked={hasFullDashboardAccess}
@@ -524,7 +530,7 @@ const renderPermissionsBlock = (isEditing: boolean) => {
             <Label htmlFor={`dashFullAccess-${isEditing}`} className="font-sans">
               Pode ver todos os dashboards de todas as empresas
             </Label>
-          </div>
+          </div>}
 
           {/* Se NÃO tem acesso total, mostrar seleção de empresas específicos */}
           {!hasFullDashboardAccess && (
@@ -533,7 +539,6 @@ const renderPermissionsBlock = (isEditing: boolean) => {
               <div className="max-h-60 overflow-y-auto space-y-3 border p-3 rounded-md bg-background">
                 {companies.map(company => {
                   const companyDashboards = dashboards.filter(d => d.companyId === company.id);
-                  if (companyDashboards.length === 0) return null;
 
                   const access = state.permissions.allowedDashboards?.[company.id];
                   const hasAccess = access !== undefined;
@@ -590,7 +595,7 @@ const renderPermissionsBlock = (isEditing: boolean) => {
           <Label className="font-sans font-semibold text-green-400">Recursos</Label>
           
           {/* Checkbox acesso total */}
-          <div className="flex items-center space-x-2">
+          {state.role !== "admin" && <div className="flex items-center space-x-2">
             <Checkbox 
               id={`resFullAccess-${isEditing}`} 
               checked={hasFullResourceAccess}
@@ -611,7 +616,7 @@ const renderPermissionsBlock = (isEditing: boolean) => {
             <Label htmlFor={`resFullAccess-${isEditing}`} className="font-sans">
               Pode ver todos os recursos de todas as empresas
             </Label>
-          </div>
+          </div>}
 
           {/* Se NÃO tem acesso total, mostrar seleção de empresas específicos */}
           {!hasFullResourceAccess && (
@@ -620,7 +625,6 @@ const renderPermissionsBlock = (isEditing: boolean) => {
               <div className="max-h-60 overflow-y-auto space-y-3 border p-3 rounded-md bg-background">
                 {companies.map(company => {
                   const companyResources = resources.filter(r => r.companyId === company.id);
-                  if (companyResources.length === 0) return null;
 
                   const access = state.permissions.allowedResources?.[company.id];
                   const hasAccess = access !== undefined;
@@ -672,6 +676,7 @@ const renderPermissionsBlock = (isEditing: boolean) => {
           )}
         </div>
 
+        </div>
         <div className="space-y-3 border-t pt-4">
           <Label className="font-sans font-semibold text-primary">Módulos</Label>
           <div className="flex items-center space-x-2">
@@ -734,7 +739,7 @@ const renderPermissionsBlock = (isEditing: boolean) => {
   }
 
   // Enquanto avalia e redireciona, não renderiza a página administrativa
-  if (userData && !isAdmin && !isMasterAdmin) {
+  if (userData && !canViewUserDirectory) {
     return null; 
   }
 
