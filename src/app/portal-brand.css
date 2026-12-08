@@ -671,11 +671,6 @@ body.datamat-portal .brand-login-card-lane.is-middle {
   height: 79%;
 }
 
-body.datamat-portal .brand-login-card-lane.is-outer {
-  width: 98%;
-  height: 98%;
-}
-
 body.datamat-portal .brand-login-card-arm {
   position: absolute;
   inset: 0;
@@ -1097,10 +1092,6 @@ body.datamat-portal [data-sonner-toast].brand-login-toast [data-close-button] {
     height: 84%;
   }
 
-  body.datamat-portal .brand-login-card-lane.is-outer {
-    width: 98%;
-    height: 98%;
-  }
 }
 
 @media (max-width: 1023px) {

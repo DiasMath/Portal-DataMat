@@ -42,10 +42,10 @@ const heroPairs = [
 
 // A defasagem mantém os cartões em quadrantes distintos, mesmo em anéis diferentes.
 const cardPlan = [
-  { lane: "outer", degrees: -90 },
+  { lane: "inner", degrees: -90 },
   { lane: "middle", degrees: 0 },
-  { lane: "inner", degrees: 180 },
-  { lane: "outer", degrees: 90 },
+  { lane: "inner", degrees: 90 },
+  { lane: "middle", degrees: 180 },
 ] as const;
 const cardOrbitDuration = 300_000;
 
