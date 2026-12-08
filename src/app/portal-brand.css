@@ -666,20 +666,10 @@ body.datamat-portal .brand-login-card-lane {
   margin: auto;
 }
 
-body.datamat-portal .brand-login-card-lane.is-middle {
-  width: 79%;
-  height: 79%;
-}
-
-body.datamat-portal .brand-login-card-lane.is-outer {
-  width: 98%;
-  height: 98%;
-}
-
 body.datamat-portal .brand-login-card-arm {
   position: absolute;
   inset: 0;
-  animation: brand-login-card-arc 24s ease-in-out var(--card-motion-delay) infinite alternate;
+  animation: brand-login-card-arc 160s linear infinite;
 }
 
 body.datamat-portal .brand-login-card-mount {
@@ -697,7 +687,7 @@ body.datamat-portal .brand-login-card-upright {
   width: 0;
   height: 0;
   transform-origin: 0 0;
-  animation: brand-login-card-counter-arc 24s ease-in-out var(--card-motion-delay) infinite alternate;
+  animation: brand-login-card-counter-arc 160s linear infinite;
 }
 
 body.datamat-portal .brand-login-card-bob {
@@ -1094,7 +1084,7 @@ body.datamat-portal [data-sonner-toast].brand-login-toast [data-close-button] {
   }
 
   body.datamat-portal .brand-login-orbit-one {
-    width: 70%;
+    width: 66%;
   }
 
   body.datamat-portal .brand-login-orbit-two {
@@ -1102,18 +1092,8 @@ body.datamat-portal [data-sonner-toast].brand-login-toast [data-close-button] {
   }
 
   body.datamat-portal .brand-login-card-lane {
-    width: 70%;
-    height: 70%;
-  }
-
-  body.datamat-portal .brand-login-card-lane.is-middle {
-    width: 84%;
-    height: 84%;
-  }
-
-  body.datamat-portal .brand-login-card-lane.is-outer {
-    width: 98%;
-    height: 98%;
+    width: 66%;
+    height: 66%;
   }
 }
 

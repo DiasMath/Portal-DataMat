@@ -40,12 +40,8 @@ const heroPairs = [
   { problem: "Site sem contatos", solution: "Site que traz clientes" },
 ];
 
-const cardPlan = [
-  ["outer", -90, 18],
-  ["middle", -47, 12],
-  ["inner", 180, 10],
-  ["outer", 53, 9],
-] as const;
+// Espaçamento de 90° mantém os quatro cartões afastados durante a volta completa.
+const cardAngles = [-90, 0, 90, 180] as const;
 
 export function LoginHero() {
   const sectionRef = useRef<HTMLElement>(null);
@@ -442,16 +438,15 @@ export function LoginHero() {
           </svg>
         </div>
         {heroPairs.map((pair, index) => {
-          const [lane, degrees, sweep] = cardPlan[index];
+          const degrees = cardAngles[index];
           const motion = {
-            "--card-arc-from": `${degrees - sweep}deg`,
-            "--card-arc-to": `${degrees + sweep}deg`,
-            "--card-counter-from": `${-degrees + sweep}deg`,
-            "--card-counter-to": `${-degrees - sweep}deg`,
-            "--card-motion-delay": `${-3 - index * 12}s`,
+            "--card-arc-from": `${degrees}deg`,
+            "--card-arc-to": `${degrees + 360}deg`,
+            "--card-counter-from": `${-degrees}deg`,
+            "--card-counter-to": `${-degrees - 360}deg`,
           } as CSSProperties;
           return (
-            <div key={pair.problem} className={`brand-login-card-lane is-${lane}`} style={motion}>
+            <div key={pair.problem} className="brand-login-card-lane" style={motion}>
               <div className="brand-login-card-arm">
                 <div className="brand-login-card-mount">
                   <div className="brand-login-card-upright">
