@@ -75,6 +75,9 @@
   },
   "overrides": {
     "@types/react": "19.2.14",
-    "@types/react-dom": "19.2.3"
+    "@types/react-dom": "19.2.3",
+    "@grpc/grpc-js": "1.14.7",
+    "dompurify": "3.5.1",
+    "unzipper": "0.12.5"
   }
 }

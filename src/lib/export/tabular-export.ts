@@ -83,7 +83,8 @@ export function toSqlInsert(data: TabularData, tableName = 'table_name'): string
  * mantido ativamente e não carrega esse risco.
  */
 export async function toXlsxBlob(data: TabularData, sheetName = 'Resultado'): Promise<Blob> {
-  const ExcelJS = (await import('exceljs')).default;
+  // Carrega o bundle próprio do navegador: a exportação não precisa dos leitores Node/S3.
+  const ExcelJS = (await import('exceljs/dist/exceljs.min.js')).default;
   const workbook = new ExcelJS.Workbook();
   const worksheet = workbook.addWorksheet((sheetName || 'Resultado').slice(0, 31));
 
