@@ -33,15 +33,12 @@ import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import {
   collection,
   getDocs,
-  addDoc,
-  serverTimestamp,
   query,
   orderBy,
   doc,
-  updateDoc,
-  deleteDoc,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { mutateAdminRecord } from "@/lib/admin-records-client";
 import { Plus, Edit, Trash2, ExternalLink, FileSpreadsheet, FileText } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -173,16 +170,14 @@ export default function ResourcesManagementPage() {
         return;
       }
 
-      await addDoc(collection(db, "resources"), {
+      await mutateAdminRecord("resources", "POST", { data: {
         name: formData.name,
         companyId: formData.companyId,
         url: formData.url,
         description: formData.description || null,
         type: formData.type,
         active: formData.active,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      } });
 
       toast.success("Recurso criado com sucesso.");
       setShowCreateModal(false);
@@ -229,15 +224,14 @@ export default function ResourcesManagementPage() {
     if (!editingResource) return;
 
     try {
-      await updateDoc(doc(db, "resources", editingResource.id), {
+      await mutateAdminRecord("resources", "PATCH", { id: editingResource.id, data: {
         name: editFormData.name,
         companyId: editFormData.companyId,
         url: editFormData.url,
         description: editFormData.description || null,
         type: editFormData.type,
         active: editFormData.active,
-        updatedAt: serverTimestamp(),
-      });
+      } });
       toast.success("Recurso atualizado com sucesso.");
       setShowEditModal(false);
       setEditingResource(null);
@@ -250,10 +244,9 @@ export default function ResourcesManagementPage() {
 
   const handleToggleActive = async (resource: Resource) => {
     try {
-      await updateDoc(doc(db, "resources", resource.id), {
+      await mutateAdminRecord("resources", "PATCH", { id: resource.id, data: {
         active: !resource.active,
-        updatedAt: serverTimestamp(),
-      });
+      } });
       await fetchCompaniesAndResources();
     } catch (error) {
       console.error("Erro ao atualizar status do recurso:", error);
@@ -269,7 +262,7 @@ export default function ResourcesManagementPage() {
   const confirmDelete = async () => {
     if (!deletingResource) return;
     try {
-      await deleteDoc(doc(db, "resources", deletingResource.id));
+      await mutateAdminRecord("resources", "DELETE", { id: deletingResource.id });
       toast.success("Recurso excluído com sucesso.");
       setShowDeleteModal(false);
       setDeletingResource(null);

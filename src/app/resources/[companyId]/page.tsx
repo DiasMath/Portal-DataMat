@@ -4,10 +4,9 @@ import { BrandCardListSkeleton } from "@/components/brand/BrandCardListSkeleton"
 
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { collection, doc, getDoc, getDocs, query, where } from "firebase/firestore";
-import { db } from "@/lib/firebase";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { useAuth } from "@/contexts/AuthContext";
+import { catalogScope } from "@/lib/catalog-access";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { FileText, FileSpreadsheet, ArrowLeft, ExternalLink } from "lucide-react";
@@ -42,20 +41,11 @@ function CompanyResourcesPage() {
   // Master admin tem acesso total
   // Se tem canViewResourceList, pode ver todos os recursos permitidos
   // Se não tem canView mas tem companyId, pode ver recursos da empresa dele por padrão
-  const canViewList = isMasterAdmin || userData?.permissions?.canViewResourceList;
-  
-  // Verifica se tem permissão para esta empresa específica
-  // Se não tem canViewList mas tem companyId, permite acesso por padrão (a menos que explicitamente negado)
-  const userCompanyId = userData?.companyId;
-  const isOwnCompany = userCompanyId === params?.companyId;
-  const companyAccess = isMasterAdmin 
-    ? "all" 
-    : userData?.permissions?.allowedResources?.[params?.companyId ?? ""];
+  const canViewList = isMasterAdmin || (userData?.permissions?.canViewResourceList === true &&
+    Object.keys(userData.permissions.allowedResources ?? {}).length === 0);
   
   const router = useRouter();
-
-  // Se não pode ver a lista E não é da empresa, verifica o acesso específico
-  const hasAccess = canViewList || isOwnCompany || companyAccess === "all" || (companyAccess !== undefined && Array.isArray(companyAccess));
+  const hasAccess = Boolean(userData && params?.companyId && catalogScope(userData, "resource", params.companyId));
 
   const [company, setCompany] = useState<Company | null>(null);
   const [resources, setResources] = useState<Resource[]>([]);
@@ -70,46 +60,11 @@ function CompanyResourcesPage() {
         setLoading(true);
         setError(null);
 
-        const companyRef = doc(db, "companies", params.companyId);
-        const companySnap = await getDoc(companyRef);
-
-        if (!companySnap.exists()) {
-          setError("Empresa não encontrada.");
-          setLoading(false);
-          return;
-        }
-
-        const companyData = companySnap.data() as Partial<Company>;
-        setCompany({
-          id: companySnap.id,
-          name: companyData.name ?? companySnap.id,
-        });
-
-        const q = query(
-          collection(db, "resources"),
-          where("companyId", "==", params.companyId),
-          where("active", "==", true)
-        );
-        const resourcesSnap = await getDocs(q);
-
-        let resourcesData: Resource[] = resourcesSnap.docs.map((docSnap) => {
-          const d = docSnap.data() as Partial<Resource>;
-          return {
-            id: docSnap.id,
-            name: d.name ?? docSnap.id,
-            description: d.description,
-            url: d.url ?? "",
-            type: d.type ?? "form",
-            active: d.active ?? true,
-          };
-        });
-
-        // Filtrar recursos baseados nas permissões do usuário (similar ao dashboard)
-        if (!isMasterAdmin && companyAccess !== "all" && Array.isArray(companyAccess)) {
-          resourcesData = resourcesData.filter(r => companyAccess.includes(r.id));
-        }
-
-        setResources(resourcesData);
+        const response = await fetch(`/api/catalog/${encodeURIComponent(params.companyId)}?kind=resource`, { cache: "no-store" });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json() as { company: Company; items: Resource[] };
+        setCompany(data.company);
+        setResources(data.items);
       } catch (err) {
         console.error("Erro ao carregar recursos da empresa:", err);
         setError("Não foi possível carregar os recursos desta empresa.");
@@ -118,10 +73,10 @@ function CompanyResourcesPage() {
       }
     }
 
-    if (canViewList || isOwnCompany) {
+    if (hasAccess) {
       fetchData();
     }
-  }, [params?.companyId, canViewList, companyAccess, isMasterAdmin, isOwnCompany]);
+  }, [params?.companyId, hasAccess]);
 
   if (!hasAccess) {
     return (

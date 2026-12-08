@@ -33,15 +33,12 @@ import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import {
   collection,
   getDocs,
-  addDoc,
-  serverTimestamp,
   query,
   orderBy,
   doc,
-  updateDoc,
-  deleteDoc,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { mutateAdminRecord } from "@/lib/admin-records-client";
 import { Plus, Edit, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -161,16 +158,14 @@ export default function DashboardsManagementPage() {
         return;
       }
 
-      await addDoc(collection(db, "dashboards"), {
+      await mutateAdminRecord("dashboards", "POST", { data: {
         name: formData.name,
         companyId: formData.companyId,
         pbiReportId: formData.pbiReportId,
         description: formData.description || null,
         active: formData.active,
         isDefault: formData.isDefault,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      } });
 
       toast.success("Dashboard criado com sucesso.");
       setShowCreateModal(false);
@@ -216,15 +211,14 @@ export default function DashboardsManagementPage() {
     if (!editingDashboard) return;
 
     try {
-      await updateDoc(doc(db, "dashboards", editingDashboard.id), {
+      await mutateAdminRecord("dashboards", "PATCH", { id: editingDashboard.id, data: {
         name: editFormData.name,
         companyId: editFormData.companyId,
         pbiReportId: editFormData.pbiReportId,
         description: editFormData.description || null,
         active: editFormData.active,
         isDefault: editFormData.isDefault,
-        updatedAt: serverTimestamp(),
-      });
+      } });
       toast.success("Dashboard atualizado com sucesso.");
       setShowEditModal(false);
       setEditingDashboard(null);
@@ -237,10 +231,9 @@ export default function DashboardsManagementPage() {
 
   const handleToggleActive = async (dashboard: Dashboard) => {
     try {
-      await updateDoc(doc(db, "dashboards", dashboard.id), {
+      await mutateAdminRecord("dashboards", "PATCH", { id: dashboard.id, data: {
         active: !dashboard.active,
-        updatedAt: serverTimestamp(),
-      });
+      } });
       await fetchCompaniesAndDashboards();
     } catch (error) {
       console.error("Erro ao atualizar status do dashboard:", error);
@@ -250,7 +243,7 @@ export default function DashboardsManagementPage() {
 
   const handleDeleteDashboard = async (dashboard: Dashboard) => {
     try {
-      await deleteDoc(doc(db, "dashboards", dashboard.id));
+      await mutateAdminRecord("dashboards", "DELETE", { id: dashboard.id });
       toast.success("Dashboard excluído com sucesso.");
       await fetchCompaniesAndDashboards();
     } catch (error) {

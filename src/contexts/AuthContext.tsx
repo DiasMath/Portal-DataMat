@@ -89,10 +89,12 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
         setUserData(data);
 
         // Atualizar último login
-        await updateDoc(doc(db, "users", user.uid), {
-          lastLogin: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
+        if (data.authorized) {
+          await updateDoc(doc(db, "users", user.uid), {
+            lastLogin: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
       } else {
         // Usuário não existe no Firestore - não autorizado
         setUserData(null);
@@ -209,11 +211,8 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
               "Email ou senha incorretos. Verifique suas credenciais.";
             break;
           case "auth/user-not-found":
-            errorMessage =
-              "Usuário não encontrado. Verifique o email informado.";
-            break;
           case "auth/wrong-password":
-            errorMessage = "Senha incorreta. Tente novamente.";
+            errorMessage = "Email ou senha incorretos. Verifique suas credenciais.";
             break;
           case "auth/invalid-email":
             errorMessage = "Email inválido. Verifique o formato do email.";

@@ -23,8 +23,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
-import { collection, addDoc, serverTimestamp, doc, updateDoc, deleteDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { mutateAdminRecord } from "@/lib/admin-records-client";
 import { Plus, Edit, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -138,15 +137,13 @@ export default function CompaniesManagementPage() {
     }
 
     try {
-      await addDoc(collection(db, "companies"), {
+      await mutateAdminRecord("companies", "POST", { data: {
         name: formData.name,
         pbiGroupId: formData.pbiGroupId,
         description: formData.description || null,
         logoDataUrl: formData.logoDataUrl || null,
         active: formData.active,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      } });
 
       toast.success("Empresa criada com sucesso.");
       setShowCreateModal(false);
@@ -189,14 +186,13 @@ export default function CompaniesManagementPage() {
     if (!editingCompany) return;
 
     try {
-      await updateDoc(doc(db, "companies", editingCompany.id), {
+      await mutateAdminRecord("companies", "PATCH", { id: editingCompany.id, data: {
         name: editFormData.name,
         pbiGroupId: editFormData.pbiGroupId,
         description: editFormData.description || null,
         logoDataUrl: editFormData.logoDataUrl || null,
         active: editFormData.active,
-        updatedAt: serverTimestamp(),
-      });
+      } });
       toast.success("Empresa atualizada com sucesso.");
       setShowEditModal(false);
       setEditingCompany(null);
@@ -209,10 +205,9 @@ export default function CompaniesManagementPage() {
 
   const handleToggleActive = async (company: Company) => {
     try {
-      await updateDoc(doc(db, "companies", company.id), {
+      await mutateAdminRecord("companies", "PATCH", { id: company.id, data: {
         active: !company.active,
-        updatedAt: serverTimestamp(),
-      });
+      } });
       await fetchCompanies();
     } catch (error) {
       console.error("Erro ao atualizar status da empresa:", error);
@@ -222,7 +217,7 @@ export default function CompaniesManagementPage() {
 
   const handleDeleteCompany = async (company: Company) => {
     try {
-      await deleteDoc(doc(db, "companies", company.id));
+      await mutateAdminRecord("companies", "DELETE", { id: company.id });
       toast.success("Empresa excluída com sucesso.");
       await fetchCompanies();
     } catch (error) {

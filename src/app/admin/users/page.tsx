@@ -42,13 +42,12 @@ import {
   collection,
   getDocs,
   doc,
-  updateDoc,
-  serverTimestamp,
   query,
   orderBy,
 } from "firebase/firestore";
 import { sendPasswordResetEmail } from "firebase/auth";
 import { db, auth } from "@/lib/firebase";
+import { mutateAdminRecord } from "@/lib/admin-records-client";
 import { Plus, Edit, Trash2, Check, X, Mail } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
@@ -67,7 +66,7 @@ interface User {
   uid: string;
   email: string;
   displayName?: string;
-  companyId?: string;
+  companyId?: string | null;
   role: "user" | "admin" | "master_admin";
   authorized: boolean;
   provider?: string;
@@ -307,10 +306,7 @@ export default function UsersManagementPage() {
     updates: Partial<User>
   ): Promise<boolean> => {
     try {
-      await updateDoc(doc(db, "users", userId), {
-        ...updates,
-        updatedAt: serverTimestamp(),
-      });
+      await mutateAdminRecord("users", "PATCH", { id: userId, data: updates });
 
       await fetchUsers();
       return true;
@@ -388,7 +384,7 @@ export default function UsersManagementPage() {
     setSaving(true);
     const success = await handleUpdateUser(editingUser.id, {
       displayName: editFormData.displayName,
-      companyId: editFormData.companyId || undefined,
+      companyId: editFormData.companyId || null,
       role: editFormData.role,
       authorized: editFormData.authorized,
       defaultDashboardId: editFormData.defaultDashboardId || null,

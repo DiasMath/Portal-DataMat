@@ -4,7 +4,7 @@ import nextTypescript from 'eslint-config-next/typescript';
 const eslintConfig = [
   ...nextVitals,
   ...nextTypescript,
-  { ignores: ['node_modules/**', '.next/**', 'out/**', 'build/**', 'next-env.d.ts'] },
+  { ignores: ['node_modules/**', '.next/**', 'out/**', 'build/**', 'public/duckdb/**', 'next-env.d.ts'] },
 ];
 
 export default eslintConfig;

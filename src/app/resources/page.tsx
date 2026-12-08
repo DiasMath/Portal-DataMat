@@ -4,8 +4,6 @@ import { BrandCardListSkeleton } from "@/components/brand/BrandCardListSkeleton"
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { collection, getDocs, query, orderBy } from "firebase/firestore";
-import { db } from "@/lib/firebase";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { useAuth } from "@/contexts/AuthContext";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
@@ -32,25 +30,10 @@ function MasterAdminResourcesView() {
         setLoading(true);
         setError(null);
 
-        const q = query(collection(db, "companies"), orderBy("name", "asc"));
-        const snapshot = await getDocs(q);
-        let data: Company[] = snapshot.docs.map((doc) => {
-          const d = doc.data() as Partial<Company>;
-          return {
-            id: doc.id,
-            name: d.name ?? doc.id,
-            logoDataUrl: d.logoDataUrl,
-            active: d.active ?? true,
-          };
-        }).filter(c => c.active !== false);
-
-        // Filtrar empresas baseadas nas permissões do usuário (allowedResources)
-        if (!isMasterAdmin && userData?.permissions?.allowedResources) {
-          const allowedCompanies = Object.keys(userData.permissions.allowedResources);
-          data = data.filter(company => allowedCompanies.includes(company.id));
-        }
-
-        setCompanies(data);
+        const response = await fetch("/api/catalog?kind=resource", { cache: "no-store" });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json() as { companies: Company[] };
+        setCompanies(data.companies);
       } catch (err) {
         console.error("Erro ao carregar empresas:", err);
         setError("Não foi possível carregar a lista de empresas.");

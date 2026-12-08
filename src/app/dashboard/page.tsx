@@ -3,8 +3,6 @@
 import { useState, useEffect, useRef } from "react";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { useAuth } from "@/contexts/AuthContext";
-import { collection, getDocs, orderBy, query } from "firebase/firestore";
-import { db } from "@/lib/firebase";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
@@ -35,29 +33,10 @@ function MasterAdminCompaniesView() {
         setLoading(true);
         setError(null);
 
-        const q = query(collection(db, "companies"), orderBy("name", "asc"));
-        const snapshot = await getDocs(q);
-        let data: Company[] = snapshot.docs.map((doc) => {
-          const d = doc.data() as Partial<Company>;
-          return {
-            id: doc.id,
-            name: d.name ?? doc.id,
-            description: d.description,
-            logoDataUrl: d.logoDataUrl,
-            active: d.active ?? true,
-          };
-        }).filter(c => c.active !== false);
-
-        // Filtrar empresas: masterAdmin vê tudo; canViewDashboardList=true vê tudo;
-        // canViewDashboardList=false com allowedDashboards filtra por empresas permitidas
-        if (!isMasterAdmin && userData?.permissions?.canViewDashboardList === false && userData?.permissions?.allowedDashboards) {
-          const allowedCompanies = Object.keys(userData.permissions.allowedDashboards);
-          if (allowedCompanies.length > 0) {
-            data = data.filter(company => allowedCompanies.includes(company.id));
-          }
-        }
-
-        setCompanies(data);
+        const response = await fetch("/api/catalog?kind=dashboard", { cache: "no-store" });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json() as { companies: Company[] };
+        setCompanies(data.companies);
       } catch (err) {
         console.error("Erro ao carregar empresas:", err);
         setError("Não foi possível carregar a lista de empresas.");
@@ -124,7 +103,8 @@ function DashboardPage() {
   const router = useRouter();
   const [redirecting, setRedirecting] = useState(true);
 
-  const canViewList = isMasterAdmin || userData?.permissions?.canViewDashboardList;
+  const canViewList = isMasterAdmin || userData?.permissions?.canViewDashboardList === true ||
+    Object.keys(userData?.permissions?.allowedDashboards ?? {}).length > 0;
   const hasInitiatedNav = useRef(false);
   const redirectTarget = useRef<string | null>(null);
 

@@ -2,10 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { collection, doc, getDoc, getDocs, query, where } from "firebase/firestore";
-import { db } from "@/lib/firebase";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { useAuth } from "@/contexts/AuthContext";
+import { catalogScope } from "@/lib/catalog-access";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { BarChart3, ArrowLeft, ArrowUpRight } from "lucide-react";
@@ -30,18 +29,11 @@ function CompanyDashboardsPage() {
   // Master admin tem acesso total
   // Se tem canViewDashboardList, pode ver todos os dashboards permitidos
   // Se não tem canViewList mas tem companyId, pode ver dashboards da empresa dele por padrão
-  const canViewList = isMasterAdmin || userData?.permissions?.canViewDashboardList;
+  const canViewList = isMasterAdmin || (userData?.permissions?.canViewDashboardList === true &&
+    Object.keys(userData.permissions.allowedDashboards ?? {}).length === 0);
   
-  // Verifica se tem permissão para esta empresa específica
-  const userCompanyId = userData?.companyId;
-  const isOwnCompany = userCompanyId === params?.companyId;
-  const companyAccess = isMasterAdmin 
-    ? "all" 
-    : userData?.permissions?.allowedDashboards?.[params?.companyId ?? ""];
   const router = useRouter();
-
-  const hasGranularAccess = companyAccess === "all" || (companyAccess !== undefined && Array.isArray(companyAccess));
-  const hasAccess = canViewList || isOwnCompany || hasGranularAccess;
+  const hasAccess = Boolean(userData && params?.companyId && catalogScope(userData, "dashboard", params.companyId));
 
   const [company, setCompany] = useState<Company | null>(null);
   const [dashboards, setDashboards] = useState<Dashboard[]>([]);
@@ -56,44 +48,11 @@ function CompanyDashboardsPage() {
         setLoading(true);
         setError(null);
 
-        const companyRef = doc(db, "companies", params.companyId);
-        const companySnap = await getDoc(companyRef);
-
-        if (!companySnap.exists()) {
-          setError("Empresa não encontrada.");
-          setLoading(false);
-          return;
-        }
-
-        const companyData = companySnap.data() as Partial<Company>;
-        setCompany({
-          id: companySnap.id,
-          name: companyData.name ?? companySnap.id,
-        });
-
-        const q = query(
-          collection(db, "dashboards"),
-          where("companyId", "==", params.companyId)
-        );
-        const dashboardsSnap = await getDocs(q);
-
-        let dashboardsData: Dashboard[] = dashboardsSnap.docs.map((docSnap) => {
-          const d = docSnap.data() as Partial<Dashboard>;
-          return {
-            id: docSnap.id,
-            name: d.name ?? docSnap.id,
-            description: d.description,
-          };
-        });
-
-        // Filtra os dashboards que o utilizador pode ver nesta empresa
-        // Só aplica filtro granular se NÃO tem canViewList (acesso global) e NÃO é master admin
-        if (!isMasterAdmin && !canViewList && companyAccess !== "all") {
-          const allowedList = Array.isArray(companyAccess) ? companyAccess : [];
-          dashboardsData = dashboardsData.filter(d => allowedList.includes(d.id));
-        }
-
-        setDashboards(dashboardsData);
+        const response = await fetch(`/api/catalog/${encodeURIComponent(params.companyId)}?kind=dashboard`, { cache: "no-store" });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json() as { company: Company; items: Dashboard[] };
+        setCompany(data.company);
+        setDashboards(data.items);
       } catch (err) {
         console.error("Erro ao carregar dashboards da empresa:", err);
         setError("Não foi possível carregar os dashboards desta empresa.");
@@ -102,10 +61,10 @@ function CompanyDashboardsPage() {
       }
     }
 
-    if (canViewList || isOwnCompany || hasGranularAccess) {
+    if (hasAccess) {
       fetchData();
     }
-  }, [params?.companyId, canViewList, companyAccess, isMasterAdmin, isOwnCompany]);
+  }, [params?.companyId, hasAccess]);
 
   if (!hasAccess) {
     return (

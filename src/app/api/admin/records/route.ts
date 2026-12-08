@@ -1,0 +1,144 @@
+import { NextRequest, NextResponse } from "next/server";
+import admin, { adminDb } from "@/lib/firebase-admin";
+import { validateSession } from "@/lib/auth-helpers";
+
+type Collection = "users" | "companies" | "dashboards" | "resources";
+type Operation = "POST" | "PATCH" | "DELETE";
+const collections = new Set<Collection>(["users", "companies", "dashboards", "resources"]);
+const fields: Record<Collection, string[]> = {
+  users: ["displayName", "companyId", "role", "authorized", "defaultDashboardId", "permissions"],
+  companies: ["name", "pbiGroupId", "description", "logoDataUrl", "active"],
+  dashboards: ["name", "companyId", "pbiReportId", "description", "active", "isDefault"],
+  resources: ["name", "companyId", "url", "description", "type", "active"],
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function validData(collection: Collection, data: Record<string, unknown>): boolean {
+  if (!Object.keys(data).length || Object.keys(data).some((key) => !fields[collection].includes(key))) return false;
+  for (const [key, value] of Object.entries(data)) {
+    if (key === "permissions") {
+      if (!isRecord(value) || JSON.stringify(value).length > 20_000) return false;
+    } else if (["authorized", "active", "isDefault"].includes(key)) {
+      if (typeof value !== "boolean") return false;
+    } else if (value === null) {
+      if (!(collection === "users" && ["companyId", "defaultDashboardId"].includes(key)) &&
+        !["description", "logoDataUrl"].includes(key)) return false;
+    } else {
+      if (typeof value !== "string" || value.length > (key === "logoDataUrl" ? 120_000 : 2_000)) return false;
+    }
+  }
+  if (data.role !== undefined && !["user", "admin", "master_admin"].includes(data.role as string)) return false;
+  if (["name", "pbiGroupId", "pbiReportId", "url"].some((key) =>
+    key in data && (typeof data[key] !== "string" || !(data[key] as string).trim()))) return false;
+  if ("companyId" in data && data.companyId !== null &&
+    (typeof data.companyId !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(data.companyId))) return false;
+  if (collection !== "users" && "companyId" in data && data.companyId === null) return false;
+  if (["pbiGroupId", "pbiReportId"].some((key) => key in data &&
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data[key] as string))) return false;
+  if (collection === "resources" && typeof data.url === "string") {
+    try {
+      const url = new URL(data.url);
+      if (!(["https:", "http:"].includes(url.protocol))) return false;
+    } catch { return false; }
+  }
+  if (collection === "companies" && data.logoDataUrl != null &&
+    (typeof data.logoDataUrl !== "string" || !/^data:image\/(?:webp|png);base64,[A-Za-z0-9+/]+=*$/.test(data.logoDataUrl))) return false;
+  return true;
+}
+
+async function mutate(request: NextRequest, operation: Operation) {
+  const actor = await validateSession(request);
+  if (!actor || !actor.authorized || !adminDb) {
+    return NextResponse.json({ error: "Acesso negado" }, { status: 403 });
+  }
+  try {
+    if (Number(request.headers.get("content-length")) > 160_000) {
+      return NextResponse.json({ error: "Requisição muito grande" }, { status: 413 });
+    }
+    const rawBody = await request.text();
+    if (rawBody.length > 160_000) {
+      return NextResponse.json({ error: "Requisição muito grande" }, { status: 413 });
+    }
+    let body: unknown;
+    try {
+      body = JSON.parse(rawBody);
+    } catch {
+      return NextResponse.json({ error: "JSON inválido" }, { status: 400 });
+    }
+    if (!isRecord(body) || !collections.has(body.collection as Collection)) {
+      return NextResponse.json({ error: "Coleção inválida" }, { status: 400 });
+    }
+    const collection = body.collection as Collection;
+    const isMaster = actor.role === "master_admin";
+    const canEdit = actor.role === "admin" && actor.userData?.permissions &&
+      isRecord(actor.userData.permissions) && actor.userData.permissions.canEdit === true;
+    if ((collection === "users" || collection === "companies") ? !isMaster : !isMaster && !canEdit) {
+      return NextResponse.json({ error: "Sem permissão para alterar esta coleção" }, { status: 403 });
+    }
+    if (collection === "users" && operation !== "PATCH") {
+      return NextResponse.json({ error: "Operação inválida" }, { status: 400 });
+    }
+    const id = body.id;
+    if (operation !== "POST" && (typeof id !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(id))) {
+      return NextResponse.json({ error: "ID inválido" }, { status: 400 });
+    }
+    const data = body.data;
+    if (operation !== "DELETE" && (!isRecord(data) || !validData(collection, data))) {
+      return NextResponse.json({ error: "Dados inválidos" }, { status: 400 });
+    }
+    const changes = isRecord(data) ? data : {};
+    if (collection === "users" && typeof changes.companyId === "string" &&
+      !(await adminDb.collection("companies").doc(changes.companyId).get()).exists) {
+      return NextResponse.json({ error: "Empresa inválida" }, { status: 400 });
+    }
+    if (operation === "POST") {
+      const required = collection === "companies" ? ["name", "pbiGroupId"]
+        : collection === "dashboards" ? ["name", "companyId", "pbiReportId"]
+          : ["name", "companyId", "url"];
+      if (required.some((key) => typeof changes[key] !== "string" || !(changes[key] as string).trim())) {
+        return NextResponse.json({ error: "Campos obrigatórios ausentes" }, { status: 400 });
+      }
+    }
+    const ref = operation === "POST" ? adminDb.collection(collection).doc() : adminDb.collection(collection).doc(id as string);
+    const existing = operation === "POST" ? null : await ref.get();
+    if (operation !== "POST" && !existing?.exists) {
+      return NextResponse.json({ error: "Registro não encontrado" }, { status: 404 });
+    }
+    if (collection === "dashboards" || collection === "resources") {
+      const companyId = changes.companyId ?? existing?.data()?.companyId;
+      if (operation !== "DELETE" && (typeof companyId !== "string" || !(await adminDb.collection("companies").doc(companyId).get()).exists)) {
+        return NextResponse.json({ error: "Empresa inválida" }, { status: 400 });
+      }
+    }
+    const batch = adminDb.batch();
+    const timestamp = admin.firestore.FieldValue.serverTimestamp();
+    if (operation === "POST") batch.set(ref, { ...changes, createdAt: timestamp, updatedAt: timestamp });
+    if (operation === "PATCH") batch.update(ref, { ...changes, updatedAt: timestamp });
+    if (operation === "DELETE") batch.delete(ref);
+    const entity = ({ users: "USER", companies: "COMPANY", dashboards: "DASHBOARD", resources: "RESOURCE" } as const)[collection];
+    const action = `${entity}_${operation === "POST" ? "CREATE" : operation === "PATCH" ? "UPDATE" : "DELETE"}`;
+    batch.set(adminDb.collection("auditLogs").doc(), {
+      action,
+      actorUid: actor.uid,
+      targetType: entity.toLowerCase(),
+      targetId: ref.id,
+      details: {
+        changedFields: operation === "DELETE" ? [] : Object.keys(changes),
+        companyId: changes.companyId ?? existing?.data()?.companyId ?? null,
+      },
+      createdAt: timestamp,
+    });
+    await batch.commit();
+    return NextResponse.json({ id: ref.id });
+  } catch (error) {
+    console.error("[admin-records] Falha na alteração:", error);
+    return NextResponse.json({ error: "Não foi possível salvar a alteração" }, { status: 500 });
+  }
+}
+
+export const POST = (request: NextRequest) => mutate(request, "POST");
+export const PATCH = (request: NextRequest) => mutate(request, "PATCH");
+export const DELETE = (request: NextRequest) => mutate(request, "DELETE");

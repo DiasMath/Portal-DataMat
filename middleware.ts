@@ -9,7 +9,6 @@ const PUBLIC_PATHS = [
   "/auth/action",
   "/unauthorized",
   "/api/auth/session", // criação/remoção de sessão
-  "/api/users/check-email", // usado antes do login
 ];
 
 function isPublicPath(pathname: string): boolean {
@@ -28,6 +27,15 @@ export function middleware(request: NextRequest) {
     pathname.match(/\.(png|svg|ico|jpg|jpeg)$/i)
   ) {
     return NextResponse.next();
+  }
+
+  // Rejeita requisições de escrita iniciadas por outra origem, inclusive na rota pública de sessão.
+  if (pathname.startsWith("/api/") && !["GET", "HEAD", "OPTIONS"].includes(request.method)) {
+    const origin = request.headers.get("origin");
+    const fetchSite = request.headers.get("sec-fetch-site");
+    if ((origin && origin !== request.nextUrl.origin) || fetchSite === "cross-site") {
+      return NextResponse.json({ error: "Origem não permitida" }, { status: 403 });
+    }
   }
 
   // Permitir rotas públicas

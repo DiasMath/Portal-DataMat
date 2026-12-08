@@ -15,8 +15,6 @@ import { LoginHero } from "@/components/login/LoginHero";
 import { BrandLoadingGate } from "@/components/brand/BrandLoadingGate";
 import { LoginExitTransition, type LoginIconOrigin } from "@/components/login/LoginExitTransition";
 
-const isDev = process.env.NODE_ENV !== "production";
-
 function showLoginError(message: string) {
   toast.error(message, {
     id: "login-error",
@@ -36,37 +34,8 @@ function showLoginError(message: string) {
   });
 }
 
-type EmailCheckData = { exists?: boolean; error?: string };
 type LoginMode = "login" | "reset" | "sent";
 type ModePhase = "idle" | "exit" | "enter";
-
-async function checkEmailRegistration(email: string) {
-  const response = await fetch('/api/users/check-email', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email }),
-  });
-  const contentType = response.headers.get('content-type') ?? '';
-  let data: EmailCheckData | null = null;
-
-  if (contentType.includes('json')) {
-    try {
-      data = await response.json() as EmailCheckData;
-    } catch {
-      // Uma resposta inválida não deve interromper a autenticação do Firebase.
-    }
-  }
-
-  if (isDev && !data) {
-    console.warn('[Login] Verificação de e-mail sem JSON válido:', response.status, contentType);
-  }
-
-  if (response.status >= 500) {
-    throw new Error("Não foi possível verificar seu acesso agora. Tente novamente em instantes.");
-  }
-
-  return { status: response.status, data };
-}
 
 function LoginFocusOutline() {
   return (
@@ -182,22 +151,6 @@ export default function LoginPage() {
     let signedIn = false;
 
     try {
-      const check = await checkEmailRegistration(email);
-      if (isDev) {
-        console.log('[Login] Resposta da verificação:', check.status, check.data);
-      }
-
-      if (check.status === 429) {
-        showLoginError(check.data?.error ?? 'Muitas tentativas. Aguarde um momento e tente novamente.');
-        return;
-      }
-
-      if (check.status === 404 && check.data?.exists === false) {
-        showLoginError('Este email não está cadastrado no sistema. Entre em contato com a Datamat para solicitar acesso.');
-        setLoading(false);
-        return;
-      }
-
       await signInWithEmailPassword(email, password);
       signedIn = true;
       beginLoginExit();
@@ -217,21 +170,15 @@ export default function LoginPage() {
     toast.dismiss("login-error");
 
     try {
-      const check = await checkEmailRegistration(email);
-      if (check.status === 429) {
-        showLoginError(check.data?.error ?? 'Muitas tentativas. Aguarde um momento e tente novamente.');
-        return;
-      }
-      if (check.status === 404 && check.data?.exists === false) {
-        showLoginError('Este email não está cadastrado no sistema. Entre em contato com a Datamat para solicitar acesso.');
-        return;
-      }
-
       await sendPasswordResetEmail(auth, email);
       changeMode("sent");
     } catch (resetError: unknown) {
       console.error('[Login] Erro ao enviar redefinição de senha:', resetError);
       const code = (resetError as { code?: string })?.code;
+      if (code === 'auth/user-not-found') {
+        changeMode("sent");
+        return;
+      }
       showLoginError(code === 'auth/invalid-email'
         ? 'E-mail inválido. Confira o endereço e tente novamente.'
         : 'Não foi possível enviar o link. Tente novamente.');

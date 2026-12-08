@@ -7,6 +7,7 @@ import { useParams } from "next/navigation";
 import { RotateCw } from "lucide-react";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { useAuth } from "@/contexts/AuthContext";
+import { canSeeCatalogItem } from "@/lib/catalog-access";
 import { BrandLoadingGate } from "@/components/brand/BrandLoadingGate";
 
 // Desabilita pré-renderização estática desta página
@@ -93,43 +94,11 @@ function CompanyDashboardEmbedPage() {
         setLoading(true);
         setError(null);
 
-        // --- VALIDAÇÃO DE PERMISSÕES ANTES DE CARREGAR O RELATÓRIO ---
-        let hasAccess = false;
-
-        if (isMasterAdmin) {
-          hasAccess = true;
-        } else {
-          const canViewList = userData?.permissions?.canViewDashboardList;
-          const companyAccess = userData?.permissions?.allowedDashboards?.[params.companyId];
-          const hasGranularAccess = companyAccess === "all" || (Array.isArray(companyAccess) && companyAccess.includes(params.dashboardId));
-
-          if (canViewList) {
-            // Se ele TEM acesso à lista, ele pode ver qualquer dashboard
-            hasAccess = true;
-          } else if (hasGranularAccess) {
-            // Se ele tem permissão granular para este dashboard específico, tem acesso
-            hasAccess = true;
-          } else {
-            // Se ele NÃO tem acesso à lista nem granular, é um utilizador operacional de acesso direto
-            // Regra 1: Só pode aceder se o link for da própria empresa dele
-            if (params.companyId === userData?.companyId) {
-              if (userData?.defaultDashboardId) {
-                // Regra 2: Se lhe foi atribuído um painel fixo, ele SÓ pode ver esse painel
-                hasAccess = params.dashboardId === userData.defaultDashboardId;
-              } else {
-                // Regra 3: Se não tem painel fixo, ele foi redirecionado para o padrão da empresa, logo tem acesso
-                hasAccess = true;
-              }
-            }
-          }
-        }
-
-        if (!hasAccess) {
+        if (!userData || !canSeeCatalogItem(userData, "dashboard", params.companyId, params.dashboardId)) {
           setError("Acesso Negado: Você não tem permissão para visualizar este dashboard.");
           setLoading(false);
           return;
         }
-        // --------------------------------------------------------------
 
         const { models } = await import("powerbi-client");
 
