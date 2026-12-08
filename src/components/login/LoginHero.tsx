@@ -41,10 +41,10 @@ const heroPairs = [
 ];
 
 const cardPlan = [
-  ["outer", -90, 6],
-  ["middle", -47, 4],
-  ["inner", 180, 3],
-  ["outer", 53, 5],
+  ["outer", -90, 18],
+  ["middle", -47, 12],
+  ["inner", 180, 10],
+  ["outer", 53, 9],
 ] as const;
 
 export function LoginHero() {
@@ -448,7 +448,7 @@ export function LoginHero() {
             "--card-arc-to": `${degrees + sweep}deg`,
             "--card-counter-from": `${-degrees + sweep}deg`,
             "--card-counter-to": `${-degrees - sweep}deg`,
-            "--card-motion-delay": `${-index * 11}s`,
+            "--card-motion-delay": `${-3 - index * 12}s`,
           } as CSSProperties;
           return (
             <div key={pair.problem} className={`brand-login-card-lane is-${lane}`} style={motion}>

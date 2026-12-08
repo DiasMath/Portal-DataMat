@@ -679,7 +679,7 @@ body.datamat-portal .brand-login-card-lane.is-outer {
 body.datamat-portal .brand-login-card-arm {
   position: absolute;
   inset: 0;
-  animation: brand-login-card-arc 44s ease-in-out var(--card-motion-delay) infinite alternate;
+  animation: brand-login-card-arc 24s ease-in-out var(--card-motion-delay) infinite alternate;
 }
 
 body.datamat-portal .brand-login-card-mount {
@@ -697,7 +697,7 @@ body.datamat-portal .brand-login-card-upright {
   width: 0;
   height: 0;
   transform-origin: 0 0;
-  animation: brand-login-card-counter-arc 44s ease-in-out var(--card-motion-delay) infinite alternate;
+  animation: brand-login-card-counter-arc 24s ease-in-out var(--card-motion-delay) infinite alternate;
 }
 
 body.datamat-portal .brand-login-card-bob {
