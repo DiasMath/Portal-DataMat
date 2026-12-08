@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { useAuth } from "@/contexts/AuthContext";
+import { catalogScope } from "@/lib/catalog-access";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
@@ -99,32 +100,21 @@ function ResourcesPage() {
   const { isMasterAdmin, userData, companyId } = useAuth();
   const router = useRouter();
 
-  // canViewList = pode ver a lista de TODAS as empresas (acesso total)
-  const canViewList = isMasterAdmin || userData?.permissions?.canViewResourceList;
+  const canViewList = isMasterAdmin || userData?.permissions?.canViewResourceList === true;
+  const candidateCompanies = [companyId, ...Object.keys(userData?.permissions?.allowedResources ?? {})]
+    .filter((id): id is string => Boolean(id));
+  const accessibleCompanies = [...new Set(candidateCompanies)]
+    .filter((id) => userData && catalogScope(userData, "resource", id) !== null);
+  const showCompanyList = canViewList || accessibleCompanies.length > 1;
+  const redirectTarget = !showCompanyList && accessibleCompanies.length === 1
+    ? `/resources/${encodeURIComponent(accessibleCompanies[0])}` : null;
 
-  // Se pode ver a lista, mostra a lista de empresas
-  if (canViewList) {
-    return <MasterAdminResourcesView />;
-  }
+  useEffect(() => {
+    if (redirectTarget) router.replace(redirectTarget);
+  }, [router, redirectTarget]);
 
-  // Se tem acesso específico a apenas 1 empresa, vai direto para ela
-  if (userData?.permissions?.allowedResources) {
-    const allowedCompanies = Object.keys(userData.permissions.allowedResources);
-    if (allowedCompanies.length === 1) {
-      router.replace(`/resources/${allowedCompanies[0]}`);
-      return null;
-    }
-    // Se tem acesso a múltiplas empresas específicas, mostra a lista filtrada
-    if (allowedCompanies.length > 1) {
-      return <MasterAdminResourcesView />;
-    }
-  }
-
-  // Se NÃO tem canViewList mas tem companyId, vai direto para os recursos dessa empresa
-  if (companyId) {
-    router.replace(`/resources/${companyId}`);
-    return null;
-  }
+  if (showCompanyList) return <MasterAdminResourcesView />;
+  if (redirectTarget) return <BrandCardListSkeleton label="Abrindo recursos" />;
 
   return (
     <main className="flex min-h-screen items-center justify-center">

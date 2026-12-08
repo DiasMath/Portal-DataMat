@@ -38,6 +38,17 @@ jobs:
       - name: Test catalog permissions
         run: npm run test:security
 
+      - name: Set up Java for Firestore emulator
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Test Firestore security rules
+        run: npx --yes firebase-tools@15.29.0 emulators:exec --only firestore --project demo-datamat-security "npm run test:firestore-rules"
+        env:
+          FIREBASE_TOOLS_DISABLE_UPDATE_CHECK: 'true'
+
   build:
     runs-on: ubuntu-latest
     needs: lint-and-typecheck
