@@ -88,7 +88,7 @@ export async function validateSession(request: NextRequest) {
 export async function validateMasterAdmin(request: NextRequest) {
   const user = await validateSession(request);
   
-  if (!user || user.role !== 'master_admin') {
+  if (!user || !user.authorized || user.role !== 'master_admin') {
     return null;
   }
   
@@ -101,7 +101,7 @@ export async function validateMasterAdmin(request: NextRequest) {
 export async function validateAdmin(request: NextRequest) {
   const user = await validateSession(request);
   
-  if (!user || (user.role !== 'admin' && user.role !== 'master_admin')) {
+  if (!user || !user.authorized || (user.role !== 'admin' && user.role !== 'master_admin')) {
     return null;
   }
   
