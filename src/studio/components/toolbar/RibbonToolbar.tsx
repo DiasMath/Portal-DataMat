@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { useStudio } from '../../store/StudioContext';
 import { useRouter } from 'next/navigation';
 import { FolderDialog } from '../shared/FolderDialog';
-import { useToast } from '../shared/Toast';
+import { toast } from 'sonner';
 import {
   ArrowLeft,
   Save,
@@ -59,7 +59,6 @@ const RIBBON_TABS: { key: RibbonTab; label: string }[] = [
 export function RibbonToolbar() {
   const { state, dispatch, canUndo, canRedo } = useStudio();
   const router = useRouter();
-  const { addToast } = useToast();
   const [activeTab, setActiveTab] = useState<RibbonTab>('inicio');
   const [folderDialogOpen, setFolderDialogOpen] = useState(false);
 
@@ -86,10 +85,10 @@ export function RibbonToolbar() {
       dispatch({ type: 'SET_SAVING', payload: false });
       dispatch({ type: 'MARK_CLEAN' });
       dispatch({ type: 'SET_LAST_SAVED_AT', payload: new Date().toISOString() });
-      addToast('Dashboard salvo com sucesso!', 'success');
+      toast.success('Dashboard salvo com sucesso!');
     }).catch(() => {
       dispatch({ type: 'SET_SAVING', payload: false });
-      addToast('Erro ao salvar dashboard', 'error');
+      toast.error('Erro ao salvar dashboard');
     });
   };
 
