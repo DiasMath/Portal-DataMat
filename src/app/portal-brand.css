@@ -1091,11 +1091,11 @@ body.datamat-portal .brand-login-forgot:disabled {
 }
 
 .datamat-toaster [data-sonner-toast].datamat-toast[data-mounted="true"]:not([data-type="loading"]) {
-  animation: datamat-toast-countdown var(--datamat-toast-duration) linear forwards;
+  animation: datamat-toast-countdown var(--datamat-toast-duration) linear forwards !important;
 }
 
 .datamat-toaster [data-sonner-toast].datamat-toast:is(:hover, [data-expanded="true"]) {
-  animation-play-state: paused;
+  animation-play-state: paused !important;
 }
 
 .datamat-toaster [data-sonner-toast].datamat-toast[data-type="loading"] {
