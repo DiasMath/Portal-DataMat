@@ -32,8 +32,14 @@ export function BrandLoadingGate({ pending, label, children, onFilled }: BrandLo
     const checkFill = (now: number) => {
       const bars = loaderRef.current?.querySelectorAll<SVGRectElement>(".brand-loading-level");
       const filled = bars?.length === 3 && Array.from(bars).every((bar) => {
-        const offset = new DOMMatrixReadOnly(getComputedStyle(bar).transform).m42;
-        return Math.abs(offset) < 0.5;
+        const transform = getComputedStyle(bar).transform;
+        if (transform === "none") return true;
+
+        const is3d = transform.startsWith("matrix3d(");
+        if (!is3d && !transform.startsWith("matrix(")) return false;
+        const values = transform.slice(transform.indexOf("(") + 1, -1).split(",").map(Number);
+        const offset = is3d ? values[13] : values[5];
+        return Number.isFinite(offset) && Math.abs(offset) < 0.5;
       });
 
       if (filled) {
