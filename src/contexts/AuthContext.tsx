@@ -6,6 +6,7 @@ import {
   useEffect,
   useState,
   useRef,
+  useCallback,
   ReactNode,
 } from "react";
 import {
@@ -14,8 +15,9 @@ import {
   signInWithEmailAndPassword,
   User,
 } from "firebase/auth";
-import { doc, getDoc, updateDoc, serverTimestamp } from "firebase/firestore";
+import { doc, getDoc, onSnapshot, updateDoc, serverTimestamp } from "firebase/firestore";
 import { auth, db } from "../lib/firebase";
+import { AccessChangedDialog } from "@/components/auth/AccessChangedDialog";
 
 const isDev = process.env.NODE_ENV !== "production";
 
@@ -72,17 +74,40 @@ interface AuthProviderProps {
   children: ReactNode;
 }
 
+function accessSignature(profile: UserData | null): string {
+  if (!profile) return "missing";
+  const sorted = (value: unknown): unknown => {
+    if (Array.isArray(value)) return value.map(sorted);
+    if (value && typeof value === "object") {
+      return Object.fromEntries(
+        Object.entries(value).sort(([left], [right]) => left.localeCompare(right))
+          .map(([key, entry]) => [key, sorted(entry)])
+      );
+    }
+    return value;
+  };
+  return JSON.stringify(sorted({
+    role: profile.role,
+    authorized: profile.authorized,
+    companyId: profile.companyId ?? null,
+    defaultDashboardId: profile.defaultDashboardId ?? null,
+    permissions: profile.permissions ?? null,
+  }));
+}
+
 export const AuthProvider = ({ children }: AuthProviderProps) => {
   const [user, setUser] = useState<User | null>(null);
   const [userData, setUserData] = useState<UserData | null>(null);
   const [loading, setLoading] = useState(true);
   const [sessionReady, setSessionReady] = useState(false);
   const [sessionError, setSessionError] = useState<string | null>(null);
+  const [accessChange, setAccessChange] = useState<"updated" | "revoked" | null>(null);
   
   // useRef para não causar re-renderizações (loops) invisíveis
   const sessionCookieCreated = useRef(false);
+  const returningToLogin = useRef(false);
 
-  const fetchUserData = async (user: User) => {
+  const fetchUserData = async (user: User): Promise<UserData | null> => {
     try {
       const userDoc = await getDoc(doc(db, "users", user.uid));
       if (userDoc.exists()) {
@@ -91,25 +116,36 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
 
         // Atualizar último login
         if (data.authorized) {
-          await updateDoc(doc(db, "users", user.uid), {
-            lastLogin: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
+          try {
+            await updateDoc(doc(db, "users", user.uid), {
+              lastLogin: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          } catch (error) {
+            console.warn("[AuthContext] Falha ao registrar último login:", error);
+          }
         }
+        return data;
       } else {
         // Usuário não existe no Firestore - não autorizado
         setUserData(null);
+        return null;
       }
     } catch (error) {
       console.error("Erro ao buscar dados do usuário:", error);
       setUserData(null);
+      return null;
     }
   };
 
   useEffect(() => {
     if (!auth) return;
 
+    let active = true;
+    let unsubscribeProfile: (() => void) | undefined;
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      unsubscribeProfile?.();
+      unsubscribeProfile = undefined;
       // Ativar o loading IMEDIATAMENTE antes de processar qualquer coisa 
       // para evitar o "piscar" da tela de não autorizado
       setLoading(true);
@@ -124,10 +160,12 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
       setUser(user);
       
       if (user) {
+        setAccessChange(null);
         setSessionReady(false);
         setSessionError(null);
         // Espera puxar as regras do Firestore (role, authorized, etc)
-        await fetchUserData(user);
+        const initialProfile = await fetchUserData(user);
+        if (!active || auth.currentUser?.uid !== user.uid) return;
 
         // Criar session cookie no servidor APENAS UMA VEZ
         if (!sessionCookieCreated.current) {
@@ -163,7 +201,28 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
           }
         }
         setSessionReady(true);
+        const baseline = accessSignature(initialProfile);
+        unsubscribeProfile = onSnapshot(
+          doc(db, "users", user.uid),
+          { includeMetadataChanges: true },
+          (snapshot) => {
+            // O primeiro evento pode vir do cache local. Só uma leitura confirmada
+            // pelo servidor pode encerrar a sessão por mudança de permissões.
+            if (snapshot.metadata.fromCache) return;
+            const currentProfile = snapshot.exists() ? snapshot.data() as UserData : null;
+            if (accessSignature(currentProfile) !== baseline) {
+              setAccessChange(currentProfile?.authorized === false || !currentProfile ? "revoked" : "updated");
+              setSessionReady(false);
+              unsubscribeProfile?.();
+              unsubscribeProfile = undefined;
+              return;
+            }
+            setUserData(currentProfile);
+          },
+          (error) => console.error("[AuthContext] Falha ao acompanhar permissões:", error)
+        );
       } else {
+        if (!returningToLogin.current) setAccessChange(null);
         setSessionReady(false);
         setUserData(null);
 
@@ -192,7 +251,11 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
     });
 
     // Array de dependências vazio para o hook rodar apenas na montagem
-    return unsubscribe;
+    return () => {
+      active = false;
+      unsubscribeProfile?.();
+      unsubscribe();
+    };
   }, []); 
 
   const signInWithEmailPassword = async (email: string, password: string) => {
@@ -237,7 +300,7 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
     }
   };
 
-  const signOut = async () => {
+  const signOut = useCallback(async () => {
     try {
       setSessionError(null);
       setSessionReady(false);
@@ -258,7 +321,23 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
       console.error("Erro no logout:", error);
       throw error;
     }
-  };
+  }, []);
+
+  const returnToLogin = useCallback(async () => {
+    if (returningToLogin.current) return;
+    returningToLogin.current = true;
+    try {
+      await signOut();
+    } catch (error) {
+      console.error("[AuthContext] Falha ao encerrar sessão alterada:", error);
+    }
+    try {
+      await fetch("/api/auth/session", { method: "DELETE" });
+    } catch (error) {
+      console.error("[AuthContext] Falha ao remover cookie da sessão alterada:", error);
+    }
+    window.location.replace("/login");
+  }, [signOut]);
 
   const isAdmin =
     userData?.role === "admin" || userData?.role === "master_admin";
@@ -280,5 +359,10 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
     companyId: userData?.companyId,
   };
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={value}>
+      {children}
+      {accessChange && <AccessChangedDialog kind={accessChange} onReturnToLogin={returnToLogin} />}
+    </AuthContext.Provider>
+  );
 };
