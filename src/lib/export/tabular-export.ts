@@ -8,7 +8,7 @@
  *    nada (`content = ''; return;`).
  *  - `grid-export.ts` (Studio SQL Runner): só CSV / JSON.
  *
- * Este módulo centraliza os quatro formatos com o pacote `xlsx` (SheetJS)
+ * Este módulo centraliza os quatro formatos
  * pra gerar planilhas de verdade, e é a única fonte usada pelos três locais.
  */
 
@@ -73,18 +73,14 @@ export function toSqlInsert(data: TabularData, tableName = 'table_name'): string
 }
 
 /**
- * Gera um `.xlsx` de verdade via ExcelJS. Import dinâmico para não inflar
+ * Gera um `.xlsx` de verdade via ExcelJS Community. Import dinâmico para não inflar
  * o bundle inicial de telas que nunca exportam nada.
  *
- * Usamos ExcelJS em vez do pacote `xlsx` (SheetJS): a versão distribuída
- * no npm está travada em 0.18.5 e tem 2 vulnerabilidades sem correção
- * disponível ali (o mantenedor só publica as versões corrigidas no CDN
- * próprio deles, fora do fluxo normal de `npm install`). ExcelJS é
- * mantido ativamente e não carrega esse risco.
+ * O fork Community mantém a API do ExcelJS e usa dependências atualizadas.
  */
 export async function toXlsxBlob(data: TabularData, sheetName = 'Resultado'): Promise<Blob> {
   // Carrega o bundle próprio do navegador: a exportação não precisa dos leitores Node/S3.
-  const ExcelJS = (await import('exceljs/dist/exceljs.min.js')).default;
+  const ExcelJS = (await import('exceljs-community/dist/exceljs.min.js')).default;
   const workbook = new ExcelJS.Workbook();
   const worksheet = workbook.addWorksheet((sheetName || 'Resultado').slice(0, 31));
 

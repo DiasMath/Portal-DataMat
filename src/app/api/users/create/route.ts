@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { adminAuth, adminDb } from '@/lib/firebase-admin';
 import { validateMasterAdmin } from '@/lib/auth-helpers';
-import admin from 'firebase-admin';
+import { FieldValue } from 'firebase-admin/firestore';
 import { logAuditEvent } from '@/lib/audit';
 
 export async function POST(request: NextRequest) {
@@ -68,8 +68,8 @@ export async function POST(request: NextRequest) {
       permissions: safePermissions, // <--- Usamos o objeto seguro aqui
       defaultDashboardId: defaultDashboardId || null,
       provider: 'email',
-      createdAt: admin.firestore.FieldValue.serverTimestamp(),
-      updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
     });
 
     // Enviar email de redefinição de senha para o usuário configurar sua própria senha

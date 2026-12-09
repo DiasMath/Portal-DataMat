@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import admin, { adminDb } from "@/lib/firebase-admin";
+import { adminDb } from "@/lib/firebase-admin";
+import { FieldValue } from "firebase-admin/firestore";
 import { validateSession } from "@/lib/auth-helpers";
 import { canMutateCatalogItem, type CatalogKind, type CatalogUser } from "@/lib/catalog-access";
 
@@ -126,7 +127,7 @@ async function mutate(request: NextRequest, operation: Operation) {
       }
     }
     const batch = adminDb.batch();
-    const timestamp = admin.firestore.FieldValue.serverTimestamp();
+    const timestamp = FieldValue.serverTimestamp();
     if (operation === "POST") batch.set(ref, { ...changes, createdAt: timestamp, updatedAt: timestamp });
     if (operation === "PATCH") batch.update(ref, { ...changes, updatedAt: timestamp });
     if (operation === "DELETE") batch.delete(ref);

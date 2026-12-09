@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import admin, { adminDb } from "@/lib/firebase-admin";
+import { adminDb } from "@/lib/firebase-admin";
+import { Timestamp } from "firebase-admin/firestore";
 import { validateAuthorized } from "@/lib/auth-helpers";
 import { canSeeCatalogItem, catalogScope, type CatalogKind, type CatalogUser } from "@/lib/catalog-access";
 
@@ -10,7 +11,7 @@ function serialize(record: FirebaseFirestore.DocumentSnapshot) {
   const data = record.data() ?? {};
   return { id: record.id, ...Object.fromEntries(Object.entries(data).map(([key, value]) => [
     key,
-    value instanceof admin.firestore.Timestamp
+    value instanceof Timestamp
       ? { seconds: value.seconds, nanoseconds: value.nanoseconds }
       : value,
   ])) };
