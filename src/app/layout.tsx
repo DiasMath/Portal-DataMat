@@ -3,7 +3,7 @@ import "./portal-brand.css";
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import { Geist, Geist_Mono, Orbitron, Rajdhani, Inter } from "next/font/google";
-import { Toaster } from "sonner";
+import { Toaster } from "@/components/ui/sonner";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { ThemeProvider } from "@/components/theme-provider";
 import { LayoutClient } from "@/components/layout/LayoutClient";
@@ -70,7 +70,7 @@ export default async function RootLayout({
             disableTransitionOnChange
           >
             <LayoutClient>{children}</LayoutClient>
-            <Toaster richColors />
+            <Toaster />
           </ThemeProvider>
         </AuthProvider>
       </body>
