@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebase-admin";
-import { FieldValue } from "firebase-admin/firestore";
+import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { validateSession } from "@/lib/auth-helpers";
 import { canMutateCatalogItem, type CatalogKind, type CatalogUser } from "@/lib/catalog-access";
+import { ACCESS_GRACE_MS, accessFields, accessSignature, effectiveAccessProfile } from "@/lib/access-transition";
 
 type Collection = "users" | "companies" | "dashboards" | "resources";
 type Operation = "POST" | "PATCH" | "DELETE";
@@ -129,7 +130,23 @@ async function mutate(request: NextRequest, operation: Operation) {
     const batch = adminDb.batch();
     const timestamp = FieldValue.serverTimestamp();
     if (operation === "POST") batch.set(ref, { ...changes, createdAt: timestamp, updatedAt: timestamp });
-    if (operation === "PATCH") batch.update(ref, { ...changes, updatedAt: timestamp });
+    if (operation === "PATCH") {
+      const patch: Record<string, unknown> = { ...changes, updatedAt: timestamp };
+      if (collection === "users") {
+        const stored = existing?.data() ?? {};
+        const target = { ...stored, ...changes };
+        if (accessSignature(stored) !== accessSignature(target)) {
+          const previous = effectiveAccessProfile(stored);
+          patch.accessTransition = accessSignature(previous) === accessSignature(target)
+            ? FieldValue.delete()
+            : {
+                previous: accessFields(previous),
+                effectiveAt: Timestamp.fromMillis(Date.now() + ACCESS_GRACE_MS),
+              };
+        }
+      }
+      batch.update(ref, patch);
+    }
     if (operation === "DELETE") batch.delete(ref);
     const entity = ({ users: "USER", companies: "COMPANY", dashboards: "DASHBOARD", resources: "RESOURCE" } as const)[collection];
     const action = `${entity}_${operation === "POST" ? "CREATE" : operation === "PATCH" ? "UPDATE" : "DELETE"}`;

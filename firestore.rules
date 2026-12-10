@@ -9,14 +9,22 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
     }
 
+    function effectiveProfile() {
+      let current = profile();
+      let transition = current.get('accessTransition', {});
+      return request.time < transition.get('effectiveAt', request.time)
+        ? transition.get('previous', current)
+        : current;
+    }
+
     function authorized() {
-      return signedIn() && profile().authorized == true;
+      return signedIn() && effectiveProfile().authorized == true;
     }
 
     function globalAdmin() {
-      return authorized() && (profile().role == 'master_admin' ||
-        (profile().role == 'admin' &&
-          profile().get('permissions', {}).get('adminCompanyAccess', 'all') == 'all'));
+      return authorized() && (effectiveProfile().role == 'master_admin' ||
+        (effectiveProfile().role == 'admin' &&
+          effectiveProfile().get('permissions', {}).get('adminCompanyAccess', 'all') == 'all'));
     }
 
     match /users/{userId} {
@@ -31,7 +39,7 @@ service cloud.firestore {
 
     match /companies/{companyId} {
       // A navbar lê somente a empresa vinculada; o catálogo filtrado vem da API.
-      allow get: if globalAdmin() || (authorized() && profile().companyId == companyId);
+      allow get: if globalAdmin() || (authorized() && effectiveProfile().companyId == companyId);
       allow list: if globalAdmin();
       allow write: if false;
     }

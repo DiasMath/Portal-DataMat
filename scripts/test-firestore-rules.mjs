@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { initializeTestEnvironment, assertFails, assertSucceeds } from '@firebase/rules-unit-testing';
-import { collection, doc, getDoc, getDocs, setDoc, updateDoc, serverTimestamp } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, setDoc, updateDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
 
 const rules = readFileSync(fileURLToPath(new URL('../firestore.rules', import.meta.url)), 'utf8');
 const testEnv = await initializeTestEnvironment({
@@ -12,12 +12,30 @@ const testEnv = await initializeTestEnvironment({
 try {
   await testEnv.withSecurityRulesDisabled(async (context) => {
     const db = context.firestore();
+    const future = Timestamp.fromMillis(Date.now() + 60_000);
+    const past = Timestamp.fromMillis(Date.now() - 60_000);
     await Promise.all([
       setDoc(doc(db, 'users', 'member-a'), { role: 'user', authorized: true, companyId: 'company-a' }),
       setDoc(doc(db, 'users', 'member-b'), { role: 'user', authorized: true, companyId: 'company-b' }),
       setDoc(doc(db, 'users', 'admin-a'), { role: 'admin', authorized: true, companyId: 'company-a' }),
       setDoc(doc(db, 'users', 'admin-limited'), { role: 'admin', authorized: true, companyId: 'company-a', permissions: { adminCompanyAccess: 'assigned' } }),
       setDoc(doc(db, 'users', 'disabled-a'), { role: 'user', authorized: false, companyId: 'company-a' }),
+      setDoc(doc(db, 'users', 'admin-pending'), {
+        role: 'user', authorized: true,
+        accessTransition: { previous: { role: 'admin', authorized: true }, effectiveAt: future },
+      }),
+      setDoc(doc(db, 'users', 'admin-expired'), {
+        role: 'user', authorized: true,
+        accessTransition: { previous: { role: 'admin', authorized: true }, effectiveAt: past },
+      }),
+      setDoc(doc(db, 'users', 'disabled-pending'), {
+        role: 'user', authorized: false,
+        accessTransition: { previous: { role: 'user', authorized: true, companyId: 'company-a' }, effectiveAt: future },
+      }),
+      setDoc(doc(db, 'users', 'disabled-expired'), {
+        role: 'user', authorized: false,
+        accessTransition: { previous: { role: 'user', authorized: true, companyId: 'company-a' }, effectiveAt: past },
+      }),
       setDoc(doc(db, 'companies', 'company-a'), { name: 'Empresa A' }),
       setDoc(doc(db, 'companies', 'company-b'), { name: 'Empresa B' }),
       setDoc(doc(db, 'dashboards', 'report-a'), { companyId: 'company-a', name: 'Relatório A' }),
@@ -29,6 +47,10 @@ try {
   const administrator = testEnv.authenticatedContext('admin-a').firestore();
   const limitedAdmin = testEnv.authenticatedContext('admin-limited').firestore();
   const disabled = testEnv.authenticatedContext('disabled-a').firestore();
+  const adminPending = testEnv.authenticatedContext('admin-pending').firestore();
+  const adminExpired = testEnv.authenticatedContext('admin-expired').firestore();
+  const disabledPending = testEnv.authenticatedContext('disabled-pending').firestore();
+  const disabledExpired = testEnv.authenticatedContext('disabled-expired').firestore();
   const guest = testEnv.unauthenticatedContext().firestore();
 
   await assertSucceeds(getDoc(doc(member, 'users', 'member-a')));
@@ -62,6 +84,10 @@ try {
   await assertFails(getDoc(doc(limitedAdmin, 'resources', 'resource-a')));
   await assertSucceeds(getDoc(doc(disabled, 'users', 'disabled-a')));
   await assertFails(getDoc(doc(disabled, 'companies', 'company-a')));
+  await assertSucceeds(getDocs(collection(adminPending, 'companies')));
+  await assertFails(getDocs(collection(adminExpired, 'companies')));
+  await assertSucceeds(getDoc(doc(disabledPending, 'companies', 'company-a')));
+  await assertFails(getDoc(doc(disabledExpired, 'companies', 'company-a')));
   await assertFails(getDoc(doc(guest, 'companies', 'company-a')));
   console.log('Regras do Firestore: leituras e escritas autorizadas/bloqueadas passaram.');
 } finally {

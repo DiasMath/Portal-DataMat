@@ -17,7 +17,8 @@ import {
 } from "firebase/auth";
 import { doc, getDoc, onSnapshot, updateDoc, serverTimestamp } from "firebase/firestore";
 import { auth, db } from "../lib/firebase";
-import { AccessChangedDialog } from "@/components/auth/AccessChangedDialog";
+import { AccessChangeNotice } from "@/components/auth/AccessChangeNotice";
+import { accessSignature, effectiveAccessProfile, pendingAccess } from "@/lib/access-transition";
 
 const isDev = process.env.NODE_ENV !== "production";
 
@@ -74,34 +75,13 @@ interface AuthProviderProps {
   children: ReactNode;
 }
 
-function accessSignature(profile: UserData | null): string {
-  if (!profile) return "missing";
-  const sorted = (value: unknown): unknown => {
-    if (Array.isArray(value)) return value.map(sorted);
-    if (value && typeof value === "object") {
-      return Object.fromEntries(
-        Object.entries(value).sort(([left], [right]) => left.localeCompare(right))
-          .map(([key, entry]) => [key, sorted(entry)])
-      );
-    }
-    return value;
-  };
-  return JSON.stringify(sorted({
-    role: profile.role,
-    authorized: profile.authorized,
-    companyId: profile.companyId ?? null,
-    defaultDashboardId: profile.defaultDashboardId ?? null,
-    permissions: profile.permissions ?? null,
-  }));
-}
-
 export const AuthProvider = ({ children }: AuthProviderProps) => {
   const [user, setUser] = useState<User | null>(null);
   const [userData, setUserData] = useState<UserData | null>(null);
   const [loading, setLoading] = useState(true);
   const [sessionReady, setSessionReady] = useState(false);
   const [sessionError, setSessionError] = useState<string | null>(null);
-  const [accessChange, setAccessChange] = useState<"updated" | "revoked" | null>(null);
+  const [accessChange, setAccessChange] = useState<{ kind: "updated" | "revoked"; effectiveAt: number } | null>(null);
   
   // useRef para não causar re-renderizações (loops) invisíveis
   const sessionCookieCreated = useRef(false);
@@ -112,10 +92,15 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
       const userDoc = await getDoc(doc(db, "users", user.uid));
       if (userDoc.exists()) {
         const data = userDoc.data() as UserData;
-        setUserData(data);
+        const effective = effectiveAccessProfile(data);
+        setUserData(effective);
+        const pending = pendingAccess(data);
+        if (pending) {
+          setAccessChange({ kind: data.authorized ? "updated" : "revoked", effectiveAt: pending.effectiveAt });
+        }
 
         // Atualizar último login
-        if (data.authorized) {
+        if (effective.authorized) {
           try {
             await updateDoc(doc(db, "users", user.uid), {
               lastLogin: serverTimestamp(),
@@ -201,7 +186,7 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
           }
         }
         setSessionReady(true);
-        const baseline = accessSignature(initialProfile);
+        const baseline = accessSignature(initialProfile && effectiveAccessProfile(initialProfile));
         unsubscribeProfile = onSnapshot(
           doc(db, "users", user.uid),
           { includeMetadataChanges: true },
@@ -210,13 +195,26 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
             // pelo servidor pode encerrar a sessão por mudança de permissões.
             if (snapshot.metadata.fromCache) return;
             const currentProfile = snapshot.exists() ? snapshot.data() as UserData : null;
+            const pending = pendingAccess(currentProfile);
+            if (currentProfile && pending) {
+              setAccessChange({
+                kind: currentProfile.authorized ? "updated" : "revoked",
+                effectiveAt: pending.effectiveAt,
+              });
+              setUserData(effectiveAccessProfile(currentProfile));
+              return;
+            }
             if (accessSignature(currentProfile) !== baseline) {
-              setAccessChange(currentProfile?.authorized === false || !currentProfile ? "revoked" : "updated");
+              setAccessChange({
+                kind: currentProfile?.authorized === false || !currentProfile ? "revoked" : "updated",
+                effectiveAt: Date.now(),
+              });
               setSessionReady(false);
               unsubscribeProfile?.();
               unsubscribeProfile = undefined;
               return;
             }
+            setAccessChange(null);
             setUserData(currentProfile);
           },
           (error) => console.error("[AuthContext] Falha ao acompanhar permissões:", error)
@@ -362,7 +360,7 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
   return (
     <AuthContext.Provider value={value}>
       {children}
-      {accessChange && <AccessChangedDialog kind={accessChange} onReturnToLogin={returnToLogin} />}
+      {accessChange && <AccessChangeNotice {...accessChange} onReturnToLogin={returnToLogin} />}
     </AuthContext.Provider>
   );
 };

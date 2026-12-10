@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server';
 import { createHash } from 'crypto';
+import { effectiveAccessProfile } from '@/lib/access-transition';
 
 // A verificação de revogação do cookie é custosa. O perfil e as permissões
 // não entram neste cache: cada requisição protegida lê a versão atual no Firestore.
@@ -59,7 +60,8 @@ export async function validateSession(request: NextRequest) {
       return null;
     }
     
-    const userData = userDoc.data();
+    const storedProfile = userDoc.data();
+    const userData = storedProfile ? effectiveAccessProfile(storedProfile) : undefined;
     
     const user: SessionUser = {
       uid: verified.uid,
