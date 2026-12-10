@@ -61,17 +61,16 @@ export async function GET(
     // 1) A TRAVA DE SEGURANÇA (PREVENÇÃO DE IDOR)
     // =========================================================================
     
-    // Vamos buscar os dados reais deste utilizador à base de dados
-    const userDoc = await adminDb.collection("users").doc(user.uid).get();
-    
-    if (!userDoc.exists) {
+    // validateAuthorized já releu o perfil no Firestore e aplicou a transição
+    // de permissões. Reutilizar esse retrato evita ignorar o prazo de 10 s.
+    if (!user.userData) {
       return NextResponse.json(
         { error: "Utilizador não encontrado na base de dados." },
         { status: 403 }
       );
     }
 
-    const userData = userDoc.data() as CatalogUser;
+    const userData = user.userData as CatalogUser;
     if (!canSeeCatalogItem(userData, "dashboard", companyId, dashboardId)) {
       console.warn(`[SEGURANÇA] UID: ${user.uid} tentou acessar o dashboard ${dashboardId} da empresa ${companyId}`);
       return NextResponse.json({ error: "Acesso negado ao relatório." }, { status: 403 });
