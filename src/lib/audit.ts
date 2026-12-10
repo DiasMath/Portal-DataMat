@@ -1,5 +1,4 @@
-import type { firestore } from "firebase-admin";
-import admin from "@/lib/firebase-admin";
+import { FieldValue } from "firebase-admin/firestore";
 
 type AuditAction =
   | "USER_CREATE"
@@ -19,7 +18,7 @@ interface AuditLogEntry {
   targetType: string;
   targetId?: string;
   details?: Record<string, unknown>;
-  createdAt: firestore.FieldValue;
+  createdAt: FieldValue;
 }
 
 export async function logAuditEvent(entry: Omit<AuditLogEntry, "createdAt">) {
@@ -32,7 +31,7 @@ export async function logAuditEvent(entry: Omit<AuditLogEntry, "createdAt">) {
 
     const payload: AuditLogEntry = {
       ...entry,
-      createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      createdAt: FieldValue.serverTimestamp(),
     };
 
     await adminDb.collection("auditLogs").add(payload);

@@ -1,7 +1,9 @@
 import "./globals.css";
+import "./portal-brand.css";
 import type { Metadata } from "next";
+import localFont from "next/font/local";
 import { Geist, Geist_Mono, Orbitron, Rajdhani, Inter } from "next/font/google";
-import { Toaster } from "sonner";
+import { Toaster } from "@/components/ui/sonner";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { ThemeProvider } from "@/components/theme-provider";
 import { LayoutClient } from "@/components/layout/LayoutClient";
@@ -34,11 +36,18 @@ const inter = Inter({
   weight: ["300", "400", "500", "600", "700"],
 });
 
+const dmSans = localFont({
+  src: "../assets/fonts/dm-sans-latin-variable.woff2",
+  variable: "--font-dm-sans",
+  display: "swap",
+  weight: "100 1000",
+});
+
 export const metadata: Metadata = {
   title: "Datamat Portal",
   description: "Portal de visualização de dados dos clientes da DATAMAT.",
   icons: {
-    icon: "logo.png",
+    icon: "/brand/favicon.svg",
   },
 };
 
@@ -51,7 +60,7 @@ export default async function RootLayout({
     <html lang="pt-BR" suppressHydrationWarning>
       <body
         suppressHydrationWarning
-        className={`${geistSans.variable} ${geistMono.variable} ${orbitron.variable} ${rajdhani.variable} ${inter.variable} antialiased min-h-screen flex flex-col`}
+        className={`${geistSans.variable} ${geistMono.variable} ${orbitron.variable} ${rajdhani.variable} ${inter.variable} ${dmSans.variable} antialiased min-h-screen flex flex-col`}
       >
         <AuthProvider>
           <ThemeProvider
@@ -61,7 +70,7 @@ export default async function RootLayout({
             disableTransitionOnChange
           >
             <LayoutClient>{children}</LayoutClient>
-            <Toaster richColors />
+            <Toaster />
           </ThemeProvider>
         </AuthProvider>
       </body>

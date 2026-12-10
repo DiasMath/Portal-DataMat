@@ -1,14 +1,17 @@
 'use client';
 
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
+import { BrandLoadingGate } from '@/components/brand/BrandLoadingGate';
+import { canAccessPortalModule, type PortalModule } from '@/lib/portal-access';
 
 interface ProtectedRouteProps {
   children: ReactNode;
   requireAuth?: boolean;
   requireAdmin?: boolean;
   requireMasterAdmin?: boolean;
+  requireModule?: PortalModule;
 }
 
 // 8 horas exatas em milissegundos
@@ -19,9 +22,11 @@ export const ProtectedRoute = ({
   requireAuth = true,
   requireAdmin = false,
   requireMasterAdmin = false,
+  requireModule,
 }: ProtectedRouteProps) => {
   const { user, userData, loading, isAdmin, isMasterAdmin, isAuthorized, signOut } = useAuth();
   const router = useRouter();
+  const navigationStarted = useRef(false);
 
   // ==========================================
   // LÓGICA DE EXPIRAÇÃO ABSOLUTA DE 8 HORAS
@@ -53,67 +58,27 @@ export const ProtectedRoute = ({
     }
   }, [user, requireAuth, signOut, router]);
 
-  // ==========================================
-  // LÓGICA DE REDIRECIONAMENTO E PERMISSÕES
-  // ==========================================
+  const redirectPath = !requireAuth || loading ? null
+    : !user ? '/login'
+      : !isAuthorized ? '/unauthorized'
+        : requireMasterAdmin && !isMasterAdmin ? '/unauthorized'
+          : requireAdmin && !isAdmin ? '/unauthorized'
+            : requireModule && !canAccessPortalModule(userData, requireModule) ? '/unauthorized'
+            : null;
+
   useEffect(() => {
-    if (loading) return;
+    navigationStarted.current = false;
+  }, [redirectPath]);
 
-    if (requireAuth && !user) {
-      router.push('/login');
-      return;
-    }
+  const handleLoadingFilled = () => {
+    if (!redirectPath || navigationStarted.current) return;
+    navigationStarted.current = true;
+    router.push(redirectPath);
+  };
 
-    if (user && !isAuthorized) {
-      router.push('/unauthorized');
-      return;
-    }
-
-    if (requireMasterAdmin && !isMasterAdmin) {
-      router.push('/dashboard');
-      return;
-    }
-
-    if (requireAdmin && !isAdmin) {
-      router.push('/dashboard');
-      return;
-    }
-  }, [
-    user,
-    userData,
-    loading,
-    isAuthorized,
-    isAdmin,
-    isMasterAdmin,
-    requireAuth,
-    requireAdmin,
-    requireMasterAdmin,
-    router,
-  ]);
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-yellow-text" />
-      </div>
-    );
-  }
-
-  if (!requireAuth) {
-    return <>{children}</>;
-  }
-
-  if (!user || !isAuthorized) {
-    return null;
-  }
-
-  if (requireMasterAdmin && !isMasterAdmin) {
-    return null;
-  }
-
-  if (requireAdmin && !isAdmin) {
-    return null;
-  }
-
-  return <>{children}</>;
+  return (
+    <BrandLoadingGate pending={loading || Boolean(redirectPath)} label="Verificando seu acesso" onFilled={handleLoadingFilled}>
+      {children}
+    </BrandLoadingGate>
+  );
 };

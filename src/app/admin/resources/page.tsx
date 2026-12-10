@@ -1,5 +1,10 @@
 "use client";
 
+import { BrandTableSkeleton } from "@/components/brand/BrandTableSkeleton";
+import { AdminTablePagination } from "@/components/admin/AdminTablePagination";
+import { usePaginatedItems } from "@/hooks/usePaginatedItems";
+import { useFirestorePagedCollection } from "@/hooks/useFirestorePagedCollection";
+
 import { useEffect, useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
@@ -28,15 +33,13 @@ import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import {
   collection,
   getDocs,
-  addDoc,
-  serverTimestamp,
   query,
   orderBy,
   doc,
-  updateDoc,
-  deleteDoc,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { fetchAdminRecords, mutateAdminRecord } from "@/lib/admin-records-client";
+import { canSeeCatalogItem } from "@/lib/catalog-access";
 import { Plus, Edit, Trash2, ExternalLink, FileSpreadsheet, FileText } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -65,14 +68,12 @@ interface Resource {
 }
 
 export default function ResourcesManagementPage() {
-  const { isMasterAdmin, isAdmin, userData, companyId } = useAuth(); 
+  const { isMasterAdmin, isAdmin, userData, companyId, sessionReady } = useAuth();
   const router = useRouter();
   const canWriteResources = isMasterAdmin || userData?.permissions?.canEdit;
   const canReadResources = canWriteResources || companyId; // Pode ver se tem companyId ou é admin
-  const [resources, setResources] = useState<Resource[]>([]);
   const [companies, setCompanies] = useState<Company[]>([]);
-  const [resourceTypes, setResourceTypes] = useState<string[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [extraResourceTypes, setExtraResourceTypes] = useState<string[]>([]);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingResource, setEditingResource] = useState<Resource | null>(null);
   const [showEditModal, setShowEditModal] = useState(false);
@@ -83,6 +84,28 @@ export default function ResourcesManagementPage() {
   const [companyFilter, setCompanyFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const filtersActive = companyFilter !== "all" || statusFilter !== "all" || searchQuery.trim() !== "";
+  const loadAllResources = filtersActive || !isMasterAdmin;
+  const resourcesSource = useFirestorePagedCollection("resources", "name", "asc", loadAllResources, {
+    enabled: isAdmin && sessionReady, remoteWhen: userData?.role === "admin" && userData.permissions?.adminCompanyAccess === "assigned",
+  });
+  const resources = useMemo(() => resourcesSource.documents.map((entry) => {
+    const data = entry.data() as Partial<Resource>;
+    return {
+      id: entry.id,
+      name: data.name ?? entry.id,
+      description: data.description,
+      companyId: data.companyId ?? "",
+      url: data.url ?? "",
+      type: data.type ?? "",
+      active: data.active ?? true,
+    } as Resource;
+  }).filter((resource) => userData && canSeeCatalogItem(userData, "resource", resource.companyId, resource.id)),
+  [resourcesSource.documents, userData]);
+  const resourceTypes = useMemo(() => [...new Set([
+    "form", "spreadsheet", ...resources.map((resource) => resource.type), ...extraResourceTypes,
+  ].filter(Boolean))], [resources, extraResourceTypes]);
+  const loading = resourcesSource.loading;
 
   const [formData, setFormData] = useState({
     name: "",
@@ -95,69 +118,42 @@ export default function ResourcesManagementPage() {
 
   useEffect(() => {
     if (userData && !isAdmin && !isMasterAdmin) {
-      router.replace("/dashboard");
+      router.replace("/unauthorized");
     }
   }, [userData, isAdmin, isMasterAdmin, router]);
 
+  async function readCompanies(): Promise<Company[]> {
+    return fetchAdminRecords<Company>("companies", "resource");
+  }
+
+  async function fetchCompanies() {
+    try {
+      setCompanies(await readCompanies());
+    } catch (error) {
+      console.error("Erro ao buscar empresas:", error);
+      toast.error("Erro ao buscar empresas.");
+    }
+  }
+
   useEffect(() => {
-    fetchCompaniesAndResources();
-  }, []);
+    if (!sessionReady || !isAdmin) return;
+    void readCompanies().then(setCompanies).catch((error) => {
+      console.error("Erro ao buscar empresas:", error);
+      toast.error("Erro ao buscar empresas.");
+    });
+  }, [sessionReady, isAdmin]);
 
   const fetchCompaniesAndResources = async () => {
-    setLoading(true);
+    await Promise.all([fetchCompanies(), resourcesSource.refresh()]);
+  };
+
+  const loadResourceTypes = async () => {
+    if (!isMasterAdmin) return;
     try {
-      const companiesQuery = query(
-        collection(db, "companies"),
-        orderBy("name", "asc")
-      );
-      const companiesSnap = await getDocs(companiesQuery);
-      const companiesData: Company[] = companiesSnap.docs.map((doc) => {
-        const d = doc.data() as Partial<Company>;
-        return {
-          id: doc.id,
-          name: d.name ?? doc.id,
-        };
-      });
-      setCompanies(companiesData);
-
-      const resourcesQuery = query(
-        collection(db, "resources"),
-        orderBy("name", "asc")
-      );
-      const resourcesSnap = await getDocs(resourcesQuery);
-      let resourcesData: Resource[] = resourcesSnap.docs.map((doc) => {
-        const d = doc.data() as Partial<Resource>;
-        return {
-          id: doc.id,
-          name: d.name ?? doc.id,
-          description: d.description,
-          companyId: d.companyId ?? "",
-          url: d.url ?? "",
-          type: d.type ?? "",
-          active: d.active ?? true,
-        };
-      });
-
-      // Filtrar resources: master_admin vê tudo, outros só veem da sua empresa
-      if (!isMasterAdmin) {
-        const userCompanyId = userData?.companyId;
-        if (userCompanyId) {
-          resourcesData = resourcesData.filter(r => r.companyId === userCompanyId);
-        } else {
-          resourcesData = []; // Sem companyId, não vê nada
-        }
-      }
-      setResources(resourcesData);
-
-      const uniqueTypes = [...new Set(resourcesData.map(r => r.type).filter(Boolean))];
-      const defaultTypes = ["form", "spreadsheet"];
-      const allTypes = [...new Set([...defaultTypes, ...uniqueTypes])];
-      setResourceTypes(allTypes);
+      const result = await getDocs(collection(db, "resources"));
+      setExtraResourceTypes(result.docs.map((entry) => entry.data().type).filter(Boolean));
     } catch (error) {
-      console.error("Erro ao buscar recursos/empresas:", error);
-      toast.error("Erro ao buscar recursos.");
-    } finally {
-      setLoading(false);
+      console.error("Erro ao buscar tipos de recursos:", error);
     }
   };
 
@@ -178,16 +174,14 @@ export default function ResourcesManagementPage() {
         return;
       }
 
-      await addDoc(collection(db, "resources"), {
+      await mutateAdminRecord("resources", "POST", { data: {
         name: formData.name,
         companyId: formData.companyId,
         url: formData.url,
         description: formData.description || null,
         type: formData.type,
         active: formData.active,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      } });
 
       toast.success("Recurso criado com sucesso.");
       setShowCreateModal(false);
@@ -216,6 +210,7 @@ export default function ResourcesManagementPage() {
   });
 
   const handleOpenEdit = (resource: Resource) => {
+    void loadResourceTypes();
     setEditingResource(resource);
     setEditFormData({
       name: resource.name,
@@ -233,15 +228,14 @@ export default function ResourcesManagementPage() {
     if (!editingResource) return;
 
     try {
-      await updateDoc(doc(db, "resources", editingResource.id), {
+      await mutateAdminRecord("resources", "PATCH", { id: editingResource.id, data: {
         name: editFormData.name,
         companyId: editFormData.companyId,
         url: editFormData.url,
         description: editFormData.description || null,
         type: editFormData.type,
         active: editFormData.active,
-        updatedAt: serverTimestamp(),
-      });
+      } });
       toast.success("Recurso atualizado com sucesso.");
       setShowEditModal(false);
       setEditingResource(null);
@@ -254,10 +248,9 @@ export default function ResourcesManagementPage() {
 
   const handleToggleActive = async (resource: Resource) => {
     try {
-      await updateDoc(doc(db, "resources", resource.id), {
+      await mutateAdminRecord("resources", "PATCH", { id: resource.id, data: {
         active: !resource.active,
-        updatedAt: serverTimestamp(),
-      });
+      } });
       await fetchCompaniesAndResources();
     } catch (error) {
       console.error("Erro ao atualizar status do recurso:", error);
@@ -273,7 +266,7 @@ export default function ResourcesManagementPage() {
   const confirmDelete = async () => {
     if (!deletingResource) return;
     try {
-      await deleteDoc(doc(db, "resources", deletingResource.id));
+      await mutateAdminRecord("resources", "DELETE", { id: deletingResource.id });
       toast.success("Recurso excluído com sucesso.");
       setShowDeleteModal(false);
       setDeletingResource(null);
@@ -310,13 +303,19 @@ export default function ResourcesManagementPage() {
       return true;
     });
   }, [resources, companyFilter, statusFilter, searchQuery, companies, isMasterAdmin, isAdmin, userData]);
+  const resourcesPagination = usePaginatedItems(filteredResources);
+  const visibleResources = loadAllResources
+    ? resourcesPagination.pageItems
+    : filteredResources.slice((resourcesSource.page - 1) * resourcesSource.pageSize, resourcesSource.page * resourcesSource.pageSize);
+  const resourcePage = loadAllResources ? resourcesPagination.page : resourcesSource.page;
+  const resourceTotalItems = loadAllResources ? filteredResources.length : resourcesSource.totalItems;
+  const resourceTotalPages = loadAllResources ? resourcesPagination.totalPages : resourcesSource.totalPages;
+  const changeResourcePage = loadAllResources ? resourcesPagination.setPage : resourcesSource.goToPage;
 
   if (loading && resources.length === 0) {
     return (
-      <ProtectedRoute>
-        <main className="flex min-h-screen items-center justify-center">
-          <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-yellow-text" />
-        </main>
+      <ProtectedRoute requireAdmin>
+        <BrandTableSkeleton label="Carregando recursos" />
       </ProtectedRoute>
     );
   }
@@ -326,23 +325,24 @@ export default function ResourcesManagementPage() {
   }
 
   return (
-    <ProtectedRoute>
-      <main className="container mx-auto px-4 pt-16 pb-8 md:px-8">
-        <div className="max-w-6xl mx-auto space-y-6">
-          <Card className="bg-[#1a1a1a] border border-gray-800">
+    <ProtectedRoute requireAdmin>
+      <main className="brand-page brand-management-page w-full px-4 pt-24 pb-12 md:px-8 md:pt-28">
+        <div className="w-full space-y-6">
+          <Card className="brand-management-header">
             <CardHeader>
-              <div className="flex justify-between items-center">
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <CardTitle className="text-2xl text-white font-heading">Gerenciamento de Recursos</CardTitle>
-                  <CardDescription className="text-gray-400 font-body">
+                  <p className="brand-admin-section-kicker">ADMINISTRAÇÃO</p>
+                  <h1 className="brand-management-title">Recursos</h1>
+                  <CardDescription className="text-muted-foreground font-sans">
                     Cadastre e gerencie formulários Google e planilhas das empresas.
                   </CardDescription>
                 </div>
 
                 {canWriteResources && (
-                <Dialog open={showCreateModal} onOpenChange={setShowCreateModal}>
+                <Dialog open={showCreateModal} onOpenChange={(open) => { setShowCreateModal(open); if (open) void loadResourceTypes(); }}>
                   <DialogTrigger asChild>
-                    <Button className="bg-yellow-text text-black hover:bg-yellow-text/90">
+                    <Button className="bg-primary text-primary-foreground hover:bg-primary/90">
                       <Plus className="w-4 h-4 mr-2" />
                       Novo Recurso
                     </Button>
@@ -350,8 +350,8 @@ export default function ResourcesManagementPage() {
                   <DialogContent className="sm:max-w-[500px]">
                     <form onSubmit={handleCreateResource} className="space-y-4">
                       <DialogHeader>
-                        <DialogTitle className="font-heading">Criar Novo Recurso</DialogTitle>
-                        <DialogDescription className="font-body">
+                        <DialogTitle className="font-sans">Criar Novo Recurso</DialogTitle>
+                        <DialogDescription className="font-sans">
                           Adicione um novo formulário ou planilha.
                         </DialogDescription>
                       </DialogHeader>
@@ -468,19 +468,19 @@ export default function ResourcesManagementPage() {
             </CardHeader>
           </Card>
 
-          <Card className="bg-[#1a1a1a] border border-gray-800">
+          <Card className="bg-card border border-border">
             <CardHeader>
-              <CardTitle className="text-white font-heading">Recursos Cadastrados</CardTitle>
+              <CardTitle className="text-foreground font-sans">Recursos Cadastrados</CardTitle>
             </CardHeader>
             <CardContent className="p-4">
               <div className="flex flex-wrap gap-3 items-center">
                 <Input
                   placeholder="Buscar por nome, tipo ou empresa..."
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onChange={(e) => { setSearchQuery(e.target.value); resourcesPagination.setPage(1); }}
                   className="max-w-xs"
                 />
-                <Select value={companyFilter} onValueChange={setCompanyFilter}>
+                <Select value={companyFilter} onValueChange={(value) => { setCompanyFilter(value); resourcesPagination.setPage(1); }}>
                   <SelectTrigger className="w-[200px]">
                     <SelectValue placeholder="Todas as empresas" />
                   </SelectTrigger>
@@ -493,7 +493,7 @@ export default function ResourcesManagementPage() {
                     ))}
                   </SelectContent>
                 </Select>
-                <Select value={statusFilter} onValueChange={setStatusFilter}>
+                <Select value={statusFilter} onValueChange={(value) => { setStatusFilter(value); resourcesPagination.setPage(1); }}>
                   <SelectTrigger className="w-[160px]">
                     <SelectValue placeholder="Todos os status" />
                   </SelectTrigger>
@@ -507,8 +507,8 @@ export default function ResourcesManagementPage() {
                   <Button
                     variant="ghost"
                     size="sm"
-                    onClick={() => { setCompanyFilter("all"); setStatusFilter("all"); setSearchQuery(""); }}
-                    className="text-gray-400 hover:text-white"
+                    onClick={() => { setCompanyFilter("all"); setStatusFilter("all"); setSearchQuery(""); resourcesPagination.setPage(1); }}
+                    className="text-muted-foreground hover:text-foreground"
                   >
                     Limpar filtros
                   </Button>
@@ -517,57 +517,57 @@ export default function ResourcesManagementPage() {
             </CardContent>
             <CardContent className="p-0">
               {filteredResources.length === 0 ? (
-                <p className="p-4 text-sm text-gray-400 font-body">
+                <p className="p-4 text-sm text-muted-foreground font-sans">
                   Nenhum recurso cadastrado até o momento.
                 </p>
               ) : (
-                <Table>
-                  <TableHeader>
+                <Table containerClassName="max-h-[min(65vh,680px)] overflow-auto" containerAriaLabel="Lista de recursos">
+                  <TableHeader className="[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-card">
                     <TableRow>
-                      <TableHead className="text-gray-300 text-left">Recurso</TableHead>
-                      <TableHead className="text-gray-300 text-center">Tipo</TableHead>
-                      <TableHead className="text-gray-300 text-center">Empresa</TableHead>
-                      <TableHead className="text-gray-300 text-center">Status</TableHead>
-                      {canWriteResources && <TableHead className="text-gray-300 text-center w-[160px]">Ações</TableHead>}
+                      <TableHead className="text-foreground/80 text-left">Recurso</TableHead>
+                      <TableHead className="text-foreground/80 text-center">Tipo</TableHead>
+                      <TableHead className="text-foreground/80 text-center">Empresa</TableHead>
+                      <TableHead className="text-foreground/80 text-center">Status</TableHead>
+                      {canWriteResources && <TableHead className="text-foreground/80 text-center w-[160px]">Ações</TableHead>}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {filteredResources.map((resource) => (
+                    {visibleResources.map((resource) => (
                       <TableRow key={resource.id}>
-                        <TableCell className="text-white">
+                        <TableCell className="text-foreground">
                           <div className="flex items-center gap-2">
                             <FileText className="w-4 h-4 text-yellow-400" />
                             <a
                               href={resource.url}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="hover:text-yellow-text transition-colors flex items-center gap-2"
+                              className="hover:text-primary transition-colors flex items-center gap-2"
                             >
                               {resource.name}
                               <ExternalLink className="w-3 h-3" />
                             </a>
                           </div>
                           {resource.description && (
-                            <p className="text-xs text-gray-500 mt-1 font-body">
+                            <p className="text-xs text-muted-foreground/80 mt-1 font-sans">
                               {resource.description}
                             </p>
                           )}
                         </TableCell>
                         <TableCell className="text-center">
-                          <span className="inline-flex px-2 py-1 text-xs font-body rounded-full bg-gray-100 text-gray-800">
+                          <span className="inline-flex px-2 py-1 text-xs font-sans rounded-full bg-muted text-muted-foreground">
                             {resource.type}
                           </span>
                         </TableCell>
-                        <TableCell className="text-center text-gray-300 font-body">
+                        <TableCell className="text-center text-foreground/80 font-sans">
                           {getCompanyName(resource.companyId)}
                         </TableCell>
                         <TableCell className="text-center">
                           <button
                             onClick={() => handleToggleActive(resource)}
-                            className={`inline-flex px-2 py-1 text-xs font-body font-semibold rounded-full cursor-pointer transition-colors ${
+                            className={`inline-flex px-2 py-1 text-xs font-sans font-semibold rounded-full cursor-pointer transition-colors ${
                               resource.active
-                                ? "bg-green-100 text-green-800 hover:bg-green-200"
-                                : "bg-gray-100 text-gray-800 hover:bg-gray-200"
+                                ? "bg-green-400/15 text-green-300 hover:bg-green-400/25"
+                                : "bg-muted text-muted-foreground hover:bg-accent"
                             }`}
                           >
                             {resource.active ? "Ativo" : "Inativo"}
@@ -599,6 +599,7 @@ export default function ResourcesManagementPage() {
                 </Table>
               )}
             </CardContent>
+            {resourceTotalItems > 0 && <AdminTablePagination label="recursos" page={resourcePage} pageSize={resourcesPagination.pageSize} totalItems={resourceTotalItems} totalPages={resourceTotalPages} onPageChange={changeResourcePage} pending={resourcesSource.loadingPage} />}
           </Card>
 
         {editingResource && (
@@ -606,8 +607,8 @@ export default function ResourcesManagementPage() {
             <DialogContent className="sm:max-w-[500px]">
               <form onSubmit={handleUpdateResource} className="space-y-4">
                 <DialogHeader>
-                  <DialogTitle className="font-heading">Editar Recurso</DialogTitle>
-                  <DialogDescription className="font-body">
+                  <DialogTitle className="font-sans">Editar Recurso</DialogTitle>
+                  <DialogDescription className="font-sans">
                     Atualize as informações do recurso.
                   </DialogDescription>
                 </DialogHeader>

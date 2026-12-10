@@ -4,11 +4,18 @@ import * as React from "react"
 
 import { cn } from "@/lib/utils"
 
-function Table({ className, ...props }: React.ComponentProps<"table">) {
+type TableProps = React.ComponentProps<"table"> & {
+  containerClassName?: string
+  containerAriaLabel?: string
+}
+
+function Table({ className, containerClassName, containerAriaLabel, ...props }: TableProps) {
   return (
     <div
       data-slot="table-container"
-      className="relative w-full overflow-x-auto"
+      className={cn("relative w-full overflow-x-auto", containerClassName)}
+      role={containerAriaLabel ? "region" : undefined}
+      aria-label={containerAriaLabel}
     >
       <table
         data-slot="table"

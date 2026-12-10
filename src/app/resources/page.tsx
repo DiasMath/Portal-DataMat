@@ -1,19 +1,21 @@
 "use client";
 
+import { BrandCardListSkeleton } from "@/components/brand/BrandCardListSkeleton";
+
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { collection, getDocs, query, orderBy } from "firebase/firestore";
-import { db } from "@/lib/firebase";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { useAuth } from "@/contexts/AuthContext";
+import { catalogScope } from "@/lib/catalog-access";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Building2 } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
+import { CompanyCatalogIcon } from "@/components/brand/CompanyCatalogIcon";
 
 interface Company {
   id: string;
   name: string;
+  logoDataUrl?: string | null;
   active?: boolean;
 }
 
@@ -29,24 +31,10 @@ function MasterAdminResourcesView() {
         setLoading(true);
         setError(null);
 
-        const q = query(collection(db, "companies"), orderBy("name", "asc"));
-        const snapshot = await getDocs(q);
-        let data: Company[] = snapshot.docs.map((doc) => {
-          const d = doc.data() as Partial<Company>;
-          return {
-            id: doc.id,
-            name: d.name ?? doc.id,
-            active: d.active ?? true,
-          };
-        }).filter(c => c.active !== false);
-
-        // Filtrar empresas baseadas nas permissões do usuário (allowedResources)
-        if (!isMasterAdmin && userData?.permissions?.allowedResources) {
-          const allowedCompanies = Object.keys(userData.permissions.allowedResources);
-          data = data.filter(company => allowedCompanies.includes(company.id));
-        }
-
-        setCompanies(data);
+        const response = await fetch("/api/catalog?kind=resource", { cache: "no-store" });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json() as { companies: Company[] };
+        setCompanies(data.companies);
       } catch (err) {
         console.error("Erro ao carregar empresas:", err);
         setError("Não foi possível carregar a lista de empresas.");
@@ -56,14 +44,10 @@ function MasterAdminResourcesView() {
     }
 
     fetchCompanies();
-  }, []);
+  }, [isMasterAdmin, userData?.permissions?.allowedResources]);
 
   if (loading) {
-    return (
-      <main className="flex min-h-screen items-center justify-center">
-        <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-yellow-text" />
-      </main>
-    );
+    return <BrandCardListSkeleton label="Carregando empresas" />;
   }
 
   if (error) {
@@ -75,8 +59,13 @@ function MasterAdminResourcesView() {
   }
 
   return (
-    <main className="min-h-screen px-4 pt-16 pb-8 md:px-8 bg-background">
-      <div className="max-w-4xl space-y-6">
+    <main className="brand-page min-h-screen px-4 pt-24 pb-12 md:px-8 md:pt-28">
+      <div className="w-full space-y-8">
+        <div className="brand-catalog-heading">
+          <p className="text-xs font-bold uppercase tracking-[0.18em] text-primary">Materiais e ferramentas</p>
+          <h1 className="mt-2 text-3xl font-semibold tracking-tight text-foreground">Recursos</h1>
+          <p className="mt-2 text-sm text-muted-foreground">Escolha uma empresa para acessar seus recursos.</p>
+        </div>
         {companies.length === 0 ? (
           <Card className="shadow-md">
             <CardHeader>
@@ -84,19 +73,18 @@ function MasterAdminResourcesView() {
             </CardHeader>
           </Card>
         ) : (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 max-w-3xl">
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
             {companies.map((company) => (
               <Link
                 key={company.id}
                 href={`/resources/${company.id}`}
                 className="block"
               >
-                <Card className="hover:shadow-lg hover:border-yellow-text cursor-pointer transition-all">
-                  <CardHeader className="flex items-center gap-3">
-                    <span className="rounded-full bg-primary/10 p-2">
-                      <Building2 className="h-4 w-4 text-primary" />
-                    </span>
-                    <CardTitle className="text-base">{company.name}</CardTitle>
+                <Card className="brand-catalog-card">
+                  <CardHeader className="flex flex-row items-center gap-4">
+                    <CompanyCatalogIcon logoDataUrl={company.logoDataUrl} />
+                    <CardTitle className="min-w-0 flex-1 text-base text-[#f1e8d9]">{company.name}</CardTitle>
+                    <ArrowUpRight className="brand-catalog-arrow" aria-hidden="true" />
                   </CardHeader>
                 </Card>
               </Link>
@@ -112,32 +100,22 @@ function ResourcesPage() {
   const { isMasterAdmin, userData, companyId } = useAuth();
   const router = useRouter();
 
-  // canViewList = pode ver a lista de TODAS as empresas (acesso total)
-  const canViewList = isMasterAdmin || userData?.permissions?.canViewResourceList;
+  const canViewList = isMasterAdmin || (userData?.role === "admin" && userData.permissions?.adminCompanyAccess !== "assigned") ||
+    userData?.permissions?.canViewResourceList === true;
+  const candidateCompanies = [companyId, ...Object.keys(userData?.permissions?.allowedResources ?? {})]
+    .filter((id): id is string => Boolean(id));
+  const accessibleCompanies = [...new Set(candidateCompanies)]
+    .filter((id) => userData && catalogScope(userData, "resource", id) !== null);
+  const showCompanyList = canViewList || accessibleCompanies.length > 1;
+  const redirectTarget = !showCompanyList && accessibleCompanies.length === 1
+    ? `/resources/${encodeURIComponent(accessibleCompanies[0])}` : null;
 
-  // Se pode ver a lista, mostra a lista de empresas
-  if (canViewList) {
-    return <MasterAdminResourcesView />;
-  }
+  useEffect(() => {
+    if (redirectTarget) router.replace(redirectTarget);
+  }, [router, redirectTarget]);
 
-  // Se tem acesso específico a apenas 1 empresa, vai direto para ela
-  if (userData?.permissions?.allowedResources) {
-    const allowedCompanies = Object.keys(userData.permissions.allowedResources);
-    if (allowedCompanies.length === 1) {
-      router.replace(`/resources/${allowedCompanies[0]}`);
-      return null;
-    }
-    // Se tem acesso a múltiplas empresas específicas, mostra a lista filtrada
-    if (allowedCompanies.length > 1) {
-      return <MasterAdminResourcesView />;
-    }
-  }
-
-  // Se NÃO tem canViewList mas tem companyId, vai direto para os recursos dessa empresa
-  if (companyId) {
-    router.replace(`/resources/${companyId}`);
-    return null;
-  }
+  if (showCompanyList) return <MasterAdminResourcesView />;
+  if (redirectTarget) return <BrandCardListSkeleton label="Abrindo recursos" />;
 
   return (
     <main className="flex min-h-screen items-center justify-center">
@@ -150,7 +128,7 @@ function ResourcesPage() {
 
 export default function ProtectedResourcesPage() {
   return (
-    <ProtectedRoute>
+    <ProtectedRoute requireModule="resources">
       <ResourcesPage />
     </ProtectedRoute>
   );

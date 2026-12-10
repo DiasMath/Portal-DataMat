@@ -1,5 +1,10 @@
 "use client";
 
+import { BrandTableSkeleton } from "@/components/brand/BrandTableSkeleton";
+import { AdminTablePagination } from "@/components/admin/AdminTablePagination";
+import { usePaginatedItems } from "@/hooks/usePaginatedItems";
+import { useFirestorePagedCollection } from "@/hooks/useFirestorePagedCollection";
+
 import { useEffect, useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
@@ -28,15 +33,12 @@ import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import {
   collection,
   getDocs,
-  addDoc,
-  serverTimestamp,
   query,
   orderBy,
   doc,
-  updateDoc,
-  deleteDoc,
 } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { fetchAdminRecords, mutateAdminRecord } from "@/lib/admin-records-client";
 import { Plus, Edit, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -65,12 +67,10 @@ interface Dashboard {
 }
 
 export default function DashboardsManagementPage() {
-  const { isMasterAdmin, isAdmin, userData } = useAuth(); 
+  const { isMasterAdmin, isAdmin, userData, sessionReady } = useAuth();
   const router = useRouter();
   const canWriteDashboards = isMasterAdmin || (isAdmin && userData?.permissions?.canEdit);
-  const [dashboards, setDashboards] = useState<Dashboard[]>([]);
   const [companies, setCompanies] = useState<Company[]>([]);
-  const [loading, setLoading] = useState(true);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingDashboard, setEditingDashboard] = useState<Dashboard | null>(null);
   const [showEditModal, setShowEditModal] = useState(false);
@@ -83,6 +83,23 @@ export default function DashboardsManagementPage() {
   const [companyFilter, setCompanyFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const filtersActive = companyFilter !== "all" || statusFilter !== "all" || searchQuery.trim() !== "";
+  const dashboardsSource = useFirestorePagedCollection("dashboards", "name", "asc", filtersActive, {
+    enabled: isAdmin && sessionReady, remoteWhen: userData?.role === "admin" && userData.permissions?.adminCompanyAccess === "assigned",
+  });
+  const dashboards = useMemo(() => dashboardsSource.documents.map((entry) => {
+    const data = entry.data() as Partial<Dashboard>;
+    return {
+      id: entry.id,
+      name: data.name ?? entry.id,
+      description: data.description,
+      companyId: data.companyId ?? "",
+      pbiReportId: data.pbiReportId ?? "",
+      active: data.active ?? true,
+      isDefault: data.isDefault ?? false,
+    } as Dashboard;
+  }), [dashboardsSource.documents]);
+  const loading = dashboardsSource.loading;
 
   const [formData, setFormData] = useState({
     name: "",
@@ -97,57 +114,33 @@ export default function DashboardsManagementPage() {
   // Se os dados do usuário já carregaram e ele é apenas "user", manda para o dashboard
   useEffect(() => {
     if (userData && !isAdmin && !isMasterAdmin) {
-      router.replace("/dashboard");
+      router.replace("/unauthorized");
     }
   }, [userData, isAdmin, isMasterAdmin, router]);
 
+  async function readCompanies(): Promise<Company[]> {
+    return fetchAdminRecords<Company>("companies", "dashboard");
+  }
+
+  async function fetchCompanies() {
+    try {
+      setCompanies(await readCompanies());
+    } catch (error) {
+      console.error("Erro ao buscar empresas:", error);
+      toast.error("Erro ao buscar empresas.");
+    }
+  }
+
   useEffect(() => {
-    fetchCompaniesAndDashboards();
-  }, []);
+    if (!sessionReady || !isAdmin) return;
+    void readCompanies().then(setCompanies).catch((error) => {
+      console.error("Erro ao buscar empresas:", error);
+      toast.error("Erro ao buscar empresas.");
+    });
+  }, [sessionReady, isAdmin]);
 
   const fetchCompaniesAndDashboards = async () => {
-    setLoading(true);
-    try {
-      // Carregar empresas para o select
-      const companiesQuery = query(
-        collection(db, "companies"),
-        orderBy("name", "asc")
-      );
-      const companiesSnap = await getDocs(companiesQuery);
-      const companiesData: Company[] = companiesSnap.docs.map((doc) => {
-        const d = doc.data() as Partial<Company>;
-        return {
-          id: doc.id,
-          name: d.name ?? doc.id,
-        };
-      });
-      setCompanies(companiesData);
-
-      // Carregar dashboards
-      const dashboardsQuery = query(
-        collection(db, "dashboards"),
-        orderBy("name", "asc")
-      );
-      const dashboardsSnap = await getDocs(dashboardsQuery);
-      const dashboardsData: Dashboard[] = dashboardsSnap.docs.map((doc) => {
-        const d = doc.data() as Partial<Dashboard>;
-        return {
-          id: doc.id,
-          name: d.name ?? doc.id,
-          description: d.description,
-          companyId: d.companyId ?? "",
-          pbiReportId: d.pbiReportId ?? "",
-          active: d.active ?? true,
-          isDefault: d.isDefault ?? false,
-        };
-      });
-      setDashboards(dashboardsData);
-    } catch (error) {
-      console.error("Erro ao buscar dashboards/empresas:", error);
-      toast.error("Erro ao buscar dashboards.");
-    } finally {
-      setLoading(false);
-    }
+    await Promise.all([fetchCompanies(), dashboardsSource.refresh()]);
   };
 
   const handleCreateDashboard = async (e: React.FormEvent) => {
@@ -167,16 +160,14 @@ export default function DashboardsManagementPage() {
         return;
       }
 
-      await addDoc(collection(db, "dashboards"), {
+      await mutateAdminRecord("dashboards", "POST", { data: {
         name: formData.name,
         companyId: formData.companyId,
         pbiReportId: formData.pbiReportId,
         description: formData.description || null,
         active: formData.active,
         isDefault: formData.isDefault,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      } });
 
       toast.success("Dashboard criado com sucesso.");
       setShowCreateModal(false);
@@ -222,15 +213,14 @@ export default function DashboardsManagementPage() {
     if (!editingDashboard) return;
 
     try {
-      await updateDoc(doc(db, "dashboards", editingDashboard.id), {
+      await mutateAdminRecord("dashboards", "PATCH", { id: editingDashboard.id, data: {
         name: editFormData.name,
         companyId: editFormData.companyId,
         pbiReportId: editFormData.pbiReportId,
         description: editFormData.description || null,
         active: editFormData.active,
         isDefault: editFormData.isDefault,
-        updatedAt: serverTimestamp(),
-      });
+      } });
       toast.success("Dashboard atualizado com sucesso.");
       setShowEditModal(false);
       setEditingDashboard(null);
@@ -243,10 +233,9 @@ export default function DashboardsManagementPage() {
 
   const handleToggleActive = async (dashboard: Dashboard) => {
     try {
-      await updateDoc(doc(db, "dashboards", dashboard.id), {
+      await mutateAdminRecord("dashboards", "PATCH", { id: dashboard.id, data: {
         active: !dashboard.active,
-        updatedAt: serverTimestamp(),
-      });
+      } });
       await fetchCompaniesAndDashboards();
     } catch (error) {
       console.error("Erro ao atualizar status do dashboard:", error);
@@ -256,7 +245,7 @@ export default function DashboardsManagementPage() {
 
   const handleDeleteDashboard = async (dashboard: Dashboard) => {
     try {
-      await deleteDoc(doc(db, "dashboards", dashboard.id));
+      await mutateAdminRecord("dashboards", "DELETE", { id: dashboard.id });
       toast.success("Dashboard excluído com sucesso.");
       await fetchCompaniesAndDashboards();
     } catch (error) {
@@ -299,13 +288,19 @@ export default function DashboardsManagementPage() {
       return true;
     });
   }, [dashboards, companyFilter, statusFilter, searchQuery, companies]);
+  const dashboardsPagination = usePaginatedItems(filteredDashboards);
+  const visibleDashboards = filtersActive
+    ? dashboardsPagination.pageItems
+    : dashboards.slice((dashboardsSource.page - 1) * dashboardsSource.pageSize, dashboardsSource.page * dashboardsSource.pageSize);
+  const dashboardsTotal = filtersActive ? filteredDashboards.length : dashboardsSource.totalItems;
+  const dashboardsPage = filtersActive ? dashboardsPagination.page : dashboardsSource.page;
+  const dashboardsPages = filtersActive ? dashboardsPagination.totalPages : dashboardsSource.totalPages;
+  const changeDashboardsPage = filtersActive ? dashboardsPagination.setPage : dashboardsSource.goToPage;
 
   if (loading && dashboards.length === 0) {
     return (
-      <ProtectedRoute>
-        <main className="flex min-h-screen items-center justify-center">
-          <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-yellow-text" />
-        </main>
+      <ProtectedRoute requireAdmin>
+        <BrandTableSkeleton label="Carregando dashboards" />
       </ProtectedRoute>
     );
   }
@@ -316,15 +311,16 @@ export default function DashboardsManagementPage() {
   }
 
   return (
-    <ProtectedRoute>
-      <main className="container mx-auto px-4 pt-16 pb-8 md:px-8">
-        <div className="max-w-6xl mx-auto space-y-6">
-          <Card className="bg-[#1a1a1a] border border-gray-800">
+    <ProtectedRoute requireAdmin>
+      <main className="brand-page brand-management-page w-full px-4 pt-24 pb-12 md:px-8 md:pt-28">
+        <div className="w-full space-y-6">
+          <Card className="brand-management-header">
             <CardHeader>
-              <div className="flex justify-between items-center">
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <CardTitle className="text-2xl text-white">Gerenciamento de Dashboards</CardTitle>
-                  <CardDescription className="text-gray-400">
+                  <p className="brand-admin-section-kicker">ADMINISTRAÇÃO</p>
+                  <h1 className="brand-management-title">Dashboards</h1>
+                  <CardDescription className="text-muted-foreground">
                     Cadastre e gerencie dashboards associados aos workspaces das empresas.
                   </CardDescription>
                 </div>
@@ -334,12 +330,12 @@ export default function DashboardsManagementPage() {
                 {canWriteDashboards && (
                 <Dialog open={showCreateModal} onOpenChange={setShowCreateModal}>
                   <DialogTrigger asChild>
-                    <Button className="bg-yellow-text text-black hover:bg-yellow-text/90">
+                    <Button className="bg-primary text-primary-foreground hover:bg-primary/90">
                       <Plus className="w-4 h-4 mr-2" />
                       Novo Dashboard
                     </Button>
                   </DialogTrigger>
-                  <DialogContent className="sm:max-w-md bg-[#1a1a1a] border border-yellow-500/20">
+                  <DialogContent className="sm:max-w-md bg-card border border-primary/20">
                     <DialogHeader>
                       <DialogTitle>Criar Novo Dashboard</DialogTitle>
                       <DialogDescription>
@@ -458,19 +454,19 @@ export default function DashboardsManagementPage() {
             </CardHeader>
           </Card>
 
-          <Card className="bg-[#1a1a1a] border border-gray-800">
+          <Card className="bg-card border border-border">
             <CardHeader>
-              <CardTitle className="text-white">Dashboards Cadastrados</CardTitle>
+              <CardTitle className="text-foreground">Dashboards Cadastrados</CardTitle>
             </CardHeader>
             <CardContent className="p-4">
               <div className="flex flex-wrap gap-3 items-center">
                 <Input
                   placeholder="Buscar por nome, descrição ou empresa..."
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onChange={(e) => { setSearchQuery(e.target.value); dashboardsPagination.setPage(1); }}
                   className="max-w-xs"
                 />
-                <Select value={companyFilter} onValueChange={setCompanyFilter}>
+                <Select value={companyFilter} onValueChange={(value) => { setCompanyFilter(value); dashboardsPagination.setPage(1); }}>
                   <SelectTrigger className="w-[200px]">
                     <SelectValue placeholder="Todas as empresas" />
                   </SelectTrigger>
@@ -483,7 +479,7 @@ export default function DashboardsManagementPage() {
                     ))}
                   </SelectContent>
                 </Select>
-                <Select value={statusFilter} onValueChange={setStatusFilter}>
+                <Select value={statusFilter} onValueChange={(value) => { setStatusFilter(value); dashboardsPagination.setPage(1); }}>
                   <SelectTrigger className="w-[160px]">
                     <SelectValue placeholder="Todos os status" />
                   </SelectTrigger>
@@ -497,8 +493,8 @@ export default function DashboardsManagementPage() {
                   <Button
                     variant="ghost"
                     size="sm"
-                    onClick={() => { setCompanyFilter("all"); setStatusFilter("all"); setSearchQuery(""); }}
-                    className="text-gray-400 hover:text-white"
+                    onClick={() => { setCompanyFilter("all"); setStatusFilter("all"); setSearchQuery(""); dashboardsPagination.setPage(1); }}
+                    className="text-muted-foreground hover:text-foreground"
                   >
                     Limpar filtros
                   </Button>
@@ -506,24 +502,24 @@ export default function DashboardsManagementPage() {
               </div>
             </CardContent>
             <CardContent className="p-0">
-              {filteredDashboards.length === 0 ? (
-                <p className="p-4 text-sm text-gray-400">
+              {dashboardsTotal === 0 && !loading ? (
+                <p className="p-4 text-sm text-muted-foreground">
                   Nenhum dashboard cadastrado até o momento.
                 </p>
               ) : (
-                <Table>
-                  <TableHeader>
+                <Table containerClassName="max-h-[min(65vh,680px)] overflow-auto" containerAriaLabel="Lista de dashboards">
+                  <TableHeader className="[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-card">
                     <TableRow>
-                      <TableHead className="text-gray-300 text-left">Dashboard</TableHead>
-                      <TableHead className="text-gray-300 text-center">Empresa</TableHead>
-                      <TableHead className="text-gray-300 text-center">CompanyId</TableHead>
-                      <TableHead className="text-gray-300 text-center">ReportId</TableHead>
-                      <TableHead className="text-gray-300 text-center">Status</TableHead>
-                      {canWriteDashboards && <TableHead className="text-gray-300 text-center w-[160px]">Ações</TableHead>}
+                      <TableHead className="text-foreground/80 text-left">Dashboard</TableHead>
+                      <TableHead className="text-foreground/80 text-center">Empresa</TableHead>
+                      <TableHead className="text-foreground/80 text-center">CompanyId</TableHead>
+                      <TableHead className="text-foreground/80 text-center">ReportId</TableHead>
+                      <TableHead className="text-foreground/80 text-center">Status</TableHead>
+                      {canWriteDashboards && <TableHead className="text-foreground/80 text-center w-[160px]">Ações</TableHead>}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {filteredDashboards.map((dashboard) => {
+                    {visibleDashboards.map((dashboard) => {
                       const company = companies.find(
                         (c) => c.id === dashboard.companyId
                       );
@@ -598,13 +594,14 @@ export default function DashboardsManagementPage() {
                 </Table>
               )}
             </CardContent>
+            {dashboardsTotal > 0 && <AdminTablePagination label="dashboards" page={dashboardsPage} pageSize={dashboardsSource.pageSize} totalItems={dashboardsTotal} totalPages={dashboardsPages} onPageChange={changeDashboardsPage} pending={dashboardsSource.loadingPage} />}
           </Card>
         </div>
       </main>
 
       {/* Modal de edição de dashboard */}
       <Dialog open={showEditModal} onOpenChange={setShowEditModal}>
-        <DialogContent className="sm:max-w-md bg-[#1a1a1a] border border-yellow-500/20">
+        <DialogContent className="sm:max-w-md bg-card border border-primary/20">
           <DialogHeader>
             <DialogTitle>Editar Dashboard</DialogTitle>
             <DialogDescription>

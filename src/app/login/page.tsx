@@ -6,36 +6,64 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/contexts/AuthContext";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-import Link from "next/link";
-import { Eye, EyeOff, Mail, Lock } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { sendPasswordResetEmail } from "firebase/auth";
+import { auth } from "@/lib/firebase";
+import { CircleAlert, Eye, EyeOff, Mail, Lock } from "lucide-react";
+import { toast } from "sonner";
+import { LoginHero } from "@/components/login/LoginHero";
+import { BrandLoadingGate } from "@/components/brand/BrandLoadingGate";
+import { LoginExitTransition, type LoginIconOrigin } from "@/components/login/LoginExitTransition";
 
-const isDev = process.env.NODE_ENV !== "production";
+function showLoginError(message: string) {
+  toast.error(message, {
+    id: "login-error",
+    position: "top-right",
+    duration: 8000,
+    closeButton: true,
+    className: "brand-login-toast",
+    richColors: false,
+    icon: <CircleAlert className="h-5 w-5 text-[#ffb03f]" aria-hidden="true" />,
+  });
+}
+
+type LoginMode = "login" | "reset" | "sent";
+type ModePhase = "idle" | "exit" | "enter";
+
+function LoginFocusOutline() {
+  return (
+    <svg className="brand-login-focus-outline" aria-hidden="true" focusable="false">
+      <rect className="brand-login-outline-enter" x="1" y="1" rx="11" ry="11" pathLength="100" />
+      <rect className="brand-login-outline-exit" x="1" y="1" rx="11" ry="11" pathLength="100" />
+    </svg>
+  );
+}
 
 export default function LoginPage() {
-  const { user, signInWithEmailPassword, isAuthorized, isAdmin, isMasterAdmin, loading: authLoading } = useAuth();
-  const [error, setError] = useState("");
+  const { user, signInWithEmailPassword, isAuthorized, isAdmin, isMasterAdmin, loading: authLoading, sessionReady, sessionError } = useAuth();
   const [loading, setLoading] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [mode, setMode] = useState<LoginMode>("login");
+  const [modePhase, setModePhase] = useState<ModePhase>("idle");
+  const [loginAttempted, setLoginAttempted] = useState(false);
+  const [exitPhase, setExitPhase] = useState<"idle" | "running" | "done">("idle");
+  const [iconOrigin, setIconOrigin] = useState<LoginIconOrigin | null>(null);
   const [dots, setDots] = useState("");
+  const formLogo = useRef<HTMLImageElement>(null);
+  const nextMode = useRef<LoginMode | null>(null);
+  const emailInput = useRef<HTMLInputElement>(null);
+  const modeTitle = useRef<HTMLHeadingElement>(null);
+  const navigationStarted = useRef(false);
+  const navigationFallback = useRef<ReturnType<typeof setTimeout> | null>(null);
   const router = useRouter();
 
   useEffect(() => {
-    if (authLoading) return;
-
-    if (user && isAuthorized) {
-      const redirectPath = (isAdmin || isMasterAdmin) ? '/admin' : '/dashboard';
-      const timeoutId = setTimeout(() => {
-        window.location.href = redirectPath;
-      }, 2000);
-      router.push(redirectPath);
-      return () => clearTimeout(timeoutId);
-    } else if (user && !isAuthorized) {
-      router.push('/unauthorized');
-    }
-  }, [user, isAuthorized, router, isAdmin, isMasterAdmin, authLoading]);
+    return () => {
+      if (navigationFallback.current) clearTimeout(navigationFallback.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (!loading) { setDots(""); return; }
@@ -48,186 +76,249 @@ export default function LoginPage() {
     return () => clearInterval(interval);
   }, [loading]);
 
+  useEffect(() => {
+    if (exitPhase !== "running") return;
+    const fallback = window.setTimeout(() => setExitPhase("done"), 1200);
+    return () => window.clearTimeout(fallback);
+  }, [exitPhase]);
+
+  useEffect(() => {
+    if (!sessionError || authLoading) return;
+    setLoginAttempted(false);
+    setExitPhase("idle");
+    setIconOrigin(null);
+    navigationStarted.current = false;
+    showLoginError(sessionError);
+  }, [sessionError, authLoading]);
+
+  const changeMode = (next: LoginMode) => {
+    if (modePhase !== "idle" || next === mode) return;
+    toast.dismiss("login-error");
+    nextMode.current = next;
+    setModePhase("exit");
+  };
+
+  const handleModeAnimationEnd = (event: React.AnimationEvent<HTMLDivElement>) => {
+    if (event.target !== event.currentTarget) return;
+    if (modePhase === "exit" && nextMode.current) {
+      setMode(nextMode.current);
+      nextMode.current = null;
+      setModePhase("enter");
+    } else if (modePhase === "enter") {
+      setModePhase("idle");
+      if (mode === "sent") modeTitle.current?.focus({ preventScroll: true });
+      else emailInput.current?.focus({ preventScroll: true });
+    }
+  };
+
+  const beginLoginExit = () => {
+    const rect = formLogo.current?.getBoundingClientRect();
+    if (!rect) {
+      setExitPhase("done");
+      return;
+    }
+    // No SVG horizontal, o símbolo ocupa apenas a primeira faixa da imagem.
+    const iconWidth = rect.width * (327.7 / 2302);
+    const iconHeight = iconWidth * (1076 / 837);
+    const iconLeft = rect.left;
+    const iconTop = rect.top + rect.height * (27.7 / 453);
+    const rem = Number.parseFloat(window.getComputedStyle(document.documentElement).fontSize) || 16;
+    const loaderWidth = Math.min(7.5 * rem, Math.max(5.5 * rem, window.innerWidth * .1));
+    setIconOrigin({
+      left: iconLeft,
+      top: iconTop,
+      width: iconWidth,
+      height: iconHeight,
+      dx: window.innerWidth / 2 - (iconLeft + iconWidth / 2),
+      dy: window.innerHeight / 2 - (iconTop + iconHeight / 2),
+      scale: loaderWidth / iconWidth,
+    });
+    setExitPhase("running");
+  };
+
   const handleEmailPasswordLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
-    setError("");
-    
+    setLoginAttempted(true);
+    toast.dismiss("login-error");
+    let signedIn = false;
+
     try {
-      const checkResponse = await fetch('/api/users/check-email', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email })
-      });
-
-      const checkData = await checkResponse.json();
-      if (isDev) {
-        console.log('[Login] Resposta da verificação:', checkResponse.status, checkData);
-      }
-
-      if (checkResponse.status === 404 && checkData.exists === false) {
-        setError('Este email não está cadastrado no sistema. Entre em contato com a Datamat para solicitar acesso.');
-        setLoading(false);
-        return;
-      }
-
       await signInWithEmailPassword(email, password);
+      signedIn = true;
+      beginLoginExit();
     } catch (error: unknown) {
       console.error('[Login] Erro no login:', error);
       const errorMessage = error instanceof Error ? error.message : "Falha no login com email/senha.";
-      setError(errorMessage);
+      showLoginError(errorMessage);
+    } finally {
+      setLoading(false);
+      if (!signedIn) setLoginAttempted(false);
+    }
+  };
+
+  const handlePasswordReset = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    toast.dismiss("login-error");
+
+    try {
+      await sendPasswordResetEmail(auth, email);
+      changeMode("sent");
+    } catch (resetError: unknown) {
+      console.error('[Login] Erro ao enviar redefinição de senha:', resetError);
+      const code = (resetError as { code?: string })?.code;
+      if (code === 'auth/user-not-found') {
+        changeMode("sent");
+        return;
+      }
+      showLoginError(code === 'auth/invalid-email'
+        ? 'E-mail inválido. Confira o endereço e tente novamente.'
+        : 'Não foi possível enviar o link. Tente novamente.');
     } finally {
       setLoading(false);
     }
   };
 
-  if (authLoading) {
-    return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="animate-spin rounded-full h-16 w-16 border-b-2 border-yellow-text"></div>
-      </div>
-    );
-  }
+  const isTransitioning = (!loginAttempted && (authLoading || Boolean(user))) || exitPhase === "done";
+  const transitionTitle = authLoading
+    ? "Verificando sua sessão"
+    : isAuthorized ? "Abrindo o Portal" : "Verificando seu acesso";
 
-  if (user && isAuthorized) {
-    return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="animate-spin rounded-full h-16 w-16 border-b-2 border-yellow-text"></div>
-      </div>
-    );
-  }
+  const handleLoadingFilled = () => {
+    if (authLoading || !user || !sessionReady || navigationStarted.current) return;
+    navigationStarted.current = true;
+
+    if (!isAuthorized) {
+      router.push('/unauthorized');
+      return;
+    }
+
+    const redirectPath = (isAdmin || isMasterAdmin) ? '/admin' : '/dashboard';
+    router.push(redirectPath);
+    navigationFallback.current = setTimeout(() => {
+      window.location.href = redirectPath;
+    }, 2000);
+  };
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 md:p-8">
-      <div className="w-full max-w-7xl bg-[#1a1a1a] rounded-2xl md:rounded-3xl overflow-hidden shadow-2xl flex flex-col md:flex-row h-[90vh] md:h-[95vh] lg:h-[800px]">
-        
-        {/* Lado Esquerdo - Branding */}
-        <div className="md:w-1/2 bg-gradient-to-br from-[#1a1a1a] to-[#2a2a2a] p-8 md:p-16 flex flex-col justify-between relative overflow-hidden">
-          {/* Background pattern */}
-          <div className="absolute inset-0 opacity-10">
-            <div className="absolute top-0 left-0 w-32 h-32 md:w-40 md:h-40 bg-yellow-text rounded-full blur-3xl -translate-x-10 -translate-y-10"></div>
-            <div className="absolute bottom-0 right-0 w-40 h-40 md:w-60 md:h-60 bg-yellow-text rounded-full blur-3xl translate-x-20 translate-y-20"></div>
-          </div>
-          
-          <div className="relative z-10">
-            {/* Logo */}
-            <div className="w-16 h-16 md:w-24 md:h-24 mb-4 md:mb-8 rounded-xl md:rounded-2xl bg-[#FFB03F]/10 flex items-center justify-center overflow-hidden">
-              <Image
-                src="/logo.png"
-                alt="Datamat"
-                width={56}
-                height={56}
-                className="object-contain"
-              />
-            </div>
-            
-            {/* DATA MAT */}
-            <h1 className="text-4xl md:text-7xl font-datamat font-[700] tracking-tight">
-              <span className="text-white">DATA</span>
-              <span className="text-yellow-text">MAT</span>
-            </h1>
-            
-            {/* Divider */}
-            <div className="w-20 md:w-24 h-1 bg-yellow-text mt-4 md:mt-6 mb-4 md:mb-6"></div>
-            
-            {/* Slogan */}
-            <p className="text-base md:text-2xl text-gray-400">
-              <span className="text-white font-heading font-semibold">Do Dado à Decisão.</span>
-            </p>
-          </div>
+    <>
+    <BrandLoadingGate pending={isTransitioning} label={transitionTitle} onFilled={handleLoadingFilled}>
+    <div className={`brand-login${exitPhase === "running" ? " is-leaving" : ""}`}>
+      <span className="brand-login-cursor" aria-hidden="true" />
+      <main className="brand-login-shell">
+        <LoginHero />
 
-          {/* Footer */}
-          <div className="relative z-10 mt-auto">
-            <p className="text-xs md:text-sm text-gray-500 max-w-[200px] md:max-w-xs font-body">
-              Transformamos dados em insights estratégicos para impulsionar o seu negócio.
-            </p>
-          </div>
-        </div>
-
-        {/* Lado Direito - Formulário */}
-        <div className="md:w-1/2 p-6 md:p-12 flex flex-col justify-center">
-          <div className="max-w-md mx-auto w-full">
-            {/* Título */}
-            <div className="mb-6 md:mb-8">
-              <h2 className="text-2xl md:text-3xl font-heading font-[600] text-white mb-2">Entrar</h2>
-              <p className="text-sm md:text-base text-gray-400 font-body">Acesse o portal de dados da sua empresa.</p>
-            </div>
-
-            {/* Form */}
-            <form onSubmit={handleEmailPasswordLogin} className="space-y-4 md:space-y-6">
-              <div className="space-y-1 md:space-y-2">
-                <Label htmlFor="email" className="text-sm md:text-base text-gray-300 font-body">Email</Label>
-                <div className="relative">
-                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 md:w-5 md:h-5 text-gray-500" />
-                  <Input
-                    id="email"
-                    type="email"
-                    placeholder="seu@email.com"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    required
-                    disabled={loading}
-                    className="pl-9 md:pl-10 bg-[#2a2a2a] border-gray-700 text-white placeholder:text-gray-500 focus:border-yellow-text focus:ring-yellow-text focus:ring-2 focus:ring-yellow-text/30 outline-none transition-all text-sm md:text-base py-2 md:py-2.5"
-                  />
-                </div>
-              </div>
-              
-              <div className="space-y-1 md:space-y-2">
-                <Label htmlFor="password" className="text-sm md:text-base text-gray-300 font-body">Senha</Label>
-                <div className="relative">
-                  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 md:w-5 md:h-5 text-gray-500" />
-                  <Input
-                    id="password"
-                    type={showPassword ? "text" : "password"}
-                    placeholder="Sua senha"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
-                    disabled={loading}
-                    className="pl-9 md:pl-10 pr-9 md:pr-10 bg-[#2a2a2a] border-gray-700 text-white placeholder:text-gray-500 focus:border-yellow-text focus:ring-yellow-text focus:ring-2 focus:ring-yellow-text/30 outline-none transition-all text-sm md:text-base py-2 md:py-2.5"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    className="absolute inset-y-0 right-0 flex items-center pr-3 text-gray-500 hover:text-gray-300"
-                    aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"}
-                  >
-                    {showPassword ? (
-                      <EyeOff className="w-4 h-4 md:w-5 md:h-5" />
-                    ) : (
-                      <Eye className="w-4 h-4 md:w-5 md:h-5" />
-                    )}
-                  </button>
-                </div>
-              </div>
-
-              <Button 
-                type="submit"
-                className="w-full bg-yellow-text text-black font-heading font-semibold py-2.5 md:py-3 text-sm md:text-lg hover:bg-yellow-text/90 transition-colors"
-                disabled={loading || !email || !password}
+        <section className="brand-login-panel" aria-labelledby="login-form-title">
+          <div className="brand-login-form">
+            <Image
+              ref={formLogo}
+              src="/brand/datamat-horizontal.svg"
+              alt="DATAMAT"
+              width={300}
+              height={59}
+              priority
+              className="brand-login-form-logo"
+            />
+              <div
+                className={`brand-login-mode${modePhase === "exit" ? " is-exiting" : modePhase === "enter" ? " is-entering" : ""}`}
+                onAnimationEnd={handleModeAnimationEnd}
               >
-                {loading ? <>Entrando{dots}</> : "Entrar"}
-              </Button>
+                <h1 ref={modeTitle} tabIndex={-1} id="login-form-title" className="brand-login-form-title">
+                  {mode === "login" ? "Entrar no Portal" : mode === "reset" ? "Redefinir senha" : "Verifique seu e-mail"}
+                </h1>
+                <p className="brand-login-form-description">
+                  {mode === "login"
+                    ? "Acesse o portal de dados da sua empresa."
+                    : mode === "reset"
+                      ? "Informe seu e-mail para receber um link de redefinição."
+                      : <>Enviamos um link de redefinição para <strong>{email}</strong>.</>}
+                </p>
 
-              <div className="text-center">
-                <Link
-                  href="/forgot-password"
-                  className="text-xs md:text-sm text-gray-400 hover:text-yellow-text transition-colors"
-                >
-                  Esqueceu a senha?
-                </Link>
-              </div>
-            </form>
+                {mode === "sent" ? (
+                  <div className="brand-login-fields space-y-5">
+                    <p className="brand-login-reset-note" role="status">Confira também a pasta de spam.</p>
+                    <Button type="button" onClick={() => changeMode("login")} className="brand-login-submit h-12 w-full text-sm font-bold">
+                      Voltar ao login
+                    </Button>
+                    <div className="text-center">
+                      <button type="button" onClick={() => changeMode("reset")} className="brand-login-forgot text-sm underline-offset-4 transition-colors hover:underline">
+                        Não recebeu? Enviar novamente
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                <form onSubmit={mode === "login" ? handleEmailPasswordLogin : handlePasswordReset} className="brand-login-fields space-y-5">
+                  <div className="space-y-2">
+                    <Label htmlFor="email" className="brand-login-label">E-mail</Label>
+                    <div className="brand-login-field relative">
+                      <Mail className="brand-login-field-icon absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2" aria-hidden="true" />
+                      <Input
+                        ref={emailInput}
+                        id="email"
+                        type="email"
+                        autoComplete="email"
+                        placeholder="seu@email.com"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        required
+                        disabled={loading}
+                        className="brand-login-input h-12 pl-10 focus-visible:ring-0 focus-visible:shadow-none focus-visible:outline-none"
+                      />
+                      <LoginFocusOutline />
+                    </div>
+                  </div>
 
-            {/* Error Message */}
-            {error && (
-              <div className="mt-4 md:mt-6 bg-red-500/10 border border-red-500/20 text-red-400 px-3 md:px-4 py-2 md:py-3 rounded-lg">
-                <p className="text-xs md:text-sm">{error}</p>
+                  {mode === "login" && <div className="space-y-2">
+                    <Label htmlFor="password" className="brand-login-label">Senha</Label>
+                    <div className="brand-login-field relative">
+                      <Lock className="brand-login-field-icon absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2" aria-hidden="true" />
+                      <Input
+                        id="password"
+                        type={showPassword ? "text" : "password"}
+                        autoComplete="current-password"
+                        placeholder="Sua senha"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        required
+                        disabled={loading}
+                        className="brand-login-input h-12 pr-11 pl-10 focus-visible:ring-0 focus-visible:shadow-none focus-visible:outline-none"
+                      />
+                      <LoginFocusOutline />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        className="brand-login-show-password absolute inset-y-0 right-0 flex items-center px-3.5 transition-colors"
+                        aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"}
+                      >
+                        {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
+                  </div>}
+
+                  <Button
+                    type="submit"
+                    className="brand-login-submit h-12 w-full text-sm font-bold"
+                    disabled={loading || !email || (mode === "login" && !password)}
+                  >
+                    {loading ? <>{mode === "login" ? "Entrando" : "Enviando"}{dots}</> : mode === "login" ? "Entrar" : "Enviar link"}
+                  </Button>
+                  <div className="text-center">
+                    <button type="button" disabled={loading} onClick={() => changeMode(mode === "login" ? "reset" : "login")} className="brand-login-forgot text-sm underline-offset-4 transition-colors hover:underline">
+                      {mode === "login" ? "Esqueceu a senha?" : "Voltar ao login"}
+                    </button>
+                  </div>
+                </form>
+                )}
               </div>
-            )}
           </div>
-        </div>
-      </div>
+        </section>
+      </main>
     </div>
+    </BrandLoadingGate>
+    {exitPhase === "running" && iconOrigin && (
+      <LoginExitTransition origin={iconOrigin} onComplete={() => setExitPhase("done")} />
+    )}
+    </>
   );
 }

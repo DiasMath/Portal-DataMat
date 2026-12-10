@@ -1,6 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { BrandTableSkeleton } from "@/components/brand/BrandTableSkeleton";
+import { AdminTablePagination } from "@/components/admin/AdminTablePagination";
+import { useFirestorePagedCollection } from "@/hooks/useFirestorePagedCollection";
+
+import { useEffect, useMemo, useState } from "react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
@@ -18,8 +23,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
-import { collection, getDocs, addDoc, serverTimestamp, query, orderBy, doc, updateDoc, deleteDoc } from "firebase/firestore";
-import { db } from "@/lib/firebase";
+import { mutateAdminRecord } from "@/lib/admin-records-client";
 import { Plus, Edit, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -31,32 +35,75 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useAuth } from "@/contexts/AuthContext";
+import { isCompanyLogoDataUrl, prepareCompanyLogo } from "@/lib/company-logo";
 
 interface Company {
   id: string;
   name: string;
   pbiGroupId: string;
   description?: string;
+  logoDataUrl?: string | null;
   active: boolean;
 }
 
+function CompanyLogoField({ id, value, processing, onFileChange, onRemove }: {
+  id: string;
+  value: string;
+  processing: boolean;
+  onFileChange: (file: File | undefined) => void;
+  onRemove: () => void;
+}) {
+  return (
+    <div className="space-y-2">
+      <Label htmlFor={id}>Logo da empresa</Label>
+      <div className="flex items-center gap-4 rounded-xl border border-border p-3">
+        <div className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted text-xs text-muted-foreground">
+          {value ? <Image src={value} alt="Prévia da logo da empresa" width={64} height={64} unoptimized className="size-full object-contain" /> : "Sem logo"}
+        </div>
+        <div className="min-w-0 flex-1 space-y-2">
+          <Input id={id} type="file" accept="image/png,image/jpeg,image/webp" disabled={processing} onChange={(event) => {
+            onFileChange(event.currentTarget.files?.[0]);
+            event.currentTarget.value = "";
+          }} />
+          <p className="text-xs text-muted-foreground">PNG, JPG ou WebP. A imagem será reduzida para caber na navbar.</p>
+          {value && <Button type="button" variant="ghost" size="sm" onClick={onRemove}>Remover logo</Button>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function CompaniesManagementPage() {
-  const { isMasterAdmin, isAdmin, userData } = useAuth(); 
+  const { isMasterAdmin, isAdmin, userData, sessionReady } = useAuth();
   const router = useRouter();
-  const [companies, setCompanies] = useState<Company[]>([]);
-  const [loading, setLoading] = useState(true);
+  const companiesSource = useFirestorePagedCollection("companies", "name", "asc", false, {
+    enabled: isAdmin && sessionReady, remoteWhen: userData?.role === "admin" && userData.permissions?.adminCompanyAccess === "assigned",
+  });
+  const companies = useMemo(() => companiesSource.documents.map((entry) => {
+    const data = entry.data() as Partial<Company>;
+    return {
+      id: entry.id,
+      name: data.name ?? entry.id,
+      pbiGroupId: data.pbiGroupId ?? "",
+      description: data.description,
+      logoDataUrl: isCompanyLogoDataUrl(data.logoDataUrl) ? data.logoDataUrl : null,
+      active: data.active ?? true,
+    } as Company;
+  }), [companiesSource.documents]);
+  const loading = companiesSource.loading;
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingCompany, setEditingCompany] = useState<Company | null>(null);
   const [showEditModal, setShowEditModal] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmMode, setConfirmMode] = useState<"toggleActive" | "delete" | null>(null);
   const [targetCompany, setTargetCompany] = useState<Company | null>(null);
-  const [confirmName, setConfirmName] = useState("");
+  const [logoProcessing, setLogoProcessing] = useState(false);
 
   const [formData, setFormData] = useState({
     name: "",
     pbiGroupId: "",
     description: "",
+    logoDataUrl: "",
     active: true,
   });
 
@@ -64,38 +111,23 @@ export default function CompaniesManagementPage() {
   // Se os dados do usuário já carregaram e ele é apenas "user", manda para o dashboard
   useEffect(() => {
     if (userData && !isAdmin && !isMasterAdmin) {
-      router.replace("/dashboard");
+      router.replace("/unauthorized");
     }
   }, [userData, isAdmin, isMasterAdmin, router]);
 
-  useEffect(() => {
-    fetchCompanies();
-  }, []);
+  const fetchCompanies = companiesSource.refresh;
 
-  const fetchCompanies = async () => {
-    setLoading(true);
+  const handleLogoFile = async (file: File | undefined, isEditing: boolean) => {
+    if (!file) return;
+    setLogoProcessing(true);
     try {
-      const companiesQuery = query(
-        collection(db, "companies"),
-        orderBy("name", "asc")
-      );
-      const snapshot = await getDocs(companiesQuery);
-      const data = snapshot.docs.map((doc) => {
-        const d = doc.data() as Partial<Company>;
-        return {
-          id: doc.id,
-          name: d.name ?? doc.id,
-          pbiGroupId: d.pbiGroupId ?? "",
-          description: d.description,
-          active: d.active ?? true,
-        } as Company;
-      });
-      setCompanies(data);
+      const logoDataUrl = await prepareCompanyLogo(file);
+      if (isEditing) setEditFormData((previous) => ({ ...previous, logoDataUrl }));
+      else setFormData((previous) => ({ ...previous, logoDataUrl }));
     } catch (error) {
-      console.error("Erro ao buscar empresas:", error);
-      toast.error("Erro ao buscar empresas.");
+      toast.error(error instanceof Error ? error.message : "Não foi possível processar a logo.");
     } finally {
-      setLoading(false);
+      setLogoProcessing(false);
     }
   };
 
@@ -107,14 +139,13 @@ export default function CompaniesManagementPage() {
     }
 
     try {
-      await addDoc(collection(db, "companies"), {
+      await mutateAdminRecord("companies", "POST", { data: {
         name: formData.name,
         pbiGroupId: formData.pbiGroupId,
         description: formData.description || null,
+        logoDataUrl: formData.logoDataUrl || null,
         active: formData.active,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      } });
 
       toast.success("Empresa criada com sucesso.");
       setShowCreateModal(false);
@@ -122,6 +153,7 @@ export default function CompaniesManagementPage() {
         name: "",
         pbiGroupId: "",
         description: "",
+        logoDataUrl: "",
         active: true,
       });
       await fetchCompanies();
@@ -135,6 +167,7 @@ export default function CompaniesManagementPage() {
     name: "",
     pbiGroupId: "",
     description: "",
+    logoDataUrl: "",
     active: true,
   });
 
@@ -144,6 +177,7 @@ export default function CompaniesManagementPage() {
       name: company.name,
       pbiGroupId: company.pbiGroupId,
       description: company.description ?? "",
+      logoDataUrl: company.logoDataUrl ?? "",
       active: company.active,
     });
     setShowEditModal(true);
@@ -154,13 +188,13 @@ export default function CompaniesManagementPage() {
     if (!editingCompany) return;
 
     try {
-      await updateDoc(doc(db, "companies", editingCompany.id), {
+      await mutateAdminRecord("companies", "PATCH", { id: editingCompany.id, data: {
         name: editFormData.name,
         pbiGroupId: editFormData.pbiGroupId,
         description: editFormData.description || null,
+        logoDataUrl: editFormData.logoDataUrl || null,
         active: editFormData.active,
-        updatedAt: serverTimestamp(),
-      });
+      } });
       toast.success("Empresa atualizada com sucesso.");
       setShowEditModal(false);
       setEditingCompany(null);
@@ -173,10 +207,9 @@ export default function CompaniesManagementPage() {
 
   const handleToggleActive = async (company: Company) => {
     try {
-      await updateDoc(doc(db, "companies", company.id), {
+      await mutateAdminRecord("companies", "PATCH", { id: company.id, data: {
         active: !company.active,
-        updatedAt: serverTimestamp(),
-      });
+      } });
       await fetchCompanies();
     } catch (error) {
       console.error("Erro ao atualizar status da empresa:", error);
@@ -186,7 +219,7 @@ export default function CompaniesManagementPage() {
 
   const handleDeleteCompany = async (company: Company) => {
     try {
-      await deleteDoc(doc(db, "companies", company.id));
+      await mutateAdminRecord("companies", "DELETE", { id: company.id });
       toast.success("Empresa excluída com sucesso.");
       await fetchCompanies();
     } catch (error) {
@@ -213,12 +246,15 @@ export default function CompaniesManagementPage() {
     setTargetCompany(null);
   };
 
+  const visibleCompanies = companies.slice(
+    (companiesSource.page - 1) * companiesSource.pageSize,
+    companiesSource.page * companiesSource.pageSize
+  );
+
   if (loading && companies.length === 0) {
     return (
-      <ProtectedRoute>
-        <main className="flex min-h-screen items-center justify-center">
-          <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-yellow-text" />
-        </main>
+      <ProtectedRoute requireAdmin>
+        <BrandTableSkeleton label="Carregando empresas" />
       </ProtectedRoute>
     );
   }
@@ -229,15 +265,16 @@ export default function CompaniesManagementPage() {
   }
 
   return (
-    <ProtectedRoute>
-      <main className="container mx-auto px-4 pt-16 pb-8 md:px-8">
-        <div className="max-w-6xl mx-auto space-y-6">
-          <Card className="bg-[#1a1a1a] border border-yellow-500/20 shadow-lg shadow-yellow-500/5">
+    <ProtectedRoute requireAdmin>
+      <main className="brand-page brand-management-page w-full px-4 pt-24 pb-12 md:px-8 md:pt-28">
+        <div className="w-full space-y-6">
+          <Card className="brand-management-header">
             <CardHeader>
-              <div className="flex justify-between items-center">
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <CardTitle className="text-2xl text-white">Gerenciamento de Empresas</CardTitle>
-                  <CardDescription className="text-gray-400">
+                  <p className="brand-admin-section-kicker">ADMINISTRAÇÃO</p>
+                  <h1 className="brand-management-title">Empresas</h1>
+                  <CardDescription className="text-muted-foreground">
                     Cadastre e gerencie os clientes (empresas) que possuem workspaces no Power BI.
                   </CardDescription>
                 </div>
@@ -246,12 +283,12 @@ export default function CompaniesManagementPage() {
                 {isMasterAdmin && (
                 <Dialog open={showCreateModal} onOpenChange={setShowCreateModal}>
                   <DialogTrigger asChild>
-                    <Button className="bg-yellow-text text-black hover:bg-yellow-text/90">
+                    <Button className="bg-primary text-primary-foreground hover:bg-primary/90">
                       <Plus className="w-4 h-4 mr-2" />
                       Nova Empresa
                     </Button>
                   </DialogTrigger>
-                  <DialogContent className="sm:max-w-md bg-[#1a1a1a] border border-yellow-500/20">
+                  <DialogContent className="sm:max-w-md bg-card border border-primary/20">
                     <DialogHeader>
                       <DialogTitle>Criar Nova Empresa</DialogTitle>
                       <DialogDescription>
@@ -297,6 +334,14 @@ export default function CompaniesManagementPage() {
                         />
                       </div>
 
+                      <CompanyLogoField
+                        id="company-logo"
+                        value={formData.logoDataUrl}
+                        processing={logoProcessing}
+                        onFileChange={(file) => void handleLogoFile(file, false)}
+                        onRemove={() => setFormData((previous) => ({ ...previous, logoDataUrl: "" }))}
+                      />
+
                       <div className="flex items-center space-x-2">
                         <Checkbox
                           id="active"
@@ -321,7 +366,7 @@ export default function CompaniesManagementPage() {
                         >
                           Cancelar
                         </Button>
-                        <Button type="submit">Criar Empresa</Button>
+                        <Button type="submit" disabled={logoProcessing}>Criar Empresa</Button>
                       </DialogFooter>
                     </form>
                   </DialogContent>
@@ -333,31 +378,34 @@ export default function CompaniesManagementPage() {
             </CardHeader>
           </Card>
 
-          <Card className="bg-[#1a1a1a] border border-yellow-500/20 shadow-lg shadow-yellow-500/5">
+          <Card className="bg-card border border-primary/20 shadow-lg shadow-primary/5">
             <CardHeader>
-              <CardTitle className="text-white">Empresas Cadastradas</CardTitle>
+              <CardTitle className="text-foreground">Empresas Cadastradas</CardTitle>
             </CardHeader>
             <CardContent className="p-0">
               {companies.length === 0 ? (
-                <p className="p-4 text-sm text-gray-400">
+                <p className="p-4 text-sm text-muted-foreground">
                   Nenhuma empresa cadastrada até o momento.
                 </p>
               ) : (
-                <Table>
-                  <TableHeader>
+                <Table containerClassName="max-h-[min(65vh,680px)] overflow-auto" containerAriaLabel="Lista de empresas">
+                  <TableHeader className="[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-card">
                     <TableRow>
-                      <TableHead className="text-gray-300 text-left">Empresa</TableHead>
-                      <TableHead className="text-gray-300 text-center">ID</TableHead>
-                      <TableHead className="text-gray-300 text-center">GroupId</TableHead>
-                      <TableHead className="text-gray-300 text-center">Status</TableHead>
-                      {isMasterAdmin && <TableHead className="text-gray-300 text-center w-[160px]">Ações</TableHead>}
+                      <TableHead className="text-foreground/80 text-left">Empresa</TableHead>
+                      <TableHead className="text-foreground/80 text-center">ID</TableHead>
+                      <TableHead className="text-foreground/80 text-center">GroupId</TableHead>
+                      <TableHead className="text-foreground/80 text-center">Status</TableHead>
+                      {isMasterAdmin && <TableHead className="text-foreground/80 text-center w-[160px]">Ações</TableHead>}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {companies.map((company) => (
+                    {visibleCompanies.map((company) => (
                       <TableRow key={company.id}>
                         <TableCell className="font-medium text-left">
-                          {company.name}
+                          <div className="flex items-center gap-3">
+                            {company.logoDataUrl && <Image src={company.logoDataUrl} alt="" width={32} height={32} unoptimized className="size-8 rounded-md object-contain" />}
+                            {company.name}
+                          </div>
                         </TableCell>
                         <TableCell className="text-center">
                           <span className="text-xs font-mono">{company.id}</span>
@@ -405,13 +453,14 @@ export default function CompaniesManagementPage() {
                 </Table>
               )}
             </CardContent>
+            {companiesSource.totalItems > 0 && <AdminTablePagination label="empresas" page={companiesSource.page} pageSize={companiesSource.pageSize} totalItems={companiesSource.totalItems} totalPages={companiesSource.totalPages} onPageChange={companiesSource.goToPage} pending={companiesSource.loadingPage} />}
           </Card>
         </div>
       </main>
 
       {/* Modal de edição de empresa */}
       <Dialog open={showEditModal} onOpenChange={setShowEditModal}>
-        <DialogContent className="sm:max-w-md bg-[#1a1a1a] border border-yellow-500/20">
+        <DialogContent className="sm:max-w-md bg-card border border-primary/20">
           <DialogHeader>
             <DialogTitle>Editar Empresa</DialogTitle>
             <DialogDescription>
@@ -462,6 +511,14 @@ export default function CompaniesManagementPage() {
               />
             </div>
 
+            <CompanyLogoField
+              id="edit-company-logo"
+              value={editFormData.logoDataUrl}
+              processing={logoProcessing}
+              onFileChange={(file) => void handleLogoFile(file, true)}
+              onRemove={() => setEditFormData((previous) => ({ ...previous, logoDataUrl: "" }))}
+            />
+
             <div className="flex items-center space-x-2">
               <Checkbox
                 id="edit-active"
@@ -486,7 +543,7 @@ export default function CompaniesManagementPage() {
               >
                 Cancelar
               </Button>
-              <Button type="submit">Salvar Alterações</Button>
+              <Button type="submit" disabled={logoProcessing}>Salvar Alterações</Button>
             </DialogFooter>
           </form>
         </DialogContent>

@@ -1,0 +1,63 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function profile() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function effectiveProfile() {
+      let current = profile();
+      let transition = current.get('accessTransition', {});
+      return request.time < transition.get('effectiveAt', request.time)
+        ? transition.get('previous', current)
+        : current;
+    }
+
+    function authorized() {
+      return signedIn() && effectiveProfile().authorized == true;
+    }
+
+    function globalAdmin() {
+      return authorized() && (effectiveProfile().role == 'master_admin' ||
+        (effectiveProfile().role == 'admin' &&
+          effectiveProfile().get('permissions', {}).get('adminCompanyAccess', 'all') == 'all'));
+    }
+
+    match /users/{userId} {
+      // O perfil próprio precisa ser legível inclusive quando a autorização é revogada.
+      allow get: if (signedIn() && request.auth.uid == userId) || globalAdmin();
+      allow list: if globalAdmin();
+      // Login e preferência visual são os únicos campos editáveis pelo próprio usuário.
+      allow update: if authorized() && request.auth.uid == userId &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastLogin', 'updatedAt', 'crmTheme']);
+      allow create, delete: if false;
+    }
+
+    match /companies/{companyId} {
+      // A navbar lê somente a empresa vinculada; o catálogo filtrado vem da API.
+      allow get: if globalAdmin() || (authorized() && effectiveProfile().companyId == companyId);
+      allow list: if globalAdmin();
+      allow write: if false;
+    }
+
+    match /dashboards/{dashboardId} {
+      // Relatórios de clientes são consultados pela API com controle por item.
+      allow read: if globalAdmin();
+      allow write: if false;
+    }
+
+    match /resources/{resourceId} {
+      // URLs de recursos não podem ser enumeradas entre empresas.
+      allow read: if globalAdmin();
+      allow write: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

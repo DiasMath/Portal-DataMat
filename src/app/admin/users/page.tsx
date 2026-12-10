@@ -1,10 +1,15 @@
 "use client";
 
+import { BrandTableSkeleton } from "@/components/brand/BrandTableSkeleton";
+import { AdminTablePagination } from "@/components/admin/AdminTablePagination";
+import { usePaginatedItems } from "@/hooks/usePaginatedItems";
+import { useFirestorePagedCollection } from "@/hooks/useFirestorePagedCollection";
+
 import { useState, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { Button } from "@/components/ui/button";
-import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
+import { Card, CardHeader, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -37,21 +42,22 @@ import {
   collection,
   getDocs,
   doc,
-  updateDoc,
-  serverTimestamp,
   query,
   orderBy,
 } from "firebase/firestore";
 import { sendPasswordResetEmail } from "firebase/auth";
 import { db, auth } from "@/lib/firebase";
+import { fetchAdminRecords, mutateAdminRecord } from "@/lib/admin-records-client";
 import { Plus, Edit, Trash2, Check, X, Mail } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
 
 interface UserPermissions {
+  adminCompanyAccess?: "all" | "assigned";
   canViewDashboardList: boolean;
   canViewResourceList: boolean;
   canEdit: boolean;
+  canAccessCrm: boolean;
   allowedDashboards: Record<string, "all" | string[]>;
   allowedResources: Record<string, "all" | string[]>;
 }
@@ -61,7 +67,7 @@ interface User {
   uid: string;
   email: string;
   displayName?: string;
-  companyId?: string;
+  companyId?: string | null;
   role: "user" | "admin" | "master_admin";
   authorized: boolean;
   provider?: string;
@@ -89,10 +95,9 @@ interface Resource {
 }
 
 export default function UsersManagementPage() {
-  const { isMasterAdmin, isAdmin, userData } = useAuth(); 
+  const { isMasterAdmin, isAdmin, userData, sessionReady } = useAuth();
+  const canViewUserDirectory = isMasterAdmin || (userData?.role === "admin" && userData.permissions?.adminCompanyAccess !== "assigned");
   const router = useRouter();
-  const [users, setUsers] = useState<User[]>([]);
-  const [loading, setLoading] = useState(true);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [companies, setCompanies] = useState<Company[]>([]);
   const [dashboards, setDashboards] = useState<Dashboard[]>([]);
@@ -112,11 +117,22 @@ export default function UsersManagementPage() {
   const [companyFilter, setCompanyFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const filtersActive = companyFilter !== "all" || statusFilter !== "all" || searchQuery.trim() !== "";
+  const usersSource = useFirestorePagedCollection("users", "createdAt", "desc", filtersActive, {
+    enabled: isAdmin && sessionReady && canViewUserDirectory,
+  });
+  const users = useMemo(
+    () => usersSource.documents.map((entry) => ({ id: entry.id, ...entry.data() })) as User[],
+    [usersSource.documents]
+  );
+  const loading = usersSource.loading;
 
-  const defaultPerms = {
+  const defaultPerms: UserPermissions = {
+    adminCompanyAccess: "assigned",
     canViewDashboardList: false,
     canViewResourceList: false,
     canEdit: false,
+    canAccessCrm: false,
     allowedDashboards: {} as Record<string, "all" | string[]>,
     allowedResources: {} as Record<string, "all" | string[]>,
   };
@@ -144,10 +160,10 @@ export default function UsersManagementPage() {
   // TRAVA DE SEGURANÇA COM REDIRECIONAMENTO: 
   // Se os dados do usuário já carregaram e ele é apenas "user", manda para o dashboard
   useEffect(() => {
-    if (userData && !isAdmin && !isMasterAdmin) {
-      router.replace("/dashboard");
+    if (userData && !canViewUserDirectory) {
+      router.replace("/unauthorized");
     }
-  }, [userData, isAdmin, isMasterAdmin, router]);
+  }, [userData, canViewUserDirectory, router]);
 
   useEffect(() => {
     const unsubscribe = auth.onAuthStateChanged((user) => {
@@ -158,49 +174,21 @@ export default function UsersManagementPage() {
       }
     });
 
-    fetchUsers();
-    fetchCompanies();
-    fetchDashboards();
-    fetchResources();
-
     return () => unsubscribe();
   }, []);
 
-  const fetchUsers = async () => {
-    setLoading(true);
-    try {
-      const usersQuery = query(
-        collection(db, "users"),
-        orderBy("createdAt", "desc")
-      );
-      const querySnapshot = await getDocs(usersQuery);
-      const usersData = querySnapshot.docs.map((doc) => ({
-        id: doc.id,
-        ...doc.data(),
-      })) as User[];
-      setUsers(usersData);
-    } catch (error) {
-      console.error("Erro ao buscar usuários:", error);
-    } finally {
-      setLoading(false);
-    }
-  };
+  useEffect(() => {
+    if (!sessionReady || !canViewUserDirectory) return;
+    void fetchCompanies();
+    void fetchDashboards();
+    void fetchResources();
+  }, [sessionReady, canViewUserDirectory]);
+
+  const fetchUsers = usersSource.refresh;
 
   const fetchCompanies = async () => {
     try {
-      const companiesQuery = query(
-        collection(db, "companies"),
-        orderBy("name", "asc")
-      );
-      const snapshot = await getDocs(companiesQuery);
-      const data: Company[] = snapshot.docs.map((doc) => {
-        const d = doc.data() as Partial<Company>;
-        return {
-          id: doc.id,
-          name: d.name ?? doc.id,
-        };
-      });
-      setCompanies(data);
+      setCompanies(await fetchAdminRecords<Company>("companies"));
     } catch (error) {
       console.error("Erro ao buscar empresas para seleção:", error);
     }
@@ -208,13 +196,7 @@ export default function UsersManagementPage() {
 
   const fetchDashboards = async () => {
     try {
-      const snap = await getDocs(collection(db, "dashboards"));
-      const data = snap.docs.map((doc) => ({
-        id: doc.id,
-        name: doc.data().name,
-        companyId: doc.data().companyId,
-      })) as Dashboard[];
-      setDashboards(data);
+      setDashboards(await fetchAdminRecords<Dashboard>("dashboards"));
     } catch (error) {
       console.error("Erro ao buscar dashboards", error);
     }
@@ -222,13 +204,7 @@ export default function UsersManagementPage() {
 
   const fetchResources = async () => {
     try {
-      const snap = await getDocs(collection(db, "resources"));
-      const data = snap.docs.map((doc) => ({
-        id: doc.id,
-        name: doc.data().name,
-        companyId: doc.data().companyId,
-      })) as Resource[];
-      setResources(data);
+      setResources(await fetchAdminRecords<Resource>("resources"));
     } catch (error) {
       console.error("Erro ao buscar recursos", error);
     }
@@ -314,10 +290,7 @@ export default function UsersManagementPage() {
     updates: Partial<User>
   ): Promise<boolean> => {
     try {
-      await updateDoc(doc(db, "users", userId), {
-        ...updates,
-        updatedAt: serverTimestamp(),
-      });
+      await mutateAdminRecord("users", "PATCH", { id: userId, data: updates });
 
       await fetchUsers();
       return true;
@@ -377,9 +350,15 @@ export default function UsersManagementPage() {
       role: user.role,
       authorized: user.authorized,
       defaultDashboardId: user.defaultDashboardId ?? "",
-      permissions: user.permissions || {
+      permissions: {
         ...defaultPerms,
-        allowedDashboards: user.companyId ? { [user.companyId]: "all" } : {}
+        ...user.permissions,
+        adminCompanyAccess: user.role === "admin"
+          ? user.permissions?.adminCompanyAccess ?? "all"
+          : "assigned",
+        allowedDashboards: user.permissions?.allowedDashboards
+          ?? (user.companyId ? { [user.companyId]: "all" } : {}),
+        allowedResources: user.permissions?.allowedResources ?? {},
       },
     });
     setShowEditModal(true);
@@ -392,13 +371,14 @@ export default function UsersManagementPage() {
     setSaving(true);
     const success = await handleUpdateUser(editingUser.id, {
       displayName: editFormData.displayName,
-      companyId: editFormData.companyId || undefined,
+      companyId: editFormData.companyId || null,
       role: editFormData.role,
       authorized: editFormData.authorized,
       defaultDashboardId: editFormData.defaultDashboardId || null,
       permissions: {
         ...editFormData.permissions,
-        canEdit: editFormData.role === "admin" ? editFormData.permissions.canEdit : false
+        canEdit: editFormData.role === "admin" ? editFormData.permissions.canEdit : false,
+        canAccessCrm: editFormData.permissions.canAccessCrm === true,
       },
     });
     if (success) {
@@ -497,19 +477,38 @@ const renderPermissionsBlock = (isEditing: boolean) => {
     if (state.role === "master_admin") return null;
 
     // Verifica se tem acesso total
-    const hasFullDashboardAccess = state.permissions.canViewDashboardList && Object.keys(state.permissions.allowedDashboards || {}).length === 0;
-    const hasFullResourceAccess = state.permissions.canViewResourceList && Object.keys(state.permissions.allowedResources || {}).length === 0;
+    const globalAdmin = state.role === "admin" && state.permissions.adminCompanyAccess !== "assigned";
+    const hasFullDashboardAccess = state.role !== "admin" && state.permissions.canViewDashboardList && Object.keys(state.permissions.allowedDashboards || {}).length === 0;
+    const hasFullResourceAccess = state.role !== "admin" && state.permissions.canViewResourceList && Object.keys(state.permissions.allowedResources || {}).length === 0;
 
     return (
       <div className="space-y-6 p-4 border rounded-md bg-muted/20">
-        <h4 className="font-heading font-semibold border-b pb-2">Permissões de Acesso</h4>
+        <h4 className="font-sans font-semibold border-b pb-2">Permissões de Acesso</h4>
+        {state.role === "admin" && (
+          <div className="space-y-2">
+            <Label htmlFor={`adminCompanyAccess-${isEditing}`}>Alcance do administrador</Label>
+            <Select value={state.permissions.adminCompanyAccess ?? "all"}
+              onValueChange={(value) => handlePermChange(isEditing, "adminCompanyAccess", value as "all" | "assigned")}>
+              <SelectTrigger id={`adminCompanyAccess-${isEditing}`}><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="assigned">Empresas e itens permitidos</SelectItem>
+                <SelectItem value="all">Todas as empresas</SelectItem>
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">
+              O acesso limitado inclui a empresa vinculada e os dashboards ou recursos escolhidos abaixo.
+            </p>
+          </div>
+        )}
+        {globalAdmin && <p className="text-sm text-muted-foreground">Este administrador pode consultar todas as empresas, dashboards e recursos.</p>}
+        <div className={globalAdmin ? "hidden" : "space-y-6"}>
         
         {/* SEÇÃO DASHBOARDS */}
         <div className="space-y-3">
-          <Label className="font-heading font-semibold text-yellow-text">Dashboards</Label>
+          <Label className="font-sans font-semibold text-primary">Dashboards</Label>
           
           {/* Checkbox acesso total */}
-          <div className="flex items-center space-x-2">
+          {state.role !== "admin" && <div className="flex items-center space-x-2">
             <Checkbox 
               id={`dashFullAccess-${isEditing}`} 
               checked={hasFullDashboardAccess}
@@ -528,19 +527,18 @@ const renderPermissionsBlock = (isEditing: boolean) => {
                 }
               }}
             />
-            <Label htmlFor={`dashFullAccess-${isEditing}`} className="font-body">
+            <Label htmlFor={`dashFullAccess-${isEditing}`} className="font-sans">
               Pode ver todos os dashboards de todas as empresas
             </Label>
-          </div>
+          </div>}
 
           {/* Se NÃO tem acesso total, mostrar seleção de empresas específicos */}
           {!hasFullDashboardAccess && (
-            <div className="pt-2 pl-6 space-y-3 border-l-2 border-yellow-500/30">
-              <Label className="text-sm text-gray-400">Selecione quais dashboards este usuário pode ver:</Label>
+            <div className="pt-2 pl-6 space-y-3 border-l-2 border-primary/30">
+              <Label className="text-sm text-muted-foreground">Selecione quais dashboards este usuário pode ver:</Label>
               <div className="max-h-60 overflow-y-auto space-y-3 border p-3 rounded-md bg-background">
                 {companies.map(company => {
                   const companyDashboards = dashboards.filter(d => d.companyId === company.id);
-                  if (companyDashboards.length === 0) return null;
 
                   const access = state.permissions.allowedDashboards?.[company.id];
                   const hasAccess = access !== undefined;
@@ -555,7 +553,7 @@ const renderPermissionsBlock = (isEditing: boolean) => {
                           checked={hasAccess} 
                           onCheckedChange={(c) => handleAllowedDashboardsType(isEditing, company.id, c ? "all" : "none")} 
                         />
-                        <Label htmlFor={`dashcomp-${company.id}-${isEditing}`} className="font-heading font-semibold">{company.name}</Label>
+                        <Label htmlFor={`dashcomp-${company.id}-${isEditing}`} className="font-sans font-semibold">{company.name}</Label>
                       </div>
                       
                       {hasAccess && (
@@ -594,10 +592,10 @@ const renderPermissionsBlock = (isEditing: boolean) => {
 
         {/* SEÇÃO RECURSOS */}
         <div className="space-y-3 pt-4 border-t">
-          <Label className="font-heading font-semibold text-green-400">Recursos</Label>
+          <Label className="font-sans font-semibold text-green-400">Recursos</Label>
           
           {/* Checkbox acesso total */}
-          <div className="flex items-center space-x-2">
+          {state.role !== "admin" && <div className="flex items-center space-x-2">
             <Checkbox 
               id={`resFullAccess-${isEditing}`} 
               checked={hasFullResourceAccess}
@@ -615,19 +613,18 @@ const renderPermissionsBlock = (isEditing: boolean) => {
                 }
               }}
             />
-            <Label htmlFor={`resFullAccess-${isEditing}`} className="font-body">
+            <Label htmlFor={`resFullAccess-${isEditing}`} className="font-sans">
               Pode ver todos os recursos de todas as empresas
             </Label>
-          </div>
+          </div>}
 
           {/* Se NÃO tem acesso total, mostrar seleção de empresas específicos */}
           {!hasFullResourceAccess && (
             <div className="pt-2 pl-6 space-y-3 border-l-2 border-green-500/30">
-              <Label className="text-sm text-gray-400">Selecione quais recursos este usuário pode ver:</Label>
+              <Label className="text-sm text-muted-foreground">Selecione quais recursos este usuário pode ver:</Label>
               <div className="max-h-60 overflow-y-auto space-y-3 border p-3 rounded-md bg-background">
                 {companies.map(company => {
                   const companyResources = resources.filter(r => r.companyId === company.id);
-                  if (companyResources.length === 0) return null;
 
                   const access = state.permissions.allowedResources?.[company.id];
                   const hasAccess = access !== undefined;
@@ -642,7 +639,7 @@ const renderPermissionsBlock = (isEditing: boolean) => {
                           checked={hasAccess} 
                           onCheckedChange={(c) => handleAllowedResourcesType(isEditing, company.id, c ? "all" : "none")} 
                         />
-                        <Label htmlFor={`rescomp-${company.id}-${isEditing}`} className="font-heading font-semibold">{company.name}</Label>
+                        <Label htmlFor={`rescomp-${company.id}-${isEditing}`} className="font-sans font-semibold">{company.name}</Label>
                       </div>
                       
                       {hasAccess && (
@@ -679,10 +676,24 @@ const renderPermissionsBlock = (isEditing: boolean) => {
           )}
         </div>
 
+        </div>
+        <div className="space-y-3 border-t pt-4">
+          <Label className="font-sans font-semibold text-primary">Módulos</Label>
+          <div className="flex items-center space-x-2">
+            <Checkbox
+              id={`canAccessCrm-${isEditing}`}
+              checked={state.permissions.canAccessCrm}
+              onCheckedChange={(checked) => handlePermChange(isEditing, "canAccessCrm", checked === true)}
+            />
+            <Label htmlFor={`canAccessCrm-${isEditing}`}>Mostrar e permitir acesso ao CRM</Label>
+          </div>
+          <p className="text-xs text-muted-foreground">Studio e SQL Workbench estão disponíveis apenas para Master Administrador.</p>
+        </div>
+
         {/* PERMISSÃO DE EDIÇÃO - apenas para admins */}
         {state.role === "admin" && (
           <div className="space-y-2 pt-4 border-t">
-            <Label className="font-heading font-semibold">Permissões de Administração</Label>
+            <Label className="font-sans font-semibold">Permissões de Administração</Label>
             <div className="flex items-center space-x-2">
               <Checkbox 
                 id={`canEdit-${isEditing}`} 
@@ -714,33 +725,36 @@ const renderPermissionsBlock = (isEditing: boolean) => {
       return true;
     });
   }, [users, companyFilter, statusFilter, searchQuery, companies]);
+  const usersPagination = usePaginatedItems(filteredUsers);
+  const visibleUsers = filtersActive
+    ? usersPagination.pageItems
+    : users.slice((usersSource.page - 1) * usersSource.pageSize, usersSource.page * usersSource.pageSize);
+  const usersTotal = filtersActive ? filteredUsers.length : usersSource.totalItems;
+  const usersPage = filtersActive ? usersPagination.page : usersSource.page;
+  const usersPages = filtersActive ? usersPagination.totalPages : usersSource.totalPages;
+  const changeUsersPage = filtersActive ? usersPagination.setPage : usersSource.goToPage;
 
   if (loading && users.length === 0) {
-    return (
-      <div className="flex items-center justify-center min-h-screen">
-        <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-yellow-text" />
-      </div>
-    );
+    return <BrandTableSkeleton label="Carregando usuários" />;
   }
 
   // Enquanto avalia e redireciona, não renderiza a página administrativa
-  if (userData && !isAdmin && !isMasterAdmin) {
+  if (userData && !canViewUserDirectory) {
     return null; 
   }
 
   return (
-    <ProtectedRoute>
-      <main className="container mx-auto px-4 pt-16 pb-8 md:px-8">
-        <div className="max-w-7xl mx-auto space-y-6">
+    <ProtectedRoute requireAdmin>
+      <main className="brand-page brand-management-page w-full px-4 pt-24 pb-12 md:px-8 md:pt-28">
+        <div className="w-full space-y-6">
           {/* Header */}
-          <Card className="bg-[#1a1a1a] border border-yellow-500/20 shadow-lg shadow-yellow-500/5">
+          <Card className="brand-management-header">
             <CardHeader>
-              <div className="flex justify-between items-center">
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <CardTitle className="text-2xl text-white">
-                    Gerenciamento de Usuários
-                  </CardTitle>
-                  <p className="text-gray-400 mt-2">
+                  <p className="brand-admin-section-kicker">ADMINISTRAÇÃO</p>
+                  <h1 className="brand-management-title">Usuários</h1>
+                  <p className="text-muted-foreground mt-2">
                     Gerencie usuários, suas permissões e acesso aos dashboards
                   </p>
                 </div>
@@ -750,12 +764,12 @@ const renderPermissionsBlock = (isEditing: boolean) => {
                   onOpenChange={setShowCreateModal}
                 >
                   <DialogTrigger asChild>
-                    <Button className="bg-yellow-text text-black hover:bg-yellow-text/90">
+                    <Button className="bg-primary text-primary-foreground hover:bg-primary/90">
                       <Plus className="w-4 h-4 mr-2" />
                       Novo Usuário
                     </Button>
                   </DialogTrigger>
-                  <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto bg-[#1a1a1a] border border-yellow-500/20">
+                  <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto bg-card border border-primary/20">
                     <DialogHeader>
                       <DialogTitle>Criar Novo Usuário</DialogTitle>
                       <DialogDescription>
@@ -914,16 +928,16 @@ const renderPermissionsBlock = (isEditing: boolean) => {
           </Card>
 
           {/* Users List */}
-          <Card className="bg-[#1a1a1a] border border-yellow-500/20 shadow-lg shadow-yellow-500/5">
+          <Card className="bg-card border border-primary/20 shadow-lg shadow-primary/5">
             <CardContent className="p-4">
               <div className="flex flex-wrap gap-3 items-center">
                 <Input
                   placeholder="Buscar por nome, email ou empresa..."
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onChange={(e) => { setSearchQuery(e.target.value); usersPagination.setPage(1); }}
                   className="max-w-xs"
                 />
-                <Select value={companyFilter} onValueChange={setCompanyFilter}>
+                <Select value={companyFilter} onValueChange={(value) => { setCompanyFilter(value); usersPagination.setPage(1); }}>
                   <SelectTrigger className="w-[200px]">
                     <SelectValue placeholder="Todas as empresas" />
                   </SelectTrigger>
@@ -936,7 +950,7 @@ const renderPermissionsBlock = (isEditing: boolean) => {
                     ))}
                   </SelectContent>
                 </Select>
-                <Select value={statusFilter} onValueChange={setStatusFilter}>
+                <Select value={statusFilter} onValueChange={(value) => { setStatusFilter(value); usersPagination.setPage(1); }}>
                   <SelectTrigger className="w-[160px]">
                     <SelectValue placeholder="Todos os status" />
                   </SelectTrigger>
@@ -950,8 +964,8 @@ const renderPermissionsBlock = (isEditing: boolean) => {
                   <Button
                     variant="ghost"
                     size="sm"
-                    onClick={() => { setCompanyFilter("all"); setStatusFilter("all"); setSearchQuery(""); }}
-                    className="text-gray-400 hover:text-white"
+                    onClick={() => { setCompanyFilter("all"); setStatusFilter("all"); setSearchQuery(""); usersPagination.setPage(1); }}
+                    className="text-muted-foreground hover:text-foreground"
                   >
                     Limpar filtros
                   </Button>
@@ -959,19 +973,19 @@ const renderPermissionsBlock = (isEditing: boolean) => {
               </div>
             </CardContent>
             <CardContent className="p-0">
-              <Table>
-                  <TableHeader>
+              <Table containerClassName="max-h-[min(65vh,680px)] overflow-auto" containerAriaLabel="Lista de usuários">
+                  <TableHeader className="[&_th]:sticky [&_th]:top-0 [&_th]:z-10 [&_th]:bg-card">
                     <TableRow>
-                    <TableHead className="text-gray-300 text-left">Usuário</TableHead>
-                    <TableHead className="text-gray-300 text-center">Empresa</TableHead>
-                    <TableHead className="text-gray-300 text-center">Papel</TableHead>
-                    <TableHead className="text-gray-300 text-center">Status</TableHead>
-                    <TableHead className="text-gray-300 text-center">Último Acesso</TableHead>
-                    {isMasterAdmin && <TableHead className="text-gray-300 text-center">Ações</TableHead>}
+                    <TableHead className="text-foreground/80 text-left">Usuário</TableHead>
+                    <TableHead className="text-foreground/80 text-center">Empresa</TableHead>
+                    <TableHead className="text-foreground/80 text-center">Papel</TableHead>
+                    <TableHead className="text-foreground/80 text-center">Status</TableHead>
+                    <TableHead className="text-foreground/80 text-center">Último Acesso</TableHead>
+                    {isMasterAdmin && <TableHead className="text-foreground/80 text-center">Ações</TableHead>}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {filteredUsers.map((user) => (
+                  {visibleUsers.map((user) => (
                     <TableRow key={user.id}>
                       <TableCell className="text-left">
                         <div>
@@ -997,12 +1011,12 @@ const renderPermissionsBlock = (isEditing: boolean) => {
                       </TableCell>
                       <TableCell className="text-center">
                         <span
-                          className={`inline-flex px-2 py-1 text-xs font-body font-semibold rounded-full ${
+                          className={`inline-flex px-2 py-1 text-xs font-sans font-semibold rounded-full ${
                             user.role === "master_admin"
-                              ? "bg-purple-100 text-purple-800 dark:bg-purple-900 dark:text-purple-200"
+                              ? "bg-purple-400/15 text-purple-200"
                               : user.role === "admin"
-                              ? "bg-blue-100 text-blue-800 dark:bg-blue-900 dark:text-blue-200"
-                              : "bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200"
+                              ? "bg-blue-400/15 text-blue-200"
+                              : "bg-muted text-muted-foreground"
                           }`}
                         >
                           {user.role === "master_admin" && "Master Admin"}
@@ -1013,12 +1027,12 @@ const renderPermissionsBlock = (isEditing: boolean) => {
                       <TableCell className="text-center">
                         <div className="flex items-center justify-center">
                           {user.authorized ? (
-                            <span className="inline-flex items-center px-2 py-1 text-xs font-body font-semibold rounded-full bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200">
+                            <span className="inline-flex items-center px-2 py-1 text-xs font-sans font-semibold rounded-full bg-green-400/15 text-green-300">
                               <Check className="w-3 h-3 mr-1" />
                               Autorizado
                             </span>
                           ) : (
-                            <span className="inline-flex items-center px-2 py-1 text-xs font-body font-semibold rounded-full bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200">
+                            <span className="inline-flex items-center px-2 py-1 text-xs font-sans font-semibold rounded-full bg-red-400/15 text-red-300">
                               <X className="w-3 h-3 mr-1" />
                               Não Autorizado
                             </span>
@@ -1062,13 +1076,14 @@ const renderPermissionsBlock = (isEditing: boolean) => {
                 </TableBody>
               </Table>
             </CardContent>
+            <AdminTablePagination label="usuários" page={usersPage} pageSize={usersSource.pageSize} totalItems={usersTotal} totalPages={usersPages} onPageChange={changeUsersPage} pending={usersSource.loadingPage} />
           </Card>
         </div>
       </main>
 
       {/* Edit User Modal */}
       <Dialog open={showEditModal} onOpenChange={setShowEditModal}>
-        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto bg-[#1a1a1a] border border-yellow-500/20">
+        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto bg-card border border-primary/20">
           <DialogHeader>
             <DialogTitle>Editar Usuário</DialogTitle>
             <DialogDescription>{editingUser?.email}</DialogDescription>

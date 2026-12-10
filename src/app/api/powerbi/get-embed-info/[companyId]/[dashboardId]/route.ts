@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import * as msal from "@azure/msal-node";
 import { adminDb } from "@/lib/firebase-admin";
 import { validateAuthorized } from "@/lib/auth-helpers";
+import { canSeeCatalogItem, type CatalogUser } from "@/lib/catalog-access";
 
 const isDev = process.env.NODE_ENV !== "production";
 
@@ -60,49 +61,19 @@ export async function GET(
     // 1) A TRAVA DE SEGURANÇA (PREVENÇÃO DE IDOR)
     // =========================================================================
     
-    // Vamos buscar os dados reais deste utilizador à base de dados
-    const userDoc = await adminDb.collection("users").doc(user.uid).get();
-    
-    if (!userDoc.exists) {
+    // validateAuthorized já releu o perfil no Firestore e aplicou a transição
+    // de permissões. Reutilizar esse retrato evita ignorar o prazo de 10 s.
+    if (!user.userData) {
       return NextResponse.json(
         { error: "Utilizador não encontrado na base de dados." },
         { status: 403 }
       );
     }
 
-    const userData = userDoc.data();
-    const userRole = userData?.role || "user";
-    const userCompanyId = userData?.companyId;
-    const userPermissions = userData?.permissions;
-
-    // Master admin e admin têm acesso total
-    if (userRole !== "master_admin" && userRole !== "admin") {
-      const canViewList = userPermissions?.canViewDashboardList === true;
-      const companyAccess = userPermissions?.allowedDashboards?.[companyId];
-      const hasGranularAccess = companyAccess === "all" || (Array.isArray(companyAccess) && companyAccess.includes(dashboardId));
-      const isOwnCompany = userCompanyId === companyId;
-
-      // Regra 1: Precisa de canViewList, acesso granular, ou ser empresa própria
-      if (!canViewList && !hasGranularAccess && !isOwnCompany) {
-        console.warn(`[ALERTA DE SEGURANÇA] UID: ${user.uid} tentou aceder ao dashboard da empresa: ${companyId}`);
-        return NextResponse.json(
-          { error: "Acesso negado. Não tem permissão para visualizar relatórios desta empresa." },
-          { status: 403 }
-        );
-      }
-
-      // Regra 2: Se é empresa própria mas NÃO tem canViewList nem acesso granular,
-      // verificar se tem dashboard restrito (defaultDashboardId)
-      if (isOwnCompany && !canViewList && !hasGranularAccess) {
-        const userDefaultDashboard = userData?.defaultDashboardId;
-        if (userDefaultDashboard && userDefaultDashboard !== dashboardId) {
-          console.warn(`[SEGURANÇA] UID: ${user.uid} tentou aceder ao dashboard ${dashboardId} mas só tem acesso ao ${userDefaultDashboard}`);
-          return NextResponse.json(
-            { error: "Acesso negado. Você só pode visualizar o dashboard padrão atribuído." },
-            { status: 403 }
-          );
-        }
-      }
+    const userData = user.userData as CatalogUser;
+    if (!canSeeCatalogItem(userData, "dashboard", companyId, dashboardId)) {
+      console.warn(`[SEGURANÇA] UID: ${user.uid} tentou acessar o dashboard ${dashboardId} da empresa ${companyId}`);
+      return NextResponse.json({ error: "Acesso negado ao relatório." }, { status: 403 });
     }
     // =========================================================================
 
@@ -110,7 +81,7 @@ export async function GET(
     const companyRef = adminDb.collection("companies").doc(companyId);
     const companySnap = await companyRef.get();
 
-    if (!companySnap.exists) {
+    if (!companySnap.exists || (companySnap.data()?.active === false && userData.role !== "master_admin" && userData.role !== "admin")) {
       return NextResponse.json(
         { error: "Empresa não encontrada." },
         { status: 404 }
@@ -133,7 +104,7 @@ export async function GET(
     const dashboardRef = adminDb.collection("dashboards").doc(dashboardId);
     const dashboardSnap = await dashboardRef.get();
 
-    if (!dashboardSnap.exists) {
+    if (!dashboardSnap.exists || (dashboardSnap.data()?.active === false && userData.role !== "master_admin" && userData.role !== "admin")) {
       return NextResponse.json(
         { error: "Dashboard não encontrado." },
         { status: 404 }
@@ -148,7 +119,7 @@ export async function GET(
     const reportId = dashboardData.reportId ?? dashboardData.pbiReportId;
 
     // Verificação extra de consistência: O dashboard pertence mesmo a esta empresa?
-    if (dashboardData.companyId && dashboardData.companyId !== companyId) {
+    if (dashboardData.companyId !== companyId) {
        return NextResponse.json(
         { error: "Este dashboard não pertence à empresa solicitada." },
         { status: 400 }
@@ -226,7 +197,7 @@ export async function GET(
       accessToken: embedToken,
       embedUrl,
       embedReportId,
-    });
+    }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     console.error("Erro geral no handler da API por dashboard:", error);
     const errorMessage =
