@@ -29,6 +29,12 @@ export function BrandLoadingGate({ pending, label, children, onFilled }: BrandLo
 
     let frame = 0;
     let filledSince: number | null = null;
+    // Abas em segundo plano podem pausar o requestAnimationFrame e nunca observar
+    // os três níveis preenchidos. Um ciclo completo garante a saída nesse caso.
+    const fallback = window.setTimeout(() => {
+      onFilledRef.current?.();
+      if (!pending) setHolding(false);
+    }, 3000);
     const checkFill = (now: number) => {
       const bars = loaderRef.current?.querySelectorAll<SVGRectElement>(".brand-loading-level");
       const filled = bars?.length === 3 && Array.from(bars).every((bar) => {
@@ -59,7 +65,10 @@ export function BrandLoadingGate({ pending, label, children, onFilled }: BrandLo
     };
 
     frame = requestAnimationFrame(checkFill);
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(fallback);
+    };
   }, [pending, visible]);
 
   return visible ? <div ref={loaderRef}><BrandLoading label={label} /></div> : <>{children}</>;

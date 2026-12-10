@@ -29,6 +29,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Verify Firebase Admin loads in CommonJS runtime
+        run: node --no-experimental-require-module -e "require('firebase-admin/auth')"
+
       - name: Run linter
         run: npm run lint
 
