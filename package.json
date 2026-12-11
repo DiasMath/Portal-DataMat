@@ -10,7 +10,7 @@
     "start": "next start",
     "lint": "eslint",
     "type-check": "tsc --noEmit",
-    "test:security": "node scripts/test-catalog-access.mjs && node scripts/test-session-permissions.mjs",
+    "test:security": "node scripts/test-catalog-access.mjs && node scripts/test-session-permissions.mjs && node scripts/test-proxy.mjs",
     "test:firestore-rules": "node scripts/test-firestore-rules.mjs"
   },
   "dependencies": {

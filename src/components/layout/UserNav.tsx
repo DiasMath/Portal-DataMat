@@ -88,14 +88,14 @@ export function UserNav({ branded = false, hamburger = false, compact = false }:
         <Button
           variant="ghost"
           aria-label={hamburger ? "Abrir menu do usuário" : "Abrir menu da conta"}
-          className={branded ? `relative ${compact ? "size-8" : "size-10"} rounded-full border border-white/15 bg-white/5 p-0 text-[#f1e8d9] hover:border-[#ffb03f]/50 hover:bg-white/10 hover:text-[#ffb03f]` : "relative h-8 w-8 rounded-full"}
+          className={branded ? `relative ${compact ? "size-8" : "size-10"} rounded-full border border-transparent bg-transparent p-0 text-[#f1e8d9] hover:border-[#ffb03f]/25 hover:bg-white/5 hover:text-[#ffb03f]` : "relative h-8 w-8 rounded-full"}
         >
-          <Avatar className={branded ? `${compact ? "size-7" : "size-9"} border border-[#ffb03f]/30` : "h-8 w-8 shadow-md"}>
+          <Avatar className={branded ? `${compact ? "size-8" : "size-10"} border-0` : "h-8 w-8 shadow-md"}>
             {(hamburger ? linkedCompany?.dataUrl || user.photoURL : user.photoURL) && (
               <AvatarImage
                 src={hamburger ? linkedCompany?.dataUrl || user.photoURL || undefined : user.photoURL || undefined}
                 alt={hamburger && linkedCompany?.dataUrl ? `Logo de ${linkedCompany.name}` : userData.displayName || userData.email}
-                className="object-contain"
+                className="object-cover"
               />
             )}
             <AvatarFallback>{hamburger && companyInitials ? companyInitials : getInitials()}</AvatarFallback>

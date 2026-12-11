@@ -4,8 +4,8 @@ type BrandTableSkeletonProps = {
 
 export function BrandTableSkeleton({ label }: BrandTableSkeletonProps) {
   return (
-    <main className="brand-page container mx-auto min-h-screen px-4 pt-20 pb-10 md:px-8" role="status" aria-label={label}>
-      <div className="mx-auto max-w-6xl space-y-6" aria-hidden="true">
+    <main className="brand-page brand-management-page min-h-screen w-full px-4 pt-24 pb-12 md:px-8 md:pt-28" role="status" aria-label={label}>
+      <div className="w-full space-y-6" aria-hidden="true">
         <div className="rounded-xl border border-white/10 bg-[#242326] p-6">
           <div className="brand-skeleton mb-3 h-7 w-64 max-w-full rounded" />
           <div className="brand-skeleton h-4 w-96 max-w-full rounded" />

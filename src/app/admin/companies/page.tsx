@@ -403,7 +403,7 @@ export default function CompaniesManagementPage() {
                       <TableRow key={company.id}>
                         <TableCell className="font-medium text-left">
                           <div className="flex items-center gap-3">
-                            {company.logoDataUrl && <Image src={company.logoDataUrl} alt="" width={32} height={32} unoptimized className="size-8 rounded-md object-contain" />}
+                            {company.logoDataUrl && <Image src={company.logoDataUrl} alt="" width={32} height={32} unoptimized className="size-8 rounded-md object-cover" />}
                             {company.name}
                           </div>
                         </TableCell>
