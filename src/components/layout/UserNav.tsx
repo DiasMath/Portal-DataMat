@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { doc, onSnapshot } from "firebase/firestore";
@@ -26,6 +26,7 @@ export function UserNav({ branded = false, hamburger = false, compact = false }:
   const hasResourceAccess = hasCompanyAccess || (branded && (isMasterAdmin || !!userData?.permissions?.allowedResources));
   const router = useRouter();
   const [companyLogo, setCompanyLogo] = useState<{ id: string; name: string; dataUrl: string | null } | null>(null);
+  const closedByPointerRef = useRef(false);
 
   useEffect(() => {
     const companyId = userData?.companyId;
@@ -88,7 +89,7 @@ export function UserNav({ branded = false, hamburger = false, compact = false }:
         <Button
           variant="ghost"
           aria-label={hamburger ? "Abrir menu do usuário" : "Abrir menu da conta"}
-          className={branded ? `relative ${compact ? "size-8" : "size-10"} rounded-full border border-transparent bg-transparent p-0 text-[#f1e8d9] hover:bg-white/5 hover:text-[#ffb03f] hover:ring-1 hover:ring-[#ffb03f]/50` : "relative h-8 w-8 rounded-full"}
+          className={branded ? `relative ${compact ? "size-8" : "size-10"} rounded-full border border-transparent bg-transparent p-0 text-[#f1e8d9] hover:bg-white/5 hover:text-[#ffb03f] hover:ring-2 hover:ring-[#ffb03f]/50` : "relative h-8 w-8 rounded-full"}
         >
           <Avatar className={branded ? `${compact ? "size-8" : "size-10"} border-0` : "h-8 w-8 shadow-md"}>
             {(hamburger ? linkedCompany?.dataUrl || user.photoURL : user.photoURL) && (
@@ -102,7 +103,15 @@ export function UserNav({ branded = false, hamburger = false, compact = false }:
           </Avatar>
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent className={branded ? "w-60 border-white/10 bg-[#242326] text-[#f5f0e7]" : "w-56"} align="end" forceMount>
+      <DropdownMenuContent
+        className={branded ? "w-60 border-white/10 bg-[#242326] text-[#f5f0e7]" : "w-56"}
+        align="end"
+        onPointerDownOutside={() => { closedByPointerRef.current = true; }}
+        onCloseAutoFocus={(event) => {
+          if (closedByPointerRef.current) event.preventDefault();
+          closedByPointerRef.current = false;
+        }}
+      >
         <DropdownMenuLabel className="font-normal">
           <div className="flex flex-col space-y-1">
             <p className="text-sm font-medium leading-none">
