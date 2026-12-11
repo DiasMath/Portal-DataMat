@@ -6,7 +6,7 @@ export function CompanyCatalogIcon({ logoDataUrl }: { logoDataUrl?: string | nul
   return (
     <span className="brand-catalog-icon overflow-hidden">
       {isCompanyLogoDataUrl(logoDataUrl) ? (
-        <Image src={logoDataUrl} alt="" width={36} height={36} unoptimized className="size-9 object-contain" />
+        <Image src={logoDataUrl} alt="" width={44} height={44} unoptimized className="size-full object-cover" />
       ) : (
         <Building2 className="size-5" aria-hidden="true" />
       )}
