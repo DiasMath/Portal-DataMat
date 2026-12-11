@@ -88,7 +88,7 @@ export function UserNav({ branded = false, hamburger = false, compact = false }:
         <Button
           variant="ghost"
           aria-label={hamburger ? "Abrir menu do usuário" : "Abrir menu da conta"}
-          className={branded ? `relative ${compact ? "size-8" : "size-10"} rounded-full border border-transparent bg-transparent p-0 text-[#f1e8d9] hover:border-[#ffb03f]/25 hover:bg-white/5 hover:text-[#ffb03f]` : "relative h-8 w-8 rounded-full"}
+          className={branded ? `relative ${compact ? "size-8" : "size-10"} rounded-full border border-transparent bg-transparent p-0 text-[#f1e8d9] hover:bg-white/5 hover:text-[#ffb03f] hover:ring-1 hover:ring-[#ffb03f]/50` : "relative h-8 w-8 rounded-full"}
         >
           <Avatar className={branded ? `${compact ? "size-8" : "size-10"} border-0` : "h-8 w-8 shadow-md"}>
             {(hamburger ? linkedCompany?.dataUrl || user.photoURL : user.photoURL) && (
