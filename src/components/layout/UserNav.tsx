@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { doc, onSnapshot } from "firebase/firestore";
@@ -26,7 +26,6 @@ export function UserNav({ branded = false, hamburger = false, compact = false }:
   const hasResourceAccess = hasCompanyAccess || (branded && (isMasterAdmin || !!userData?.permissions?.allowedResources));
   const router = useRouter();
   const [companyLogo, setCompanyLogo] = useState<{ id: string; name: string; dataUrl: string | null } | null>(null);
-  const closedByPointerRef = useRef(false);
 
   useEffect(() => {
     const companyId = userData?.companyId;
@@ -84,7 +83,7 @@ export function UserNav({ branded = false, hamburger = false, compact = false }:
   };
 
   return (
-    <DropdownMenu>
+    <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
@@ -103,15 +102,7 @@ export function UserNav({ branded = false, hamburger = false, compact = false }:
           </Avatar>
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent
-        className={branded ? "w-60 border-white/10 bg-[#242326] text-[#f5f0e7]" : "w-56"}
-        align="end"
-        onPointerDownOutside={() => { closedByPointerRef.current = true; }}
-        onCloseAutoFocus={(event) => {
-          if (closedByPointerRef.current) event.preventDefault();
-          closedByPointerRef.current = false;
-        }}
-      >
+      <DropdownMenuContent className={branded ? "w-60 border-white/10 bg-[#242326] text-[#f5f0e7]" : "w-56"} align="end">
         <DropdownMenuLabel className="font-normal">
           <div className="flex flex-col space-y-1">
             <p className="text-sm font-medium leading-none">
