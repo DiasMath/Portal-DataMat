@@ -68,8 +68,8 @@ body.datamat-portal .brand-page :is(a:hover [data-slot="card"], [data-slot="card
 .brand-admin-hero {
   position: relative;
   overflow: hidden;
-  min-height: 15rem;
-  padding: clamp(1.75rem, 4vw, 3rem);
+  min-height: 13.5rem;
+  padding: clamp(1.5rem, 3.5vw, 2.7rem);
   border: 1px solid rgba(245, 240, 231, .1);
   border-radius: 1.25rem;
   background:
@@ -87,10 +87,10 @@ body.datamat-portal .brand-page :is(a:hover [data-slot="card"], [data-slot="card
 
 .brand-admin-hero-mark {
   position: absolute;
-  right: clamp(2rem, 8vw, 8rem);
-  top: -2.5rem;
-  width: 15rem;
-  height: 20rem;
+  right: clamp(1.75rem, 7vw, 7rem);
+  top: -2.25rem;
+  width: 13.5rem;
+  height: 18rem;
   background: url("/brand/datamat-symbol.svg") center / contain no-repeat;
   opacity: .08;
   transform: rotate(-10deg);
@@ -113,20 +113,20 @@ body.datamat-portal .brand-page :is(a:hover [data-slot="card"], [data-slot="card
 }
 
 .brand-admin-stat {
-  min-height: 8.75rem;
-  padding: 1.25rem 1.5rem;
+  min-height: 7.875rem;
+  padding: 1.125rem 1.375rem;
 }
 
 .brand-admin-panel {
-  padding: clamp(1.5rem, 3vw, 2rem);
+  padding: clamp(1.375rem, 2.7vw, 1.8rem);
 }
 
 .brand-admin-link {
   display: flex;
-  min-height: 5.5rem;
+  min-height: 5rem;
   align-items: center;
-  gap: 1rem;
-  padding: 1rem;
+  gap: .875rem;
+  padding: .875rem;
   border: 1px solid rgba(245, 240, 231, .11);
   border-radius: .75rem;
   background: rgba(255, 255, 255, .025);
@@ -143,8 +143,8 @@ body.datamat-portal .brand-page :is(a:hover [data-slot="card"], [data-slot="card
   display: grid;
   flex: none;
   place-items: center;
-  width: 2.75rem;
-  height: 2.75rem;
+  width: 2.5rem;
+  height: 2.5rem;
   border-radius: .7rem;
   background: rgba(255, 176, 63, .1);
   color: #ffb03f;

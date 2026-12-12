@@ -90,10 +90,10 @@ function StatCard({ label, value, icon: Icon }: {
   return (
     <div className="brand-admin-stat">
       <div className="flex items-start justify-between gap-3">
-        <p className="text-sm font-medium text-[#b9b6b1]">{label}</p>
-        <Icon className="size-5 shrink-0 text-[#ffb03f]" aria-hidden="true" />
+        <p className="text-[.8125rem] font-medium text-[#b9b6b1]">{label}</p>
+        <Icon className="size-[1.125rem] shrink-0 text-[#ffb03f]" aria-hidden="true" />
       </div>
-      <p className="mt-7 text-3xl font-semibold tracking-tight text-[#f1e8d9]">{value}</p>
+      <p className="mt-6 text-[1.75rem] font-semibold tracking-tight text-[#f1e8d9]">{value}</p>
     </div>
   );
 }
@@ -115,15 +115,15 @@ export function AdminOverview({
   activityError,
 }: AdminOverviewProps) {
   return (
-    <main className="brand-page min-h-screen px-4 pb-16 pt-24 md:px-8 md:pt-28">
-      <div className="w-full space-y-10">
+    <main className="brand-page min-h-screen px-4 pb-14 pt-20 md:px-7 md:pt-24">
+      <div className="w-full space-y-8">
         <header className="brand-admin-hero">
           <div className="relative z-10 max-w-2xl">
             <p className="brand-admin-eyebrow">ÁREA DE GESTÃO</p>
-            <h1 className="mt-5 text-4xl font-semibold tracking-tight text-[#f1e8d9] sm:text-5xl">
+            <h1 className="mt-4 text-[2rem] font-semibold tracking-tight text-[#f1e8d9] sm:text-[2.7rem]">
               Painel administrativo
             </h1>
-            <p className="mt-4 text-base text-[#b9b6b1]">
+            <p className="mt-3 text-[.9375rem] text-[#b9b6b1]">
               Bem-vindo, <span className="text-[#f1e8d9]">{displayName}</span>. Acompanhe o Portal e acesse as áreas de gestão.
             </p>
           </div>
@@ -131,18 +131,18 @@ export function AdminOverview({
         </header>
 
         <section aria-labelledby="admin-stats-title">
-          <div className="mb-4 flex items-end justify-between gap-4">
+          <div className="mb-3 flex items-end justify-between gap-3">
             <div>
               <p className="brand-admin-section-kicker">VISÃO GERAL</p>
-              <h2 id="admin-stats-title" className="mt-1 text-xl font-semibold text-[#f1e8d9]">O Portal em números</h2>
+              <h2 id="admin-stats-title" className="mt-1 text-lg font-semibold text-[#f1e8d9]">O Portal em números</h2>
             </div>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" aria-busy={loadingStats}>
+          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4" aria-busy={loadingStats}>
             {loadingStats ? (
               Array.from({ length: canViewUserDirectory ? 4 : 3 }, (_, index) => (
                 <div key={index} className="brand-admin-stat" role="status" aria-label="Carregando estatísticas">
                   <div className="brand-skeleton h-4 w-24 rounded" />
-                  <div className="brand-skeleton mt-8 h-9 w-16 rounded" />
+                  <div className="brand-skeleton mt-6 h-8 w-16 rounded" />
                 </div>
               ))
             ) : (
@@ -156,18 +156,18 @@ export function AdminOverview({
           </div>
         </section>
 
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(18rem,1fr)]">
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(16rem,1fr)]">
           {isAdmin && (
             <section aria-labelledby="admin-tools-title" className="brand-admin-panel">
               <p className="brand-admin-section-kicker">ACESSO RÁPIDO</p>
-              <h2 id="admin-tools-title" className="mt-1 text-xl font-semibold text-[#f1e8d9]">Gerenciar o Portal</h2>
-              <p className="mt-2 text-sm text-[#b9b6b1]">Escolha a área que deseja administrar.</p>
-              <div className="mt-6 grid gap-3 sm:grid-cols-2">
+              <h2 id="admin-tools-title" className="mt-1 text-lg font-semibold text-[#f1e8d9]">Gerenciar o Portal</h2>
+              <p className="mt-2 text-[.8125rem] text-[#b9b6b1]">Escolha a área que deseja administrar.</p>
+              <div className="mt-5 grid gap-2.5 sm:grid-cols-2">
                 {managementLinks.filter(({ href }) => canViewUserDirectory || href !== "/admin/users").map(({ href, label, detail, icon: Icon }) => (
                   <Link href={href} key={href} className="brand-admin-link group">
-                    <span className="brand-admin-link-icon"><Icon className="size-5" aria-hidden="true" /></span>
+                    <span className="brand-admin-link-icon"><Icon className="size-[1.125rem]" aria-hidden="true" /></span>
                     <span className="min-w-0 flex-1">
-                      <span className="block font-semibold text-[#f1e8d9]">{label}</span>
+                      <span className="block text-[.9375rem] font-semibold text-[#f1e8d9]">{label}</span>
                       <span className="mt-0.5 block text-xs text-[#b9b6b1]">{detail}</span>
                     </span>
                     <ArrowUpRight className="size-4 shrink-0 text-[#b9b6b1] transition group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-[#ffb03f]" aria-hidden="true" />
@@ -179,8 +179,8 @@ export function AdminOverview({
 
           <section aria-labelledby="admin-account-title" className="brand-admin-panel">
             <p className="brand-admin-section-kicker">SUA CONTA</p>
-            <h2 id="admin-account-title" className="mt-1 text-xl font-semibold text-[#f1e8d9]">Acesso atual</h2>
-            <dl className="mt-6 space-y-5 text-sm">
+            <h2 id="admin-account-title" className="mt-1 text-lg font-semibold text-[#f1e8d9]">Acesso atual</h2>
+            <dl className="mt-5 space-y-4 text-[.8125rem]">
               <div>
                 <dt className="text-[#b9b6b1]">E-mail</dt>
                 <dd className="mt-1 break-all font-medium text-[#f1e8d9]">{email || "—"}</dd>
@@ -210,24 +210,24 @@ export function AdminOverview({
         {isMasterAdmin && (
           <section aria-labelledby="admin-activity-title" className="brand-admin-panel">
             <div className="flex items-center gap-3">
-              <ListChecks className="size-5 text-[#ffb03f]" aria-hidden="true" />
-              <h2 id="admin-activity-title" className="text-xl font-semibold text-[#f1e8d9]">Atividade recente</h2>
+              <ListChecks className="size-[1.125rem] text-[#ffb03f]" aria-hidden="true" />
+              <h2 id="admin-activity-title" className="text-lg font-semibold text-[#f1e8d9]">Atividade recente</h2>
             </div>
             {loadingActivity ? (
-              <div className="mt-6 space-y-3" role="status" aria-label="Carregando atividade recente">
+              <div className="mt-5 space-y-2.5" role="status" aria-label="Carregando atividade recente">
                 {Array.from({ length: 3 }, (_, index) => (
-                  <div key={index} className="brand-skeleton h-14 rounded-lg" />
+                  <div key={index} className="brand-skeleton h-12 rounded-lg" />
                 ))}
               </div>
             ) : activityError ? (
-              <p className="mt-6 text-sm text-[#b9b6b1]">{activityError}</p>
+              <p className="mt-5 text-[.8125rem] text-[#b9b6b1]">{activityError}</p>
             ) : recentActivity.length === 0 ? (
-              <p className="mt-6 text-sm text-[#b9b6b1]">Nenhuma atividade registrada ainda.</p>
+              <p className="mt-5 text-[.8125rem] text-[#b9b6b1]">Nenhuma atividade registrada ainda.</p>
             ) : (
-              <ol className="mt-6 divide-y divide-white/10">
+              <ol className="mt-5 divide-y divide-white/10">
                 {recentActivity.map((log) => (
-                  <li key={log.id} className="flex flex-col gap-2 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
-                    <p className="min-w-0 text-sm text-[#f1e8d9]">
+                  <li key={log.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-5">
+                    <p className="min-w-0 text-[.8125rem] text-[#f1e8d9]">
                       <span className="font-semibold text-[#ffb03f]">{log.actorName || "Usuário"}</span>
                       {" "}{actionLabels[log.action] || log.action}
                       {log.targetName && <span className="text-[#b9b6b1]"> → {log.targetName}</span>}
