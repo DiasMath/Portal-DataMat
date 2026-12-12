@@ -224,18 +224,20 @@ export function AdminOverview({
             ) : recentActivity.length === 0 ? (
               <p className="mt-5 text-[.8125rem] text-[#b9b6b1]">Nenhuma atividade registrada ainda.</p>
             ) : (
-              <ol className="mt-5 divide-y divide-white/10">
-                {recentActivity.map((log) => (
-                  <li key={log.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-5">
-                    <p className="min-w-0 text-[.8125rem] text-[#f1e8d9]">
-                      <span className="font-semibold text-[#ffb03f]">{log.actorName || "Usuário"}</span>
-                      {" "}{actionLabels[log.action] || log.action}
-                      {log.targetName && <span className="text-[#b9b6b1]"> → {log.targetName}</span>}
-                    </p>
-                    <time className="shrink-0 text-xs text-[#b9b6b1]">{formatActivityDate(log.createdAt)}</time>
-                  </li>
-                ))}
-              </ol>
+              <div className="mt-5 max-h-72 overflow-y-auto overscroll-contain pr-2" role="region" aria-labelledby="admin-activity-title" tabIndex={0}>
+                <ol className="divide-y divide-white/10">
+                  {recentActivity.map((log) => (
+                    <li key={log.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-5">
+                      <p className="min-w-0 text-[.8125rem] text-[#f1e8d9]">
+                        <span className="font-semibold text-[#ffb03f]">{log.actorName || "Usuário"}</span>
+                        {" "}{actionLabels[log.action] || log.action}
+                        {log.targetName && <span className="text-[#b9b6b1]"> → {log.targetName}</span>}
+                      </p>
+                      <time className="shrink-0 text-xs text-[#b9b6b1]">{formatActivityDate(log.createdAt)}</time>
+                    </li>
+                  ))}
+                </ol>
+              </div>
             )}
           </section>
         )}
