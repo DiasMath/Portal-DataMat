@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamicImport from "next/dynamic";
 import { useParams } from "next/navigation";
 import type { Embed, IEmbedConfiguration, Report } from "powerbi-client";
-import { BackgroundType, DisplayOption, LayoutType, PageSizeType, TokenType, type ICustomPageSize } from "powerbi-models";
+import { DisplayOption, LayoutType, PageSizeType, TokenType, type ICustomPageSize } from "powerbi-models";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { useAuth } from "@/contexts/AuthContext";
 import { canSeeCatalogItem } from "@/lib/catalog-access";
@@ -65,7 +65,6 @@ function ResponsiveReport() {
           ...(data.displayMode === "fitWidth" ? { pageView: "fitToWidth" as const } : {}),
           settings: {
             layoutType: LayoutType.Master,
-            background: BackgroundType.Transparent,
             panes: { pageNavigation: { visible: false }, filters: { visible: true, expanded: false } },
             bars: { actionBar: { visible: false }, statusBar: { visible: false } },
           },
