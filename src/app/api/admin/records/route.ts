@@ -11,7 +11,7 @@ const collections = new Set<Collection>(["users", "companies", "dashboards", "re
 const fields: Record<Collection, string[]> = {
   users: ["displayName", "companyId", "role", "authorized", "defaultDashboardId", "permissions"],
   companies: ["name", "pbiGroupId", "description", "logoDataUrl", "active"],
-  dashboards: ["name", "companyId", "pbiReportId", "description", "active", "isDefault"],
+  dashboards: ["name", "companyId", "pbiReportId", "description", "active", "isDefault", "displayMode"],
   resources: ["name", "companyId", "url", "description", "type", "active"],
 };
 
@@ -35,6 +35,7 @@ function validData(collection: Collection, data: Record<string, unknown>): boole
     }
   }
   if (data.role !== undefined && !["user", "admin", "master_admin"].includes(data.role as string)) return false;
+  if (collection === "dashboards" && data.displayMode !== undefined && !["auto", "fillViewport", "fitWidth"].includes(data.displayMode as string)) return false;
   if (["name", "pbiGroupId", "pbiReportId", "url"].some((key) =>
     key in data && (typeof data[key] !== "string" || !(data[key] as string).trim()))) return false;
   if ("companyId" in data && data.companyId !== null &&
@@ -100,7 +101,7 @@ async function mutate(request: NextRequest, operation: Operation) {
     }
     if (operation === "POST") {
       const required = collection === "companies" ? ["name", "pbiGroupId"]
-        : collection === "dashboards" ? ["name", "companyId", "pbiReportId"]
+        : collection === "dashboards" ? ["name", "companyId", "pbiReportId", "displayMode"]
           : ["name", "companyId", "url"];
       if (required.some((key) => typeof changes[key] !== "string" || !(changes[key] as string).trim())) {
         return NextResponse.json({ error: "Campos obrigatórios ausentes" }, { status: 400 });

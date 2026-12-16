@@ -30,14 +30,6 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
-import {
-  collection,
-  getDocs,
-  query,
-  orderBy,
-  doc,
-} from "firebase/firestore";
-import { db } from "@/lib/firebase";
 import { fetchAdminRecords, mutateAdminRecord } from "@/lib/admin-records-client";
 import { Plus, Edit, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -50,6 +42,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useAuth } from "@/contexts/AuthContext";
+import { resolveDashboardDisplayMode, type DashboardDisplayMode } from "@/lib/powerbi-display-mode";
 
 interface Company {
   id: string;
@@ -64,6 +57,7 @@ interface Dashboard {
   pbiReportId: string;
   active: boolean;
   isDefault: boolean;
+  displayMode: DashboardDisplayMode;
 }
 
 export default function DashboardsManagementPage() {
@@ -77,7 +71,6 @@ export default function DashboardsManagementPage() {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmMode, setConfirmMode] = useState<"toggleActive" | "delete" | null>(null);
   const [targetDashboard, setTargetDashboard] = useState<Dashboard | null>(null);
-  const [confirmName, setConfirmName] = useState("");
 
   // Filter state
   const [companyFilter, setCompanyFilter] = useState("all");
@@ -97,6 +90,7 @@ export default function DashboardsManagementPage() {
       pbiReportId: data.pbiReportId ?? "",
       active: data.active ?? true,
       isDefault: data.isDefault ?? false,
+      displayMode: resolveDashboardDisplayMode(data.displayMode),
     } as Dashboard;
   }), [dashboardsSource.documents]);
   const loading = dashboardsSource.loading;
@@ -108,6 +102,7 @@ export default function DashboardsManagementPage() {
     description: "",
     active: true,
     isDefault: false,
+    displayMode: "" as DashboardDisplayMode | "",
   });
 
   // TRAVA DE SEGURANÇA COM REDIRECIONAMENTO: 
@@ -146,8 +141,8 @@ export default function DashboardsManagementPage() {
   const handleCreateDashboard = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!formData.name || !formData.companyId || !formData.pbiReportId) {
-      toast.error("Nome, Empresa e pbiReportId são obrigatórios.");
+    if (!formData.name || !formData.companyId || !formData.pbiReportId || !formData.displayMode) {
+      toast.error("Nome, empresa, ReportId e exibição são obrigatórios.");
       return;
     }
 
@@ -167,6 +162,7 @@ export default function DashboardsManagementPage() {
         description: formData.description || null,
         active: formData.active,
         isDefault: formData.isDefault,
+        displayMode: formData.displayMode,
       } });
 
       toast.success("Dashboard criado com sucesso.");
@@ -178,6 +174,7 @@ export default function DashboardsManagementPage() {
         description: "",
         active: true,
         isDefault: false,
+        displayMode: "",
       });
       await fetchCompaniesAndDashboards();
     } catch (error) {
@@ -193,6 +190,7 @@ export default function DashboardsManagementPage() {
     description: "",
     active: true,
     isDefault: false,
+    displayMode: "auto" as DashboardDisplayMode,
   });
 
   const handleOpenEdit = (dashboard: Dashboard) => {
@@ -204,6 +202,7 @@ export default function DashboardsManagementPage() {
       description: dashboard.description ?? "",
       active: dashboard.active,
       isDefault: dashboard.isDefault,
+      displayMode: dashboard.displayMode,
     });
     setShowEditModal(true);
   };
@@ -220,6 +219,7 @@ export default function DashboardsManagementPage() {
         description: editFormData.description || null,
         active: editFormData.active,
         isDefault: editFormData.isDefault,
+        displayMode: editFormData.displayMode,
       } });
       toast.success("Dashboard atualizado com sucesso.");
       setShowEditModal(false);
@@ -400,6 +400,19 @@ export default function DashboardsManagementPage() {
                           }
                           placeholder="Descrição opcional do dashboard"
                         />
+                      </div>
+
+                      <div className="space-y-2">
+                        <Label htmlFor="displayMode">Exibição do relatório</Label>
+                        <Select value={formData.displayMode} onValueChange={(value: DashboardDisplayMode) => setFormData({ ...formData, displayMode: value })}>
+                          <SelectTrigger id="displayMode"><SelectValue placeholder="Escolha o modo do relatório" /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="auto">Automático por página (recomendado)</SelectItem>
+                            <SelectItem value="fillViewport">Sem rolagem vertical · preencher a tela</SelectItem>
+                            <SelectItem value="fitWidth">Com rolagem vertical · ajustar à largura</SelectItem>
+                          </SelectContent>
+                        </Select>
+                        <p className="text-xs text-muted-foreground">No automático, páginas altas mantêm a rolagem; as demais preenchem a tela. Os modos manuais substituem essa escolha.</p>
                       </div>
 
                       <div className="flex items-center space-x-2">
@@ -671,6 +684,19 @@ export default function DashboardsManagementPage() {
                   })
                 }
               />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="edit-displayMode">Exibição do relatório</Label>
+              <Select value={editFormData.displayMode} onValueChange={(value: DashboardDisplayMode) => setEditFormData({ ...editFormData, displayMode: value })}>
+                <SelectTrigger id="edit-displayMode"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="auto">Automático por página (recomendado)</SelectItem>
+                  <SelectItem value="fillViewport">Sem rolagem vertical · preencher a tela</SelectItem>
+                  <SelectItem value="fitWidth">Com rolagem vertical · ajustar à largura</SelectItem>
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">Selecione o comportamento de cada relatório publicado.</p>
             </div>
 
             <div className="flex items-center space-x-2">
