@@ -14,7 +14,7 @@ export function Header() {
   const { user, userData } = useAuth();
   const pathname = usePathname();
   const branded = isPortalBrandPath(pathname) || pathname.startsWith('/studio') || pathname.startsWith('/crm');
-  const embeddedDashboard = /^\/dashboard\/[^/]+\/[^/]+\/?$/.test(pathname);
+  const embeddedDashboard = /^\/dashboard\/[^/]+\/[^/]+(?:\/responsive-preview)?\/?$/.test(pathname);
 
   if (branded) {
     const modules: Array<{ module: PortalModule; href: string; label: string; icon: typeof Menu }> = [
