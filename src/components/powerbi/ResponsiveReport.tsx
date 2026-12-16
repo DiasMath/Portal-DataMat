@@ -38,6 +38,7 @@ function ResponsiveReport() {
   const [frameColor, setFrameColor] = useState(DEFAULT_FRAME_COLOR);
   const [frameWidth, setFrameWidth] = useState(DEFAULT_FRAME_WIDTH);
   const reportRef = useRef<Report | null>(null);
+  const layoutRef = useRef<LayoutType>(LayoutType.Master);
   const currentPage = pages.find((page) => page.name === activePage);
   const regularPage = Boolean(currentPage?.width && currentPage.height && currentPage.height / currentPage.width <= MAX_FILL_HEIGHT_TO_WIDTH);
 
@@ -53,6 +54,7 @@ function ResponsiveReport() {
         setDisplayMode(data.displayMode);
         setFrameColor(resolveFrameColor(data.frameColor));
         setFrameWidth(resolveFrameWidth(data.frameWidth));
+        layoutRef.current = LayoutType.Master;
         setReady(false);
         setConfig({
           type: "report",
@@ -79,9 +81,11 @@ function ResponsiveReport() {
     if (!ready || !reportRef.current || displayMode !== "fillViewport" || !currentPage) return;
     const report = reportRef.current;
     if (regularPage || !currentPage.width || !currentPage.height) {
+      if (layoutRef.current === LayoutType.Master) return;
       void report.switchLayout(LayoutType.Master).catch(() => {
         setError("Não foi possível ajustar a página do Power BI.");
       });
+      layoutRef.current = LayoutType.Master;
       return;
     }
     void report.updateSettings({
@@ -91,6 +95,8 @@ function ResponsiveReport() {
         pageSize: { type: PageSizeType.Custom, width: currentPage.width, height: currentPage.height } as ICustomPageSize,
         pagesLayout: {},
       },
+    }).then(() => {
+      layoutRef.current = LayoutType.Custom;
     }).catch(() => {
       void report.switchLayout(LayoutType.Master);
       setError("Não foi possível ajustar a página alta do Power BI.");
