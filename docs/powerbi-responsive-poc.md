@@ -1,14 +1,14 @@
 # Exibição de dashboards Power BI
 
-A rota `/dashboard/[companyId]/[dashboardId]` usa o mesmo componente para todos os relatórios. No cadastro ou edição de cada dashboard, escolha **automático por página**, **preencher a tela** ou **ajustar à largura**. Dashboards antigos sem essa configuração entram no modo automático. A rota `/responsive-preview` permanece como alias. O Portal usa a incorporação autenticada existente: Firebase autentica o usuário e o backend emite um token Embed para o Power BI.
+A rota `/dashboard/[companyId]/[dashboardId]` usa o mesmo componente para todos os relatórios. No cadastro ou edição, escolha **Preencher a tela** (padrão) ou **Tamanho original do Power BI** para o dashboard inteiro. Registros antigos sem modo definido, ou com o valor legado `auto`, usam **Preencher a tela**. A rota `/responsive-preview` permanece como alias. O Portal usa a incorporação autenticada existente: Firebase autentica o usuário e o backend emite um token Embed para o Power BI.
 
 ## Como funciona
 
 - As páginas permanecem como foram publicadas no Power BI: mesmos visuais, filtros e navegação. Nenhum visual é movido individualmente.
-- Um `ResizeObserver` mede a área real disponível. O Power BI ajusta a página à largura. No automático, a altura publicada da página é comparada à altura da janela: se couber, ela preenche a janela via `scaleY()`; se não couber, permanece com o ajuste à largura e a rolagem do Power BI. Os modos manuais substituem essa escolha. A navbar compacta cobre a faixa de avaliação no relatório testado.
-- Ao preencher a tela, o painel de filtros nativo fica oculto para evitar faixa branca lateral; os filtros desenhados no relatório continuam acessíveis. Ao ajustar à largura, o painel nativo fica disponível. A troca automática por página atualiza o painel sem recriar o embed.
-- Os controles permitem alternar entre preencher a tela e ajustar à largura, além de navegar pelas páginas do relatório. A navegação mantém o mesmo embed e o estado dos filtros. A troca de modo recria o embed.
-- A API de embed devolve o modo salvo no cadastro, junto do token de visualização. Todos os relatórios abrem na página ativa definida no Power BI. As dimensões das páginas vêm de `getPages().defaultSize`; se faltarem, o automático mantém o ajuste à largura. Não há perfil ou identificador especial para qualquer relatório.
+- Um `ResizeObserver` mede a área real disponível. Em **Preencher a tela**, páginas com proporção de até 4:3 ocupam a altura e a largura via `scaleY()`. Páginas mais altas, desenhadas para rolagem vertical, ficam com o ajuste à largura e a rolagem nativa do Power BI. Em **Tamanho original**, nenhuma página recebe a transformação vertical. A navbar compacta cobre a faixa de avaliação no relatório testado.
+- Ao preencher a tela, o painel de filtros nativo fica oculto para evitar faixa branca lateral; os filtros desenhados no relatório continuam acessíveis. Ao ajustar à largura, o painel nativo fica disponível. A mudança de página atualiza esse painel sem recriar o embed.
+- O menu de exibição da visualização foi removido. A navegação interna do relatório continua no Power BI; o modo é escolhido no cadastro do dashboard.
+- A API de embed devolve o modo salvo no cadastro, junto do token de visualização. Todos os relatórios abrem na página ativa definida no Power BI. As dimensões das páginas vêm de `getPages().defaultSize`; se faltarem, a página permanece no ajuste à largura. Não há perfil ou identificador especial para qualquer relatório.
 
 ## Teste no navegador
 
@@ -36,7 +36,7 @@ O aviso `[Violation] Permissions policy violation: unload is not allowed in this
 - O lint dos arquivos alterados passou sem avisos. O lint geral terminou com 139 avisos em outras áreas e nenhum erro.
 - A API que entrega o Embed Token já exige sessão e permissão para o dashboard e emite token de visualização com resposta `private, no-store`. A prévia usa essa mesma API; nenhum segredo foi adicionado aos arquivos da prévia.
 - `npm run test:firestore-rules` não pôde rodar: o emulador Firestore não estava ativo na porta 8080 e a tentativa de iniciá-lo não concluiu neste ambiente. As regras do Firestore não foram alteradas por esta prova de conceito.
-- A rota principal usa o componente configurável em todos os dashboards. A detecção automática usa a altura da página publicada; visuais com rolagem interna própria podem precisar de escolha manual. Outros relatórios ainda exigem validação visual conforme forem publicados ou editados.
+- A rota principal usa o componente configurável em todos os dashboards. A classificação usa a proporção publicada da página, pois o iframe do Power BI não expõe sua rolagem interna ao Portal. Visuais com rolagem interna própria ou páginas com formato incomum exigem validação visual; nesse caso, o dashboard inteiro pode usar **Tamanho original do Power BI**.
 
 ## Limites para decidir o uso
 
