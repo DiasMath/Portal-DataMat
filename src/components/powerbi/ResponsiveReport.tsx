@@ -11,7 +11,6 @@ import { useAuth } from "@/contexts/AuthContext";
 import { canSeeCatalogItem } from "@/lib/catalog-access";
 import { BrandLoadingGate } from "@/components/brand/BrandLoadingGate";
 import { MobileLandscapePrompt } from "@/components/powerbi/MobileLandscapePrompt";
-import finOverviewProfile from "@/lib/powerbi-profiles/fin-overview.json";
 import type { DashboardDisplayMode } from "@/lib/powerbi-display-mode";
 
 const PowerBIEmbed = dynamicImport(
@@ -28,7 +27,6 @@ type ReportPage = { name: string; displayName: string; width: number; height: nu
 const EVALUATION_STRIP_HEIGHT = 40;
 const DEFAULT_PAGE_WIDTH = 1600;
 const DEFAULT_PAGE_HEIGHT = 900;
-const AUTO_OVERFLOW_TOLERANCE = 1.1;
 
 function ResponsiveReport() {
   const { userData } = useAuth();
@@ -55,7 +53,7 @@ function ResponsiveReport() {
   const scaleX = containerSize.width / sourceWidth;
   const fittedHeight = containerSize.width * sourceHeight / sourceWidth + EVALUATION_STRIP_HEIGHT;
   const scaleY = containerSize.height / fittedHeight;
-  const autoStretch = containerSize.height > 0 && fittedHeight <= containerSize.height * AUTO_OVERFLOW_TOLERANCE;
+  const autoStretch = Boolean(currentPage) && containerSize.height > 0 && fittedHeight <= containerSize.height;
   const stretched = manualStretch ?? (displayMode === "fillViewport" || (displayMode === "auto" && autoStretch));
 
   useEffect(() => {
@@ -124,10 +122,7 @@ function ResponsiveReport() {
         height: page.defaultSize?.height || DEFAULT_PAGE_HEIGHT,
       })));
       const publishedPage = await report.getActivePage();
-      const finOverview = companyId === finOverviewProfile.companyId && dashboardId === finOverviewProfile.dashboardId
-        ? available.find((page) => page.name === finOverviewProfile.pageName)
-        : undefined;
-      const target = available.find((page) => page.name === targetPageRef.current) ?? finOverview ?? publishedPage ?? available[0];
+      const target = available.find((page) => page.name === targetPageRef.current) ?? publishedPage ?? available[0];
       if (target) {
         if (target.name !== publishedPage?.name) await report.setPage(target.name);
         setActivePage(target.name);
@@ -139,7 +134,7 @@ function ResponsiveReport() {
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Não foi possível identificar os visuais.");
     }
-  }, [companyId, dashboardId]);
+  }, []);
 
   const reopen = useCallback((pageName: string, shouldStretch: boolean) => {
     targetPageRef.current = pageName;

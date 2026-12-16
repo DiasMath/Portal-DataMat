@@ -5,10 +5,10 @@ A rota `/dashboard/[companyId]/[dashboardId]` usa o mesmo componente para todos 
 ## Como funciona
 
 - As páginas permanecem como foram publicadas no Power BI: mesmos visuais, filtros e navegação. Nenhum visual é movido individualmente.
-- Um `ResizeObserver` mede a área real disponível. O Power BI ajusta a página à largura. No automático, a altura publicada da página é comparada à altura da janela, com tolerância de 10%: páginas altas mantêm o ajuste à largura e a rolagem interna do Power BI; as demais preenchem a janela via `scaleY()`. Os modos manuais substituem essa escolha. A navbar compacta cobre a faixa de avaliação no relatório testado.
+- Um `ResizeObserver` mede a área real disponível. O Power BI ajusta a página à largura. No automático, a altura publicada da página é comparada à altura da janela: se couber, ela preenche a janela via `scaleY()`; se não couber, permanece com o ajuste à largura e a rolagem do Power BI. Os modos manuais substituem essa escolha. A navbar compacta cobre a faixa de avaliação no relatório testado.
 - Ao preencher a tela, o painel de filtros nativo fica oculto para evitar faixa branca lateral; os filtros desenhados no relatório continuam acessíveis. Ao ajustar à largura, o painel nativo fica disponível. A troca automática por página atualiza o painel sem recriar o embed.
 - Os controles permitem alternar entre preencher a tela e ajustar à largura, além de navegar pelas páginas do relatório. A navegação mantém o mesmo embed e o estado dos filtros. A troca de modo recria o embed.
-- A API de embed devolve o modo salvo no cadastro, junto do token de visualização. `src/lib/powerbi-profiles/fin-overview.json` identifica apenas a FIN | Overview para manter essa página como abertura do relatório previamente validado. Os demais relatórios abrem na página definida no Power BI. As dimensões das páginas vêm de `getPages().defaultSize`.
+- A API de embed devolve o modo salvo no cadastro, junto do token de visualização. Todos os relatórios abrem na página ativa definida no Power BI. As dimensões das páginas vêm de `getPages().defaultSize`; não há perfil ou identificador especial para qualquer relatório.
 
 ## Teste no navegador
 
@@ -18,7 +18,7 @@ A rota `/dashboard/[companyId]/[dashboardId]` usa o mesmo componente para todos 
 | 1366 × 768 px | 0,71× / 1,13× | Relatório completo, sem faixa lateral nem rolagem da página. |
 | 1920 × 1080 px | 1,00× / 1,15× | Relatório completo, sem faixa lateral nem rolagem da página. |
 
-Nas três larguras, a página e o iframe ocuparam a largura da janela sem rolagem do documento. Um clique no gráfico alterou os outros indicadores e gerou o evento de seleção. Em 1366 × 768, o painel de filtros abriu, o ano foi alterado e restaurado, e o painel fechou. Após adicionar a escala por página, a Home e a FIN | Overview preencheram a janela em 1366 × 768; a navegação entre elas e para outra página do relatório funcionou sem recriar o embed. A navbar cobriu a faixa cinza de avaliação nas capturas.
+Nas três larguras, a página e o iframe ocuparam a largura da janela sem rolagem do documento. Um clique no gráfico alterou os outros indicadores e gerou o evento de seleção. Em 1366 × 768, o painel de filtros abriu, o ano foi alterado e restaurado, e o painel fechou. Após adicionar a escala por página, as páginas curtas testadas preencheram a janela em 1366 × 768; a navegação entre elas e para outra página do relatório funcionou sem recriar o embed. A navbar cobriu a faixa cinza de avaliação nas capturas.
 
 Capturas com dados reais ficaram fora do Git em `outputs/powerbi-responsive-poc-notebook-compacto.jpg`, `outputs/powerbi-responsive-poc-notebook.jpg` e `outputs/powerbi-responsive-poc-monitor.jpg`.
 
