@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamicImport from "next/dynamic";
 import { useParams } from "next/navigation";
 import type { Embed, IEmbedConfiguration, Report } from "powerbi-client";
-import { BackgroundType, DisplayOption, LayoutType, TokenType } from "powerbi-models";
+import { BackgroundType, DisplayOption, LayoutType, PageSizeType, TokenType, type ICustomPageSize } from "powerbi-models";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { useAuth } from "@/contexts/AuthContext";
 import { canSeeCatalogItem } from "@/lib/catalog-access";
@@ -40,7 +40,6 @@ function ResponsiveReport() {
   const reportRef = useRef<Report | null>(null);
   const currentPage = pages.find((page) => page.name === activePage);
   const regularPage = Boolean(currentPage?.width && currentPage.height && currentPage.height / currentPage.width <= MAX_FILL_HEIGHT_TO_WIDTH);
-  const fitPage = displayMode === "fillViewport" && regularPage;
 
   useEffect(() => {
     if (!permitted) return;
@@ -61,11 +60,11 @@ function ResponsiveReport() {
           accessToken: data.accessToken,
           embedUrl: data.embedUrl,
           id: data.embedReportId,
+          ...(data.displayMode === "fitWidth" ? { pageView: "fitToWidth" as const } : {}),
           settings: {
-            layoutType: LayoutType.Custom,
-            customLayout: { displayOption: data.displayMode === "fillViewport" ? DisplayOption.FitToPage : DisplayOption.FitToWidth },
+            layoutType: LayoutType.Master,
             background: BackgroundType.Transparent,
-            panes: { pageNavigation: { visible: false }, filters: { visible: true, expanded: true } },
+            panes: { pageNavigation: { visible: false }, filters: { visible: true, expanded: false } },
             bars: { actionBar: { visible: false }, statusBar: { visible: false } },
           },
         });
@@ -77,14 +76,26 @@ function ResponsiveReport() {
   }, [companyId, dashboardId, permitted]);
 
   useEffect(() => {
-    if (!ready || !reportRef.current) return;
-    void reportRef.current.updateSettings({
+    if (!ready || !reportRef.current || displayMode !== "fillViewport" || !currentPage) return;
+    const report = reportRef.current;
+    if (regularPage || !currentPage.width || !currentPage.height) {
+      void report.switchLayout(LayoutType.Master).catch(() => {
+        setError("Não foi possível ajustar a página do Power BI.");
+      });
+      return;
+    }
+    void report.updateSettings({
       layoutType: LayoutType.Custom,
-      customLayout: { displayOption: fitPage ? DisplayOption.FitToPage : DisplayOption.FitToWidth },
+      customLayout: {
+        displayOption: DisplayOption.FitToWidth,
+        pageSize: { type: PageSizeType.Custom, width: currentPage.width, height: currentPage.height } as ICustomPageSize,
+        pagesLayout: {},
+      },
     }).catch(() => {
-      setError("Não foi possível ajustar a página do Power BI.");
+      void report.switchLayout(LayoutType.Master);
+      setError("Não foi possível ajustar a página alta do Power BI.");
     });
-  }, [fitPage, activePage, ready]);
+  }, [activePage, currentPage, displayMode, ready, regularPage]);
 
   const onLoaded = useCallback(async (_event?: unknown, embedded?: Embed) => {
     const report = (embedded ?? reportRef.current) as Report | null;

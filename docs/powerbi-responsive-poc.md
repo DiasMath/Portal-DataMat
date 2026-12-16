@@ -4,10 +4,10 @@ A rota `/dashboard/[companyId]/[dashboardId]` incorpora todos os relatórios com
 
 ## Ajuste e aparência
 
-- **Ajustar à tela sem deformar** é o padrão para dashboards novos e antigos sem configuração. Páginas comuns são ajustadas proporcionalmente pelo Power BI (`FitToPage`). Os rótulos, círculos e gráficos mantêm suas proporções. Se a proporção da página for diferente da janela, pode restar espaço ao redor dela.
-- **Tamanho original do Power BI** mantém `FitToWidth`. Páginas publicadas com proporção mais alta que 4:3 também mantêm `FitToWidth` e a rolagem vertical do próprio Power BI. A API do embed não expõe a rolagem interna da página; a proporção publicada é o critério disponível para identificá-las. Páginas de desenho incomum precisam de conferência visual.
+- **Ajustar à tela sem deformar** é o padrão para dashboards novos e antigos sem configuração. Páginas comuns usam o layout original do relatório, ajustado proporcionalmente pelo Power BI. Os rótulos, círculos e gráficos mantêm suas proporções. Se a proporção da página for diferente da janela, pode restar espaço ao redor dela.
+- **Tamanho original do Power BI** mantém `FitToWidth`. Páginas publicadas com proporção mais alta que 4:3 também usam o ajuste à largura e a rolagem vertical do próprio Power BI. Nesse caso, o layout customizado usa as dimensões publicadas da página e não altera os visuais. A API do embed não expõe a rolagem interna da página; a proporção publicada é o critério disponível para identificá-las. Páginas de desenho incomum precisam de conferência visual.
 - O fundo externo da incorporação é transparente. O mesmo tom escolhido no cadastro preenche o entorno e as duas laterais, dando continuidade visual. A largura é única para ambos os lados (0 a 48 px, 12 px por padrão). A cor padrão é `#071b3a`. A seleção é manual; o Portal não lê pixels nem identifica automaticamente as cores de um iframe de outra origem.
-- O painel nativo de filtros do Power BI fica visível e expandido à direita em todos os modos. Os filtros e a navegação interna do relatório continuam sob controle do Power BI. Trocar de página atualiza o ajuste sem recriar o relatório.
+- O painel nativo de filtros do Power BI fica visível, porém recolhido, à direita em todos os modos. Os filtros e a navegação interna do relatório continuam sob controle do Power BI. Trocar de página atualiza o ajuste sem recriar o relatório.
 - O ajuste proporcional, a transparência e o painel de filtros usam opções oficiais do SDK. Não há `scaleY`, esticamento CSS nem tratamento especial para um relatório específico.
 
 ## Validação
