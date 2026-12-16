@@ -1,19 +1,19 @@
 # Exibição dos dashboards Power BI
 
-A rota `/dashboard/[companyId]/[dashboardId]` incorpora todos os relatórios com a mesma implementação. O cadastro do dashboard define o modo de exibição, a cor de fundo e a largura das duas laterais. A rota `/responsive-preview` permanece como alias. A autenticação Firebase e a emissão do token Embed continuam no backend.
+A rota `/dashboard/[companyId]/[dashboardId]` incorpora todos os relatórios com a mesma implementação. O cadastro do dashboard define o modo de exibição, a cor de fundo e a largura das duas faixas laterais. A autenticação Firebase e a emissão do token Embed continuam no backend.
 
 ## Ajuste e aparência
 
-- **Ajustar à tela sem deformar** é o padrão para dashboards novos e antigos sem configuração. Páginas comuns usam o layout original do relatório, ajustado proporcionalmente pelo Power BI. Os rótulos, círculos e gráficos mantêm suas proporções. Se a proporção da página for diferente da janela, pode restar espaço ao redor dela.
-- **Tamanho original do Power BI** mantém `FitToWidth`. Páginas publicadas com proporção mais alta que 4:3 também usam o ajuste à largura e a rolagem vertical do próprio Power BI. Nesse caso, o layout customizado usa as dimensões publicadas da página e não altera os visuais. A API do embed não expõe a rolagem interna da página; a proporção publicada é o critério disponível para identificá-las. Páginas de desenho incomum precisam de conferência visual.
-- O mesmo tom escolhido no cadastro preenche o entorno e as duas laterais. A largura é única para ambos os lados (0 a 48 px, 12 px por padrão). A cor padrão é `#071b3a`. O fundo da própria página continua sendo o publicado no Power BI; a escolha de cor no Portal não altera os gráficos, o papel de parede ou a página dentro do iframe.
-- O painel nativo de filtros do Power BI fica visível, porém recolhido, à direita em todos os modos. Os filtros e a navegação interna do relatório continuam sob controle do Power BI. Trocar de página atualiza o ajuste sem recriar o relatório.
-- O ajuste proporcional e o painel de filtros usam opções oficiais do SDK. Não há `scaleY`, esticamento CSS nem tratamento especial para um relatório específico.
+- **Preencher a tela** é o padrão para dashboards novos e antigos sem configuração. Páginas comuns usam `FitToWidth` do Power BI e recebem um ajuste vertical no contêiner para ocupar a altura da janela. Páginas publicadas com proporção mais alta que 4:3 mantêm apenas o ajuste à largura e a rolagem vertical do Power BI. A proporção publicada é o critério disponível para identificá-las, pois o iframe não expõe a própria rolagem ao Portal.
+- **Tamanho original do Power BI** mantém `FitToWidth` sem o ajuste vertical em todas as páginas do dashboard.
+- O mesmo tom escolhido no cadastro preenche o entorno e as duas faixas laterais, com largura de 0 a 48 px em cada lado (12 px por padrão). A cor padrão é `#071b3a`. A escolha de cor no Portal não altera os gráficos nem o fundo salvo dentro da página Power BI.
+- O painel nativo de filtros fica visível, porém recolhido, à direita. Os filtros e a navegação interna continuam sob controle do Power BI.
+- O preenchimento vertical pode alongar fontes, círculos e gráficos quando a proporção da página difere da janela. As faixas laterais melhoram a composição visual, mas não corrigem essa distorção. Para preservar proporções, selecionar **Tamanho original do Power BI**.
 
-## Validação
+## Conferência visual
 
-Conferir no navegador com um dashboard real: página sem rolagem, página alta com rolagem, navegação entre elas, filtros do painel direito, troca de período, rótulos legíveis e continuidade da cor lateral em notebook e monitor. A largura das faixas deve ser igual dos dois lados. O DevTools do Brave pode emular DPR 2 por padrão e produzir um iframe Power BI com metade da largura CSS; para comparar janelas, usar DPR 1 ou uma janela real.
+Conferir no navegador com um dashboard real: página comum sem faixas claras acima ou abaixo, página alta com rolagem, navegação entre elas, painel de filtros inicialmente recolhido, troca de período e legibilidade dos rótulos em notebook e monitor. Ao expandir os filtros, o Power BI pode mudar a largura interna do relatório sem expor essa medida ao Portal.
 
-O aviso `[Violation] Permissions policy violation: unload is not allowed in this document` é emitido pelo script dentro do iframe Power BI. Em verificações anteriores, não impediu a renderização ou as interações.
+O DevTools do Brave pode emular DPR 2 por padrão e produzir um iframe Power BI com metade da largura CSS; para comparar janelas, usar DPR 1 ou uma janela real. O aviso `[Violation] Permissions policy violation: unload is not allowed in this document` é emitido pelo script dentro do iframe Power BI e não impediu interações em verificações anteriores.
 
-Referências: [layout e escala do Power BI Embedded](https://learn.microsoft.com/en-us/javascript/api/overview/powerbi/custom-layout) e [fundo transparente e painel de filtros](https://learn.microsoft.com/en-us/javascript/api/overview/powerbi/configure-report-settings).
+Referência: [configuração do painel de filtros na incorporação](https://learn.microsoft.com/en-us/javascript/api/overview/powerbi/configure-report-settings).

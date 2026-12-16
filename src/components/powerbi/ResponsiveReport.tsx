@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamicImport from "next/dynamic";
 import { useParams } from "next/navigation";
 import type { Embed, IEmbedConfiguration, Report } from "powerbi-client";
-import { DisplayOption, LayoutType, PageSizeType, TokenType, type ICustomPageSize } from "powerbi-models";
+import { LayoutType, TokenType } from "powerbi-models";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { useAuth } from "@/contexts/AuthContext";
 import { canSeeCatalogItem } from "@/lib/catalog-access";
@@ -24,6 +24,10 @@ type ReportPage = { name: string; width: number; height: number };
 // Power BI does not expose the inner scroll position of its cross-origin iframe.
 // Pages designed taller than 4:3 keep Power BI's native width fit and scrolling.
 const MAX_FILL_HEIGHT_TO_WIDTH = 0.75;
+const COLLAPSED_FILTER_WIDTH = 36;
+const EVALUATION_STRIP_HEIGHT = 40;
+const DEFAULT_PAGE_WIDTH = 1600;
+const DEFAULT_PAGE_HEIGHT = 900;
 
 function ResponsiveReport() {
   const { userData } = useAuth();
@@ -37,10 +41,26 @@ function ResponsiveReport() {
   const [displayMode, setDisplayMode] = useState<DashboardDisplayMode>("fillViewport");
   const [frameColor, setFrameColor] = useState(DEFAULT_FRAME_COLOR);
   const [frameWidth, setFrameWidth] = useState(DEFAULT_FRAME_WIDTH);
+  const [reportArea, setReportArea] = useState({ width: 0, height: 0 });
+  const reportAreaRef = useRef<HTMLDivElement>(null);
   const reportRef = useRef<Report | null>(null);
-  const layoutRef = useRef<LayoutType>(LayoutType.Master);
   const currentPage = pages.find((page) => page.name === activePage);
   const regularPage = Boolean(currentPage?.width && currentPage.height && currentPage.height / currentPage.width <= MAX_FILL_HEIGHT_TO_WIDTH);
+  const sourceWidth = currentPage?.width || DEFAULT_PAGE_WIDTH;
+  const sourceHeight = currentPage?.height || DEFAULT_PAGE_HEIGHT;
+  const fittedHeight = Math.max(0, reportArea.width - COLLAPSED_FILTER_WIDTH) * sourceHeight / sourceWidth + EVALUATION_STRIP_HEIGHT;
+  const scaleY = fittedHeight > 0 ? reportArea.height / fittedHeight : 1;
+  const stretched = displayMode === "fillViewport" && regularPage && reportArea.height > 0;
+
+  useEffect(() => {
+    const element = reportAreaRef.current;
+    if (!element) return;
+    const measure = () => setReportArea({ width: element.clientWidth, height: element.clientHeight });
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    measure();
+    return () => observer.disconnect();
+  }, [config]);
 
   useEffect(() => {
     if (!permitted) return;
@@ -54,7 +74,6 @@ function ResponsiveReport() {
         setDisplayMode(data.displayMode);
         setFrameColor(resolveFrameColor(data.frameColor));
         setFrameWidth(resolveFrameWidth(data.frameWidth));
-        layoutRef.current = LayoutType.Master;
         setReady(false);
         setConfig({
           type: "report",
@@ -62,7 +81,7 @@ function ResponsiveReport() {
           accessToken: data.accessToken,
           embedUrl: data.embedUrl,
           id: data.embedReportId,
-          ...(data.displayMode === "fitWidth" ? { pageView: "fitToWidth" as const } : {}),
+          pageView: "fitToWidth",
           settings: {
             layoutType: LayoutType.Master,
             panes: { pageNavigation: { visible: false }, filters: { visible: true, expanded: false } },
@@ -75,32 +94,6 @@ function ResponsiveReport() {
     })();
     return () => { cancelled = true; };
   }, [companyId, dashboardId, permitted]);
-
-  useEffect(() => {
-    if (!ready || !reportRef.current || displayMode !== "fillViewport" || !currentPage) return;
-    const report = reportRef.current;
-    if (regularPage || !currentPage.width || !currentPage.height) {
-      if (layoutRef.current === LayoutType.Master) return;
-      void report.switchLayout(LayoutType.Master).catch(() => {
-        setError("Não foi possível ajustar a página do Power BI.");
-      });
-      layoutRef.current = LayoutType.Master;
-      return;
-    }
-    void report.updateSettings({
-      layoutType: LayoutType.Custom,
-      customLayout: {
-        displayOption: DisplayOption.FitToWidth,
-        pageSize: { type: PageSizeType.Custom, width: currentPage.width, height: currentPage.height } as ICustomPageSize,
-        pagesLayout: {},
-      },
-    }).then(() => {
-      layoutRef.current = LayoutType.Custom;
-    }).catch(() => {
-      void report.switchLayout(LayoutType.Master);
-      setError("Não foi possível ajustar a página alta do Power BI.");
-    });
-  }, [activePage, currentPage, displayMode, ready, regularPage]);
 
   const onLoaded = useCallback(async (_event?: unknown, embedded?: Embed) => {
     const report = (embedded ?? reportRef.current) as Report | null;
@@ -136,8 +129,13 @@ function ResponsiveReport() {
     <main className="relative h-dvh w-full overflow-hidden bg-[#171719] text-[#f1e8d9]">
       <div className="absolute inset-0 flex overflow-hidden" style={{ backgroundColor: frameColor }}>
         <div aria-hidden="true" className="shrink-0" style={{ width: frameWidth }} />
-        <div className="min-w-0 flex-1">
-          {config && <div className="h-full w-full">
+        <div ref={reportAreaRef} className="relative min-w-0 flex-1">
+          {config && <div style={stretched ? {
+            width: "100%",
+            height: fittedHeight,
+            transform: `scaleY(${scaleY})`,
+            transformOrigin: "top left",
+          } : { width: "100%", height: "100%" }}>
             <PowerBIEmbed embedConfig={config} getEmbeddedComponent={(component) => { reportRef.current = component as Report; }} eventHandlers={handlers} cssClassName="h-full w-full" />
           </div>}
         </div>

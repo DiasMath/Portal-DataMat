@@ -424,7 +424,7 @@ export default function DashboardsManagementPage() {
                         <Select value={formData.displayMode} onValueChange={(value: DashboardDisplayMode) => setFormData({ ...formData, displayMode: value })}>
                           <SelectTrigger id="displayMode"><SelectValue /></SelectTrigger>
                           <SelectContent>
-                            <SelectItem value="fillViewport">Ajustar à tela sem deformar (padrão)</SelectItem>
+                            <SelectItem value="fillViewport">Preencher a tela (padrão)</SelectItem>
                             <SelectItem value="fitWidth">Tamanho original do Power BI</SelectItem>
                           </SelectContent>
                         </Select>
@@ -721,7 +721,7 @@ export default function DashboardsManagementPage() {
               <Select value={editFormData.displayMode} onValueChange={(value: DashboardDisplayMode) => setEditFormData({ ...editFormData, displayMode: value })}>
                 <SelectTrigger id="edit-displayMode"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="fillViewport">Ajustar à tela sem deformar (padrão)</SelectItem>
+                  <SelectItem value="fillViewport">Preencher a tela (padrão)</SelectItem>
                   <SelectItem value="fitWidth">Tamanho original do Power BI</SelectItem>
                 </SelectContent>
               </Select>
