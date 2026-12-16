@@ -102,7 +102,7 @@ export default function DashboardsManagementPage() {
     description: "",
     active: true,
     isDefault: false,
-    displayMode: "" as DashboardDisplayMode | "",
+    displayMode: "fillViewport" as DashboardDisplayMode,
   });
 
   // TRAVA DE SEGURANÇA COM REDIRECIONAMENTO: 
@@ -141,8 +141,8 @@ export default function DashboardsManagementPage() {
   const handleCreateDashboard = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!formData.name || !formData.companyId || !formData.pbiReportId || !formData.displayMode) {
-      toast.error("Nome, empresa, ReportId e exibição são obrigatórios.");
+    if (!formData.name || !formData.companyId || !formData.pbiReportId) {
+      toast.error("Nome, empresa e ReportId são obrigatórios.");
       return;
     }
 
@@ -174,7 +174,7 @@ export default function DashboardsManagementPage() {
         description: "",
         active: true,
         isDefault: false,
-        displayMode: "",
+        displayMode: "fillViewport",
       });
       await fetchCompaniesAndDashboards();
     } catch (error) {
@@ -190,7 +190,7 @@ export default function DashboardsManagementPage() {
     description: "",
     active: true,
     isDefault: false,
-    displayMode: "auto" as DashboardDisplayMode,
+    displayMode: "fillViewport" as DashboardDisplayMode,
   });
 
   const handleOpenEdit = (dashboard: Dashboard) => {
@@ -405,14 +405,13 @@ export default function DashboardsManagementPage() {
                       <div className="space-y-2">
                         <Label htmlFor="displayMode">Exibição do relatório</Label>
                         <Select value={formData.displayMode} onValueChange={(value: DashboardDisplayMode) => setFormData({ ...formData, displayMode: value })}>
-                          <SelectTrigger id="displayMode"><SelectValue placeholder="Escolha o modo do relatório" /></SelectTrigger>
+                          <SelectTrigger id="displayMode"><SelectValue /></SelectTrigger>
                           <SelectContent>
-                            <SelectItem value="auto">Automático por página (recomendado)</SelectItem>
-                            <SelectItem value="fillViewport">Sem rolagem vertical · preencher a tela</SelectItem>
-                            <SelectItem value="fitWidth">Com rolagem vertical · ajustar à largura</SelectItem>
+                            <SelectItem value="fillViewport">Preencher a tela (padrão)</SelectItem>
+                            <SelectItem value="fitWidth">Tamanho original do Power BI</SelectItem>
                           </SelectContent>
                         </Select>
-                        <p className="text-xs text-muted-foreground">No automático, páginas altas mantêm a rolagem; as demais preenchem a tela. Os modos manuais substituem essa escolha.</p>
+                        <p className="text-xs text-muted-foreground">Vale para todo o dashboard. Em “Preencher”, páginas comuns ocupam a tela; páginas altas mantêm a rolagem do Power BI.</p>
                       </div>
 
                       <div className="flex items-center space-x-2">
@@ -691,12 +690,11 @@ export default function DashboardsManagementPage() {
               <Select value={editFormData.displayMode} onValueChange={(value: DashboardDisplayMode) => setEditFormData({ ...editFormData, displayMode: value })}>
                 <SelectTrigger id="edit-displayMode"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="auto">Automático por página (recomendado)</SelectItem>
-                  <SelectItem value="fillViewport">Sem rolagem vertical · preencher a tela</SelectItem>
-                  <SelectItem value="fitWidth">Com rolagem vertical · ajustar à largura</SelectItem>
+                  <SelectItem value="fillViewport">Preencher a tela (padrão)</SelectItem>
+                  <SelectItem value="fitWidth">Tamanho original do Power BI</SelectItem>
                 </SelectContent>
               </Select>
-              <p className="text-xs text-muted-foreground">Selecione o comportamento de cada relatório publicado.</p>
+              <p className="text-xs text-muted-foreground">Vale para todas as páginas deste dashboard. Páginas altas conservam a rolagem do Power BI.</p>
             </div>
 
             <div className="flex items-center space-x-2">

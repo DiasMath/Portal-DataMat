@@ -35,7 +35,7 @@ function validData(collection: Collection, data: Record<string, unknown>): boole
     }
   }
   if (data.role !== undefined && !["user", "admin", "master_admin"].includes(data.role as string)) return false;
-  if (collection === "dashboards" && data.displayMode !== undefined && !["auto", "fillViewport", "fitWidth"].includes(data.displayMode as string)) return false;
+  if (collection === "dashboards" && data.displayMode !== undefined && !["fillViewport", "fitWidth"].includes(data.displayMode as string)) return false;
   if (["name", "pbiGroupId", "pbiReportId", "url"].some((key) =>
     key in data && (typeof data[key] !== "string" || !(data[key] as string).trim()))) return false;
   if ("companyId" in data && data.companyId !== null &&
