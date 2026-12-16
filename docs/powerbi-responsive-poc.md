@@ -8,7 +8,7 @@ A rota `/dashboard/[companyId]/[dashboardId]` usa o mesmo componente para todos 
 - Um `ResizeObserver` mede a área real disponível. O Power BI ajusta a página à largura. No automático, a altura publicada da página é comparada à altura da janela: se couber, ela preenche a janela via `scaleY()`; se não couber, permanece com o ajuste à largura e a rolagem do Power BI. Os modos manuais substituem essa escolha. A navbar compacta cobre a faixa de avaliação no relatório testado.
 - Ao preencher a tela, o painel de filtros nativo fica oculto para evitar faixa branca lateral; os filtros desenhados no relatório continuam acessíveis. Ao ajustar à largura, o painel nativo fica disponível. A troca automática por página atualiza o painel sem recriar o embed.
 - Os controles permitem alternar entre preencher a tela e ajustar à largura, além de navegar pelas páginas do relatório. A navegação mantém o mesmo embed e o estado dos filtros. A troca de modo recria o embed.
-- A API de embed devolve o modo salvo no cadastro, junto do token de visualização. Todos os relatórios abrem na página ativa definida no Power BI. As dimensões das páginas vêm de `getPages().defaultSize`; não há perfil ou identificador especial para qualquer relatório.
+- A API de embed devolve o modo salvo no cadastro, junto do token de visualização. Todos os relatórios abrem na página ativa definida no Power BI. As dimensões das páginas vêm de `getPages().defaultSize`; se faltarem, o automático mantém o ajuste à largura. Não há perfil ou identificador especial para qualquer relatório.
 
 ## Teste no navegador
 

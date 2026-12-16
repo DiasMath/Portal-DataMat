@@ -48,12 +48,12 @@ function ResponsiveReport() {
   const reportRef = useRef<Report | null>(null);
   const targetPageRef = useRef<string | undefined>(undefined);
   const currentPage = pages.find((page) => page.name === activePage);
-  const sourceWidth = currentPage?.width ?? DEFAULT_PAGE_WIDTH;
-  const sourceHeight = currentPage?.height ?? DEFAULT_PAGE_HEIGHT;
+  const sourceWidth = currentPage?.width || DEFAULT_PAGE_WIDTH;
+  const sourceHeight = currentPage?.height || DEFAULT_PAGE_HEIGHT;
   const scaleX = containerSize.width / sourceWidth;
   const fittedHeight = containerSize.width * sourceHeight / sourceWidth + EVALUATION_STRIP_HEIGHT;
   const scaleY = containerSize.height / fittedHeight;
-  const autoStretch = Boolean(currentPage) && containerSize.height > 0 && fittedHeight <= containerSize.height;
+  const autoStretch = Boolean(currentPage?.width && currentPage.height) && containerSize.height > 0 && fittedHeight <= containerSize.height;
   const stretched = manualStretch ?? (displayMode === "fillViewport" || (displayMode === "auto" && autoStretch));
 
   useEffect(() => {
@@ -118,8 +118,8 @@ function ResponsiveReport() {
       setPages(available.map((page) => ({
         name: page.name,
         displayName: page.displayName,
-        width: page.defaultSize?.width || DEFAULT_PAGE_WIDTH,
-        height: page.defaultSize?.height || DEFAULT_PAGE_HEIGHT,
+        width: page.defaultSize?.width || 0,
+        height: page.defaultSize?.height || 0,
       })));
       const publishedPage = await report.getActivePage();
       const target = available.find((page) => page.name === targetPageRef.current) ?? publishedPage ?? available[0];
