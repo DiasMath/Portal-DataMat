@@ -3,6 +3,7 @@ import * as msal from "@azure/msal-node";
 import { adminDb } from "@/lib/firebase-admin";
 import { validateAuthorized } from "@/lib/auth-helpers";
 import { canSeeCatalogItem, type CatalogUser } from "@/lib/catalog-access";
+import { resolveDashboardDisplayMode } from "@/lib/powerbi-display-mode";
 
 const isDev = process.env.NODE_ENV !== "production";
 
@@ -115,6 +116,7 @@ export async function GET(
       reportId?: string;
       pbiReportId?: string;
       companyId?: string;
+      displayMode?: string;
     };
     const reportId = dashboardData.reportId ?? dashboardData.pbiReportId;
 
@@ -197,6 +199,7 @@ export async function GET(
       accessToken: embedToken,
       embedUrl,
       embedReportId,
+      displayMode: resolveDashboardDisplayMode(dashboardData.displayMode),
     }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     console.error("Erro geral no handler da API por dashboard:", error);
