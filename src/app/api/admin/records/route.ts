@@ -11,7 +11,7 @@ const collections = new Set<Collection>(["users", "companies", "dashboards", "re
 const fields: Record<Collection, string[]> = {
   users: ["displayName", "companyId", "role", "authorized", "defaultDashboardId", "permissions"],
   companies: ["name", "pbiGroupId", "description", "logoDataUrl", "active"],
-  dashboards: ["name", "companyId", "pbiReportId", "description", "active", "isDefault", "displayMode"],
+  dashboards: ["name", "companyId", "pbiReportId", "description", "active", "isDefault", "displayMode", "frameColor", "frameWidth"],
   resources: ["name", "companyId", "url", "description", "type", "active"],
 };
 
@@ -27,6 +27,8 @@ function validData(collection: Collection, data: Record<string, unknown>): boole
       if (value.adminCompanyAccess !== undefined && !["all", "assigned"].includes(value.adminCompanyAccess as string)) return false;
     } else if (["authorized", "active", "isDefault"].includes(key)) {
       if (typeof value !== "boolean") return false;
+    } else if (key === "frameWidth") {
+      if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > 48) return false;
     } else if (value === null) {
       if (!(collection === "users" && ["companyId", "defaultDashboardId"].includes(key)) &&
         !["description", "logoDataUrl"].includes(key)) return false;
@@ -36,6 +38,8 @@ function validData(collection: Collection, data: Record<string, unknown>): boole
   }
   if (data.role !== undefined && !["user", "admin", "master_admin"].includes(data.role as string)) return false;
   if (collection === "dashboards" && data.displayMode !== undefined && !["fillViewport", "fitWidth"].includes(data.displayMode as string)) return false;
+  if (collection === "dashboards" && data.frameColor !== undefined &&
+    (typeof data.frameColor !== "string" || !/^#[0-9a-fA-F]{6}$/.test(data.frameColor))) return false;
   if (["name", "pbiGroupId", "pbiReportId", "url"].some((key) =>
     key in data && (typeof data[key] !== "string" || !(data[key] as string).trim()))) return false;
   if ("companyId" in data && data.companyId !== null &&

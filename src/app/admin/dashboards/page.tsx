@@ -43,6 +43,7 @@ import {
 } from "@/components/ui/table";
 import { useAuth } from "@/contexts/AuthContext";
 import { resolveDashboardDisplayMode, type DashboardDisplayMode } from "@/lib/powerbi-display-mode";
+import { DEFAULT_FRAME_COLOR, DEFAULT_FRAME_WIDTH, resolveFrameColor, resolveFrameWidth } from "@/lib/powerbi-frame";
 
 interface Company {
   id: string;
@@ -58,6 +59,8 @@ interface Dashboard {
   active: boolean;
   isDefault: boolean;
   displayMode: DashboardDisplayMode;
+  frameColor: string;
+  frameWidth: number;
 }
 
 export default function DashboardsManagementPage() {
@@ -91,6 +94,8 @@ export default function DashboardsManagementPage() {
       active: data.active ?? true,
       isDefault: data.isDefault ?? false,
       displayMode: resolveDashboardDisplayMode(data.displayMode),
+      frameColor: resolveFrameColor(data.frameColor),
+      frameWidth: resolveFrameWidth(data.frameWidth),
     } as Dashboard;
   }), [dashboardsSource.documents]);
   const loading = dashboardsSource.loading;
@@ -103,6 +108,8 @@ export default function DashboardsManagementPage() {
     active: true,
     isDefault: false,
     displayMode: "fillViewport" as DashboardDisplayMode,
+    frameColor: DEFAULT_FRAME_COLOR,
+    frameWidth: DEFAULT_FRAME_WIDTH,
   });
 
   // TRAVA DE SEGURANÇA COM REDIRECIONAMENTO: 
@@ -163,6 +170,8 @@ export default function DashboardsManagementPage() {
         active: formData.active,
         isDefault: formData.isDefault,
         displayMode: formData.displayMode,
+        frameColor: formData.frameColor,
+        frameWidth: formData.frameWidth,
       } });
 
       toast.success("Dashboard criado com sucesso.");
@@ -175,6 +184,8 @@ export default function DashboardsManagementPage() {
         active: true,
         isDefault: false,
         displayMode: "fillViewport",
+        frameColor: DEFAULT_FRAME_COLOR,
+        frameWidth: DEFAULT_FRAME_WIDTH,
       });
       await fetchCompaniesAndDashboards();
     } catch (error) {
@@ -191,6 +202,8 @@ export default function DashboardsManagementPage() {
     active: true,
     isDefault: false,
     displayMode: "fillViewport" as DashboardDisplayMode,
+    frameColor: DEFAULT_FRAME_COLOR,
+    frameWidth: DEFAULT_FRAME_WIDTH,
   });
 
   const handleOpenEdit = (dashboard: Dashboard) => {
@@ -203,6 +216,8 @@ export default function DashboardsManagementPage() {
       active: dashboard.active,
       isDefault: dashboard.isDefault,
       displayMode: dashboard.displayMode,
+      frameColor: dashboard.frameColor,
+      frameWidth: dashboard.frameWidth,
     });
     setShowEditModal(true);
   };
@@ -220,6 +235,8 @@ export default function DashboardsManagementPage() {
         active: editFormData.active,
         isDefault: editFormData.isDefault,
         displayMode: editFormData.displayMode,
+        frameColor: editFormData.frameColor,
+        frameWidth: editFormData.frameWidth,
       } });
       toast.success("Dashboard atualizado com sucesso.");
       setShowEditModal(false);
@@ -335,7 +352,7 @@ export default function DashboardsManagementPage() {
                       Novo Dashboard
                     </Button>
                   </DialogTrigger>
-                  <DialogContent className="sm:max-w-md bg-card border border-primary/20">
+                  <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md bg-card border border-primary/20">
                     <DialogHeader>
                       <DialogTitle>Criar Novo Dashboard</DialogTitle>
                       <DialogDescription>
@@ -407,11 +424,25 @@ export default function DashboardsManagementPage() {
                         <Select value={formData.displayMode} onValueChange={(value: DashboardDisplayMode) => setFormData({ ...formData, displayMode: value })}>
                           <SelectTrigger id="displayMode"><SelectValue /></SelectTrigger>
                           <SelectContent>
-                            <SelectItem value="fillViewport">Preencher a tela (padrão)</SelectItem>
+                            <SelectItem value="fillViewport">Ajustar à tela sem deformar (padrão)</SelectItem>
                             <SelectItem value="fitWidth">Tamanho original do Power BI</SelectItem>
                           </SelectContent>
                         </Select>
-                        <p className="text-xs text-muted-foreground">Vale para todo o dashboard. Em “Preencher”, páginas comuns ocupam a tela; páginas altas mantêm a rolagem do Power BI.</p>
+                        <p className="text-xs text-muted-foreground">Vale para todas as páginas. Páginas altas mantêm a rolagem do Power BI.</p>
+                      </div>
+
+                      <div className="grid grid-cols-[minmax(0,1fr)_7rem] gap-3">
+                        <div className="space-y-2">
+                          <Label htmlFor="frameColor">Cor do fundo e das laterais</Label>
+                          <div className="flex gap-2">
+                            <Input type="color" aria-label="Escolher cor" value={resolveFrameColor(formData.frameColor)} onChange={(e) => setFormData({ ...formData, frameColor: e.target.value })} className="w-12 shrink-0 p-1" />
+                            <Input id="frameColor" value={formData.frameColor} maxLength={7} pattern="#[0-9a-fA-F]{6}" onChange={(e) => setFormData({ ...formData, frameColor: e.target.value })} />
+                          </div>
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="frameWidth">Largura (px)</Label>
+                          <Input id="frameWidth" type="number" min={0} max={48} step={1} value={formData.frameWidth} onChange={(e) => setFormData({ ...formData, frameWidth: Number(e.target.value) })} />
+                        </div>
                       </div>
 
                       <div className="flex items-center space-x-2">
@@ -613,7 +644,7 @@ export default function DashboardsManagementPage() {
 
       {/* Modal de edição de dashboard */}
       <Dialog open={showEditModal} onOpenChange={setShowEditModal}>
-        <DialogContent className="sm:max-w-md bg-card border border-primary/20">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md bg-card border border-primary/20">
           <DialogHeader>
             <DialogTitle>Editar Dashboard</DialogTitle>
             <DialogDescription>
@@ -690,11 +721,25 @@ export default function DashboardsManagementPage() {
               <Select value={editFormData.displayMode} onValueChange={(value: DashboardDisplayMode) => setEditFormData({ ...editFormData, displayMode: value })}>
                 <SelectTrigger id="edit-displayMode"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="fillViewport">Preencher a tela (padrão)</SelectItem>
+                  <SelectItem value="fillViewport">Ajustar à tela sem deformar (padrão)</SelectItem>
                   <SelectItem value="fitWidth">Tamanho original do Power BI</SelectItem>
                 </SelectContent>
               </Select>
               <p className="text-xs text-muted-foreground">Vale para todas as páginas deste dashboard. Páginas altas conservam a rolagem do Power BI.</p>
+            </div>
+
+            <div className="grid grid-cols-[minmax(0,1fr)_7rem] gap-3">
+              <div className="space-y-2">
+                <Label htmlFor="edit-frameColor">Cor do fundo e das laterais</Label>
+                <div className="flex gap-2">
+                  <Input type="color" aria-label="Escolher cor" value={resolveFrameColor(editFormData.frameColor)} onChange={(e) => setEditFormData({ ...editFormData, frameColor: e.target.value })} className="w-12 shrink-0 p-1" />
+                  <Input id="edit-frameColor" value={editFormData.frameColor} maxLength={7} pattern="#[0-9a-fA-F]{6}" onChange={(e) => setEditFormData({ ...editFormData, frameColor: e.target.value })} />
+                </div>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="edit-frameWidth">Largura (px)</Label>
+                <Input id="edit-frameWidth" type="number" min={0} max={48} step={1} value={editFormData.frameWidth} onChange={(e) => setEditFormData({ ...editFormData, frameWidth: Number(e.target.value) })} />
+              </div>
             </div>
 
             <div className="flex items-center space-x-2">
