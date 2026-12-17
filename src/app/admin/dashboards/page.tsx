@@ -424,8 +424,8 @@ export default function DashboardsManagementPage() {
                         <Select value={formData.displayMode} onValueChange={(value: DashboardDisplayMode) => setFormData({ ...formData, displayMode: value })}>
                           <SelectTrigger id="displayMode"><SelectValue /></SelectTrigger>
                           <SelectContent>
-                            <SelectItem value="fitWidth">Tamanho original do Power BI (padrão)</SelectItem>
-                            <SelectItem value="fillViewport">Preencher a tela</SelectItem>
+                            <SelectItem value="fillViewport">Preencher a tela (padrão)</SelectItem>
+                            <SelectItem value="fitWidth">Tamanho original do Power BI</SelectItem>
                           </SelectContent>
                         </Select>
                         <p className="text-xs text-muted-foreground">Vale para todas as páginas. Páginas altas mantêm a rolagem do Power BI.</p>
@@ -721,8 +721,8 @@ export default function DashboardsManagementPage() {
               <Select value={editFormData.displayMode} onValueChange={(value: DashboardDisplayMode) => setEditFormData({ ...editFormData, displayMode: value })}>
                 <SelectTrigger id="edit-displayMode"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="fitWidth">Tamanho original do Power BI (padrão)</SelectItem>
-                  <SelectItem value="fillViewport">Preencher a tela</SelectItem>
+                  <SelectItem value="fillViewport">Preencher a tela (padrão)</SelectItem>
+                  <SelectItem value="fitWidth">Tamanho original do Power BI</SelectItem>
                 </SelectContent>
               </Select>
               <p className="text-xs text-muted-foreground">Vale para todas as páginas deste dashboard. Páginas altas conservam a rolagem do Power BI.</p>

@@ -4,8 +4,8 @@ A rota `/dashboard/[companyId]/[dashboardId]` incorpora todos os relatórios com
 
 ## Ajuste e aparência
 
-- **Tamanho original do Power BI** é o padrão para novos dashboards e registros sem modo salvo. Mantém `FitToWidth` sem ajuste vertical em todas as páginas do dashboard.
-- **Preencher a tela** é opcional. Páginas comuns usam `FitToWidth` do Power BI e recebem um ajuste vertical no contêiner para ocupar a altura da janela. Páginas publicadas com proporção mais alta que 4:3 mantêm apenas o ajuste à largura e a rolagem vertical do Power BI. A proporção publicada é o critério disponível para identificá-las, pois o iframe não expõe a própria rolagem ao Portal. Dashboards já configurados explicitamente para preencher mantêm essa escolha.
+- **Preencher a tela** é o padrão para novos dashboards e registros sem modo salvo. Páginas comuns usam `FitToWidth` do Power BI e recebem um ajuste vertical no contêiner para ocupar a altura da janela. Páginas publicadas com proporção mais alta que 4:3 mantêm apenas o ajuste à largura e a rolagem vertical do Power BI. A proporção publicada é o critério disponível para identificá-las, pois o iframe não expõe a própria rolagem ao Portal.
+- **Tamanho original do Power BI** é opcional e mantém `FitToWidth` sem ajuste vertical em todas as páginas do dashboard. Dashboards já configurados explicitamente com esse modo mantêm a escolha.
 - O mesmo tom escolhido no cadastro preenche o entorno e as duas faixas laterais, com largura de 0 a 48 px em cada lado (12 px por padrão). A cor padrão é `#071b3a`. A escolha de cor no Portal não altera os gráficos nem o fundo salvo dentro da página Power BI.
 - O painel nativo de filtros fica visível, porém recolhido, à direita. Os filtros e a navegação interna continuam sob controle do Power BI.
 - O preenchimento vertical pode alongar fontes, círculos e gráficos quando a proporção da página difere da janela. As faixas laterais melhoram a composição visual, mas não corrigem essa distorção. Para preservar proporções, selecionar **Tamanho original do Power BI**.
