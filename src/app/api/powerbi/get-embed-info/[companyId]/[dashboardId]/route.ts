@@ -5,6 +5,7 @@ import { validateAuthorized } from "@/lib/auth-helpers";
 import { canSeeCatalogItem, type CatalogUser } from "@/lib/catalog-access";
 import { resolveDashboardDisplayMode } from "@/lib/powerbi-display-mode";
 import { resolveFrameColor, resolveFrameWidth } from "@/lib/powerbi-frame";
+import { resolvePowerBiRlsRole } from "@/lib/powerbi-rls";
 
 const isDev = process.env.NODE_ENV !== "production";
 
@@ -120,6 +121,7 @@ export async function GET(
       displayMode?: string;
       frameColor?: string;
       frameWidth?: number;
+      rlsRoles?: string[];
     };
     const reportId = dashboardData.reportId ?? dashboardData.pbiReportId;
 
@@ -136,6 +138,15 @@ export async function GET(
         { error: "Dashboard não possui reportId/pbiReportId configurado." },
         { status: 400 }
       );
+    }
+
+    const rlsRole = resolvePowerBiRlsRole(
+      dashboardData.rlsRoles,
+      userData.permissions?.powerBiRlsRoles,
+      dashboardId,
+    );
+    if (rlsRole === undefined) {
+      return NextResponse.json({ error: "Sem função de dados atribuída para este dashboard." }, { status: 403 });
     }
 
     // 4) Obter accessToken do Azure AD
@@ -170,6 +181,10 @@ export async function GET(
     const detailsJson = await detailsResponse.json();
     const embedUrl = detailsJson.embedUrl;
     const embedReportId = detailsJson.id;
+    const datasetId = detailsJson.datasetId;
+    if (rlsRole !== null && (typeof datasetId !== "string" || !/^[0-9a-f-]{36}$/i.test(datasetId))) {
+      return NextResponse.json({ error: "Modelo semântico do relatório não identificado." }, { status: 502 });
+    }
 
     // 6) Gerar embed token
     const tokenUrl = `${API_BASE_URL}groups/${groupId}/reports/${reportId}/GenerateToken`;
@@ -181,7 +196,12 @@ export async function GET(
         "Content-Type": "application/json",
       },
       // Restringe o acesso ao Embed Token apenas para Leitura (View)
-      body: JSON.stringify({ accessLevel: "View" }),
+      body: JSON.stringify({
+        accessLevel: "View",
+        ...(rlsRole !== null ? {
+          identities: [{ username: user.uid, roles: [rlsRole], datasets: [datasetId] }],
+        } : {}),
+      }),
     });
 
     if (!tokenResponse.ok) {

@@ -60,6 +60,7 @@ interface UserPermissions {
   canAccessCrm: boolean;
   allowedDashboards: Record<string, "all" | string[]>;
   allowedResources: Record<string, "all" | string[]>;
+  powerBiRlsRoles: Record<string, string>;
 }
 
 interface User {
@@ -86,6 +87,7 @@ interface Dashboard {
   id: string;
   name: string;
   companyId: string;
+  rlsRoles?: string[];
 }
 
 interface Resource {
@@ -135,6 +137,7 @@ export default function UsersManagementPage() {
     canAccessCrm: false,
     allowedDashboards: {} as Record<string, "all" | string[]>,
     allowedResources: {} as Record<string, "all" | string[]>,
+    powerBiRlsRoles: {} as Record<string, string>,
   };
 
   const [editFormData, setEditFormData] = useState({
@@ -359,6 +362,7 @@ export default function UsersManagementPage() {
         allowedDashboards: user.permissions?.allowedDashboards
           ?? (user.companyId ? { [user.companyId]: "all" } : {}),
         allowedResources: user.permissions?.allowedResources ?? {},
+        powerBiRlsRoles: user.permissions?.powerBiRlsRoles ?? {},
       },
     });
     setShowEditModal(true);
@@ -416,6 +420,44 @@ export default function UsersManagementPage() {
     } else {
       setFormData((prev) => ({ ...prev, permissions: { ...prev.permissions, [field]: value } }));
     }
+  };
+
+  const handleRlsRoleChange = (isEditing: boolean, dashboardId: string, role: string) => {
+    const update = <T extends { permissions: UserPermissions },>(prev: T): T => {
+      const powerBiRlsRoles = { ...prev.permissions.powerBiRlsRoles };
+      if (role === "__none__") delete powerBiRlsRoles[dashboardId];
+      else powerBiRlsRoles[dashboardId] = role;
+      return { ...prev, permissions: { ...prev.permissions, powerBiRlsRoles } };
+    };
+    if (isEditing) setEditFormData(update);
+    else setFormData(update);
+  };
+
+  const renderRlsBlock = (isEditing: boolean) => {
+    const state = isEditing ? editFormData : formData;
+    const securedDashboards = dashboards.filter((dashboard) => Array.isArray(dashboard.rlsRoles) && dashboard.rlsRoles.length > 0);
+    if (!securedDashboards.length) return null;
+    return (
+      <div className="space-y-4 rounded-md border p-4">
+        <div>
+          <h4 className="font-sans font-semibold">Acesso aos dados do Power BI</h4>
+          <p className="text-xs text-muted-foreground">Defina a função de dados de cada dashboard protegido. Sem função, o usuário não abre o relatório.</p>
+        </div>
+        {securedDashboards.map((dashboard) => (
+          <div key={dashboard.id} className="space-y-2">
+            <Label htmlFor={`rls-${isEditing ? "edit" : "create"}-${dashboard.id}`}>{dashboard.name}</Label>
+            <Select value={state.permissions.powerBiRlsRoles?.[dashboard.id] ?? "__none__"}
+              onValueChange={(role) => handleRlsRoleChange(isEditing, dashboard.id, role)}>
+              <SelectTrigger id={`rls-${isEditing ? "edit" : "create"}-${dashboard.id}`}><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none__">Sem acesso aos dados</SelectItem>
+                {dashboard.rlsRoles?.map((role) => <SelectItem key={role} value={role}>{role}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
+        ))}
+      </div>
+    );
   };
 
   const handleAllowedDashboardsType = (isEditing: boolean, companyId: string, type: "none" | "all" | "specific") => {
@@ -899,6 +941,7 @@ const renderPermissionsBlock = (isEditing: boolean) => {
                       {/* ------------------------------------------------ */}
 
                       {renderPermissionsBlock(false)}
+                      {renderRlsBlock(false)}
                       <DialogFooter className="gap-2">
                         <Button
                           type="button"
@@ -1210,6 +1253,7 @@ const renderPermissionsBlock = (isEditing: boolean) => {
                 </div>
                 )}
               {renderPermissionsBlock(true)}
+              {renderRlsBlock(true)}
               <div className="space-y-2 pt-2 border-t">
                 <Label className="flex items-center">
                   <Mail className="w-4 h-4 mr-2" /> Ações de Email

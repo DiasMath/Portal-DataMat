@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebase-admin";
 import { validateAuthorized } from "@/lib/auth-helpers";
 import { catalogScope, type CatalogKind, type CatalogUser } from "@/lib/catalog-access";
+import { resolvePowerBiRlsRole } from "@/lib/powerbi-rls";
 
 export async function GET(request: NextRequest, context: { params: Promise<{ companyId: string }> }) {
   const user = await validateAuthorized(request);
@@ -24,6 +25,9 @@ export async function GET(request: NextRequest, context: { params: Promise<{ com
       ? (await adminDb.collection(collection).where("companyId", "==", companyId).get()).docs
       : (await Promise.all(scope.map((id) => adminDb!.collection(collection).doc(id).get()))).filter((doc) => doc.exists);
     const items = docs.filter((doc) => doc.data()?.companyId === companyId && (kind === "dashboard" || doc.data()?.active === true))
+      .filter((doc) => kind !== "dashboard" || resolvePowerBiRlsRole(
+        doc.data()?.rlsRoles, profile.permissions?.powerBiRlsRoles, doc.id,
+      ) !== undefined)
       .map((doc) => kind === "dashboard"
         ? { id: doc.id, name: doc.data()?.name ?? doc.id, description: doc.data()?.description ?? null }
         : { id: doc.id, name: doc.data()?.name ?? doc.id, description: doc.data()?.description ?? null,

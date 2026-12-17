@@ -44,6 +44,9 @@ import {
 import { useAuth } from "@/contexts/AuthContext";
 import { DEFAULT_DASHBOARD_DISPLAY_MODE, resolveDashboardDisplayMode, type DashboardDisplayMode } from "@/lib/powerbi-display-mode";
 import { DEFAULT_FRAME_COLOR, DEFAULT_FRAME_WIDTH, resolveFrameColor, resolveFrameWidth } from "@/lib/powerbi-frame";
+import { validPowerBiRlsRoles } from "@/lib/powerbi-rls";
+
+const parseRlsRoles = (value: string) => value.split(",").map((role) => role.trim()).filter(Boolean);
 
 interface Company {
   id: string;
@@ -61,6 +64,7 @@ interface Dashboard {
   displayMode: DashboardDisplayMode;
   frameColor: string;
   frameWidth: number;
+  rlsRoles: string[];
 }
 
 export default function DashboardsManagementPage() {
@@ -96,6 +100,7 @@ export default function DashboardsManagementPage() {
       displayMode: resolveDashboardDisplayMode(data.displayMode),
       frameColor: resolveFrameColor(data.frameColor),
       frameWidth: resolveFrameWidth(data.frameWidth),
+      rlsRoles: Array.isArray(data.rlsRoles) ? data.rlsRoles : [],
     } as Dashboard;
   }), [dashboardsSource.documents]);
   const loading = dashboardsSource.loading;
@@ -110,6 +115,7 @@ export default function DashboardsManagementPage() {
     displayMode: DEFAULT_DASHBOARD_DISPLAY_MODE,
     frameColor: DEFAULT_FRAME_COLOR,
     frameWidth: DEFAULT_FRAME_WIDTH,
+    rlsRolesText: "",
   });
 
   // TRAVA DE SEGURANÇA COM REDIRECIONAMENTO: 
@@ -152,6 +158,11 @@ export default function DashboardsManagementPage() {
       toast.error("Nome, empresa e ReportId são obrigatórios.");
       return;
     }
+    const rlsRoles = parseRlsRoles(formData.rlsRolesText);
+    if (!validPowerBiRlsRoles(rlsRoles)) {
+      toast.error("Revise os nomes das funções RLS; use nomes únicos separados por vírgula.");
+      return;
+    }
 
     try {
       const companyExists = companies.some(
@@ -172,6 +183,7 @@ export default function DashboardsManagementPage() {
         displayMode: formData.displayMode,
         frameColor: formData.frameColor,
         frameWidth: formData.frameWidth,
+        ...(isMasterAdmin ? { rlsRoles } : {}),
       } });
 
       toast.success("Dashboard criado com sucesso.");
@@ -186,6 +198,7 @@ export default function DashboardsManagementPage() {
         displayMode: DEFAULT_DASHBOARD_DISPLAY_MODE,
         frameColor: DEFAULT_FRAME_COLOR,
         frameWidth: DEFAULT_FRAME_WIDTH,
+        rlsRolesText: "",
       });
       await fetchCompaniesAndDashboards();
     } catch (error) {
@@ -204,6 +217,7 @@ export default function DashboardsManagementPage() {
     displayMode: DEFAULT_DASHBOARD_DISPLAY_MODE,
     frameColor: DEFAULT_FRAME_COLOR,
     frameWidth: DEFAULT_FRAME_WIDTH,
+    rlsRolesText: "",
   });
 
   const handleOpenEdit = (dashboard: Dashboard) => {
@@ -218,6 +232,7 @@ export default function DashboardsManagementPage() {
       displayMode: dashboard.displayMode,
       frameColor: dashboard.frameColor,
       frameWidth: dashboard.frameWidth,
+      rlsRolesText: dashboard.rlsRoles.join(", "),
     });
     setShowEditModal(true);
   };
@@ -225,6 +240,11 @@ export default function DashboardsManagementPage() {
   const handleUpdateDashboard = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingDashboard) return;
+    const rlsRoles = parseRlsRoles(editFormData.rlsRolesText);
+    if (!validPowerBiRlsRoles(rlsRoles)) {
+      toast.error("Revise os nomes das funções RLS; use nomes únicos separados por vírgula.");
+      return;
+    }
 
     try {
       await mutateAdminRecord("dashboards", "PATCH", { id: editingDashboard.id, data: {
@@ -237,6 +257,7 @@ export default function DashboardsManagementPage() {
         displayMode: editFormData.displayMode,
         frameColor: editFormData.frameColor,
         frameWidth: editFormData.frameWidth,
+        ...(isMasterAdmin ? { rlsRoles } : {}),
       } });
       toast.success("Dashboard atualizado com sucesso.");
       setShowEditModal(false);
@@ -430,6 +451,17 @@ export default function DashboardsManagementPage() {
                         </Select>
                         <p className="text-xs text-muted-foreground">Vale para todas as páginas. Páginas altas mantêm a rolagem do Power BI.</p>
                       </div>
+
+                      {isMasterAdmin && <div className="space-y-2">
+                        <Label htmlFor="rlsRoles">Acesso aos dados (funções RLS)</Label>
+                        <Input id="rlsRoles" value={formData.rlsRolesText}
+                          onChange={(e) => setFormData({ ...formData, rlsRolesText: e.target.value })}
+                          placeholder="TodosOsDados, SomenteCDSudeste" />
+                        <p className="text-xs text-muted-foreground">
+                          Use os nomes exatos das funções do modelo, separados por vírgula. Vazio mantém o acesso atual.
+                          Ao configurar funções, cada usuário precisará receber uma no cadastro.
+                        </p>
+                      </div>}
 
                       <div className="grid grid-cols-[minmax(0,1fr)_7rem] gap-3">
                         <div className="space-y-2">
@@ -727,6 +759,17 @@ export default function DashboardsManagementPage() {
               </Select>
               <p className="text-xs text-muted-foreground">Vale para todas as páginas deste dashboard. Páginas altas conservam a rolagem do Power BI.</p>
             </div>
+
+            {isMasterAdmin && <div className="space-y-2">
+              <Label htmlFor="edit-rlsRoles">Acesso aos dados (funções RLS)</Label>
+              <Input id="edit-rlsRoles" value={editFormData.rlsRolesText}
+                onChange={(e) => setEditFormData({ ...editFormData, rlsRolesText: e.target.value })}
+                placeholder="TodosOsDados, SomenteCDSudeste" />
+              <p className="text-xs text-muted-foreground">
+                Use os nomes exatos das funções do modelo, separados por vírgula. Vazio desativa RLS neste cadastro.
+                Usuários sem função atribuída não conseguirão abrir este dashboard.
+              </p>
+            </div>}
 
             <div className="grid grid-cols-[minmax(0,1fr)_7rem] gap-3">
               <div className="space-y-2">

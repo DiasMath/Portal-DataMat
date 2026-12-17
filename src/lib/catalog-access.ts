@@ -12,6 +12,7 @@ export type CatalogUser = {
     canViewResourceList?: boolean;
     allowedDashboards?: Grants;
     allowedResources?: Grants;
+    powerBiRlsRoles?: Record<string, string>;
   };
 };
 
