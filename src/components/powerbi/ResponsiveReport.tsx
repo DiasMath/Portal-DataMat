@@ -10,25 +10,24 @@ import { useAuth } from "@/contexts/AuthContext";
 import { canSeeCatalogItem } from "@/lib/catalog-access";
 import { BrandLoadingGate } from "@/components/brand/BrandLoadingGate";
 import { MobileLandscapePrompt } from "@/components/powerbi/MobileLandscapePrompt";
-import type { DashboardDisplayMode } from "@/lib/powerbi-display-mode";
+import { DEFAULT_DASHBOARD_DISPLAY_MODE, type DashboardDisplayMode } from "@/lib/powerbi-display-mode";
+import { DEFAULT_FRAME_COLOR, DEFAULT_FRAME_WIDTH, resolveFrameColor, resolveFrameWidth } from "@/lib/powerbi-frame";
 
 const PowerBIEmbed = dynamicImport(
   () => import("powerbi-client-react").then((module) => module.PowerBIEmbed),
   { ssr: false },
 );
 
-type EmbedInfo = { accessToken: string; embedUrl: string; embedReportId: string; displayMode: DashboardDisplayMode };
+type EmbedInfo = { accessToken: string; embedUrl: string; embedReportId: string; displayMode: DashboardDisplayMode; frameColor?: string; frameWidth?: number };
 type ReportPage = { name: string; width: number; height: number };
 
-// Give Power BI the actual container width so it can fit the published page.
-// DevTools device emulation must use DPR 1 for accurate iframe measurements;
-// at DPR 2, Chromium gives this cross-origin iframe half the CSS viewport.
-const EVALUATION_STRIP_HEIGHT = 40;
-const DEFAULT_PAGE_WIDTH = 1600;
-const DEFAULT_PAGE_HEIGHT = 900;
 // Power BI does not expose the inner scroll position of its cross-origin iframe.
 // Pages designed taller than 4:3 keep Power BI's native width fit and scrolling.
 const MAX_FILL_HEIGHT_TO_WIDTH = 0.75;
+const COLLAPSED_FILTER_WIDTH = 36;
+const EVALUATION_STRIP_HEIGHT = 40;
+const DEFAULT_PAGE_WIDTH = 1600;
+const DEFAULT_PAGE_HEIGHT = 900;
 
 function ResponsiveReport() {
   const { userData } = useAuth();
@@ -39,17 +38,29 @@ function ResponsiveReport() {
   const [ready, setReady] = useState(false);
   const [pages, setPages] = useState<ReportPage[]>([]);
   const [activePage, setActivePage] = useState<string>();
-  const [displayMode, setDisplayMode] = useState<DashboardDisplayMode>("fillViewport");
-  const [containerSize, setContainerSize] = useState({ width: 0, height: 0 });
-  const containerRef = useRef<HTMLDivElement>(null);
+  const [displayMode, setDisplayMode] = useState<DashboardDisplayMode>(DEFAULT_DASHBOARD_DISPLAY_MODE);
+  const [frameColor, setFrameColor] = useState(DEFAULT_FRAME_COLOR);
+  const [frameWidth, setFrameWidth] = useState(DEFAULT_FRAME_WIDTH);
+  const [reportArea, setReportArea] = useState({ width: 0, height: 0 });
+  const reportAreaRef = useRef<HTMLDivElement>(null);
   const reportRef = useRef<Report | null>(null);
   const currentPage = pages.find((page) => page.name === activePage);
+  const regularPage = Boolean(currentPage?.width && currentPage.height && currentPage.height / currentPage.width <= MAX_FILL_HEIGHT_TO_WIDTH);
   const sourceWidth = currentPage?.width || DEFAULT_PAGE_WIDTH;
   const sourceHeight = currentPage?.height || DEFAULT_PAGE_HEIGHT;
-  const fittedHeight = containerSize.width * sourceHeight / sourceWidth + EVALUATION_STRIP_HEIGHT;
-  const scaleY = containerSize.height / fittedHeight;
-  const regularPage = Boolean(currentPage?.width && currentPage.height && currentPage.height / currentPage.width <= MAX_FILL_HEIGHT_TO_WIDTH);
-  const stretched = displayMode === "fillViewport" && regularPage && containerSize.height > 0;
+  const fittedHeight = Math.max(0, reportArea.width - COLLAPSED_FILTER_WIDTH) * sourceHeight / sourceWidth + EVALUATION_STRIP_HEIGHT;
+  const scaleY = fittedHeight > 0 ? reportArea.height / fittedHeight : 1;
+  const stretched = displayMode === "fillViewport" && regularPage && reportArea.height > 0;
+
+  useEffect(() => {
+    const element = reportAreaRef.current;
+    if (!element) return;
+    const measure = () => setReportArea({ width: element.clientWidth, height: element.clientHeight });
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    measure();
+    return () => observer.disconnect();
+  }, [config]);
 
   useEffect(() => {
     if (!permitted) return;
@@ -61,6 +72,8 @@ function ResponsiveReport() {
         const data = await response.json() as EmbedInfo;
         if (cancelled) return;
         setDisplayMode(data.displayMode);
+        setFrameColor(resolveFrameColor(data.frameColor));
+        setFrameWidth(resolveFrameWidth(data.frameWidth));
         setReady(false);
         setConfig({
           type: "report",
@@ -71,7 +84,7 @@ function ResponsiveReport() {
           pageView: "fitToWidth",
           settings: {
             layoutType: LayoutType.Master,
-            panes: { pageNavigation: { visible: false }, filters: { visible: data.displayMode === "fitWidth" } },
+            panes: { pageNavigation: { visible: false }, filters: { visible: true, expanded: false } },
             bars: { actionBar: { visible: false }, statusBar: { visible: false } },
           },
         });
@@ -81,27 +94,6 @@ function ResponsiveReport() {
     })();
     return () => { cancelled = true; };
   }, [companyId, dashboardId, permitted]);
-
-  useEffect(() => {
-    if (!permitted || !containerRef.current) return;
-    const element = containerRef.current;
-    const measure = () => {
-      const bounds = element.getBoundingClientRect();
-      setContainerSize({ width: Math.floor(bounds.width), height: Math.floor(bounds.height) });
-    };
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    window.addEventListener("resize", measure);
-    measure();
-    return () => { observer.disconnect(); window.removeEventListener("resize", measure); };
-  }, [permitted]);
-
-  useEffect(() => {
-    if (!ready || !reportRef.current) return;
-    void reportRef.current.updateSettings({ panes: { filters: { visible: !stretched } } }).catch(() => {
-      setError("Não foi possível atualizar o painel de filtros do Power BI.");
-    });
-  }, [activePage, ready, stretched]);
 
   const onLoaded = useCallback(async (_event?: unknown, embedded?: Embed) => {
     const report = (embedded ?? reportRef.current) as Report | null;
@@ -135,17 +127,19 @@ function ResponsiveReport() {
 
   return (
     <main className="relative h-dvh w-full overflow-hidden bg-[#171719] text-[#f1e8d9]">
-      <div ref={containerRef} className="absolute inset-0 overflow-hidden bg-[#242326]">
-        {config && containerSize.width > 0 && <div
-          style={stretched ? {
+      <div className="absolute inset-0 flex overflow-hidden" style={{ backgroundColor: frameColor }}>
+        <div aria-hidden="true" className="shrink-0" style={{ width: frameWidth }} />
+        <div ref={reportAreaRef} className="relative min-w-0 flex-1">
+          {config && <div style={stretched ? {
             width: "100%",
             height: fittedHeight,
             transform: `scaleY(${scaleY})`,
             transformOrigin: "top left",
-          } : { width: "100%", height: "100%" }}
-        >
-          <PowerBIEmbed embedConfig={config} getEmbeddedComponent={(component) => { reportRef.current = component as Report; }} eventHandlers={handlers} cssClassName="h-full w-full" />
-        </div>}
+          } : { width: "100%", height: "100%" }}>
+            <PowerBIEmbed embedConfig={config} getEmbeddedComponent={(component) => { reportRef.current = component as Report; }} eventHandlers={handlers} cssClassName="h-full w-full" />
+          </div>}
+        </div>
+        <div aria-hidden="true" className="shrink-0" style={{ width: frameWidth }} />
       </div>
       <div className="pointer-events-none absolute inset-0 z-30">
         <BrandLoadingGate pending={!ready && !error} label="Carregando relatório"><></></BrandLoadingGate>

@@ -4,6 +4,7 @@ import { adminDb } from "@/lib/firebase-admin";
 import { validateAuthorized } from "@/lib/auth-helpers";
 import { canSeeCatalogItem, type CatalogUser } from "@/lib/catalog-access";
 import { resolveDashboardDisplayMode } from "@/lib/powerbi-display-mode";
+import { resolveFrameColor, resolveFrameWidth } from "@/lib/powerbi-frame";
 
 const isDev = process.env.NODE_ENV !== "production";
 
@@ -117,6 +118,8 @@ export async function GET(
       pbiReportId?: string;
       companyId?: string;
       displayMode?: string;
+      frameColor?: string;
+      frameWidth?: number;
     };
     const reportId = dashboardData.reportId ?? dashboardData.pbiReportId;
 
@@ -200,6 +203,8 @@ export async function GET(
       embedUrl,
       embedReportId,
       displayMode: resolveDashboardDisplayMode(dashboardData.displayMode),
+      frameColor: resolveFrameColor(dashboardData.frameColor),
+      frameWidth: resolveFrameWidth(dashboardData.frameWidth),
     }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     console.error("Erro geral no handler da API por dashboard:", error);
