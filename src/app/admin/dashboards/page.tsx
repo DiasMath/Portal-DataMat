@@ -42,7 +42,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { useAuth } from "@/contexts/AuthContext";
-import { resolveDashboardDisplayMode, type DashboardDisplayMode } from "@/lib/powerbi-display-mode";
+import { DEFAULT_DASHBOARD_DISPLAY_MODE, resolveDashboardDisplayMode, type DashboardDisplayMode } from "@/lib/powerbi-display-mode";
 import { DEFAULT_FRAME_COLOR, DEFAULT_FRAME_WIDTH, resolveFrameColor, resolveFrameWidth } from "@/lib/powerbi-frame";
 
 interface Company {
@@ -107,7 +107,7 @@ export default function DashboardsManagementPage() {
     description: "",
     active: true,
     isDefault: false,
-    displayMode: "fillViewport" as DashboardDisplayMode,
+    displayMode: DEFAULT_DASHBOARD_DISPLAY_MODE,
     frameColor: DEFAULT_FRAME_COLOR,
     frameWidth: DEFAULT_FRAME_WIDTH,
   });
@@ -183,7 +183,7 @@ export default function DashboardsManagementPage() {
         description: "",
         active: true,
         isDefault: false,
-        displayMode: "fillViewport",
+        displayMode: DEFAULT_DASHBOARD_DISPLAY_MODE,
         frameColor: DEFAULT_FRAME_COLOR,
         frameWidth: DEFAULT_FRAME_WIDTH,
       });
@@ -201,7 +201,7 @@ export default function DashboardsManagementPage() {
     description: "",
     active: true,
     isDefault: false,
-    displayMode: "fillViewport" as DashboardDisplayMode,
+    displayMode: DEFAULT_DASHBOARD_DISPLAY_MODE,
     frameColor: DEFAULT_FRAME_COLOR,
     frameWidth: DEFAULT_FRAME_WIDTH,
   });
@@ -424,8 +424,8 @@ export default function DashboardsManagementPage() {
                         <Select value={formData.displayMode} onValueChange={(value: DashboardDisplayMode) => setFormData({ ...formData, displayMode: value })}>
                           <SelectTrigger id="displayMode"><SelectValue /></SelectTrigger>
                           <SelectContent>
-                            <SelectItem value="fillViewport">Preencher a tela (padrão)</SelectItem>
-                            <SelectItem value="fitWidth">Tamanho original do Power BI</SelectItem>
+                            <SelectItem value="fitWidth">Tamanho original do Power BI (padrão)</SelectItem>
+                            <SelectItem value="fillViewport">Preencher a tela</SelectItem>
                           </SelectContent>
                         </Select>
                         <p className="text-xs text-muted-foreground">Vale para todas as páginas. Páginas altas mantêm a rolagem do Power BI.</p>
@@ -721,8 +721,8 @@ export default function DashboardsManagementPage() {
               <Select value={editFormData.displayMode} onValueChange={(value: DashboardDisplayMode) => setEditFormData({ ...editFormData, displayMode: value })}>
                 <SelectTrigger id="edit-displayMode"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="fillViewport">Preencher a tela (padrão)</SelectItem>
-                  <SelectItem value="fitWidth">Tamanho original do Power BI</SelectItem>
+                  <SelectItem value="fitWidth">Tamanho original do Power BI (padrão)</SelectItem>
+                  <SelectItem value="fillViewport">Preencher a tela</SelectItem>
                 </SelectContent>
               </Select>
               <p className="text-xs text-muted-foreground">Vale para todas as páginas deste dashboard. Páginas altas conservam a rolagem do Power BI.</p>

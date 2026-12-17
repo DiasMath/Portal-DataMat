@@ -10,7 +10,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { canSeeCatalogItem } from "@/lib/catalog-access";
 import { BrandLoadingGate } from "@/components/brand/BrandLoadingGate";
 import { MobileLandscapePrompt } from "@/components/powerbi/MobileLandscapePrompt";
-import type { DashboardDisplayMode } from "@/lib/powerbi-display-mode";
+import { DEFAULT_DASHBOARD_DISPLAY_MODE, type DashboardDisplayMode } from "@/lib/powerbi-display-mode";
 import { DEFAULT_FRAME_COLOR, DEFAULT_FRAME_WIDTH, resolveFrameColor, resolveFrameWidth } from "@/lib/powerbi-frame";
 
 const PowerBIEmbed = dynamicImport(
@@ -38,7 +38,7 @@ function ResponsiveReport() {
   const [ready, setReady] = useState(false);
   const [pages, setPages] = useState<ReportPage[]>([]);
   const [activePage, setActivePage] = useState<string>();
-  const [displayMode, setDisplayMode] = useState<DashboardDisplayMode>("fillViewport");
+  const [displayMode, setDisplayMode] = useState<DashboardDisplayMode>(DEFAULT_DASHBOARD_DISPLAY_MODE);
   const [frameColor, setFrameColor] = useState(DEFAULT_FRAME_COLOR);
   const [frameWidth, setFrameWidth] = useState(DEFAULT_FRAME_WIDTH);
   const [reportArea, setReportArea] = useState({ width: 0, height: 0 });
