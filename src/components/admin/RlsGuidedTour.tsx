@@ -91,15 +91,17 @@ export function RlsGuidedTour({
     let restoreHighlight = () => {};
     let highlighted = false;
     let repositionTimer: number | undefined;
+    let revealCurrent = () => {};
     const highlight = (useFallback = false) => {
       if (highlighted) return;
       const element = document.querySelector<HTMLElement>(current.target)
         ?? (useFallback && current.fallback ? document.querySelector<HTMLElement>(current.fallback) : null);
       if (!element) return;
       highlighted = true;
+      const scrollContainer = element.closest<HTMLElement>('[role="dialog"][data-state="open"]');
       observer.disconnect();
+      if (scrollContainer) observer.observe(scrollContainer, { childList: true, subtree: true });
       const reveal = () => {
-        const scrollContainer = element.closest<HTMLElement>('[role="dialog"][data-state="open"]');
         if (!scrollContainer) {
           element.scrollIntoView({ behavior: "auto", block: "nearest", inline: "nearest" });
           return;
@@ -113,6 +115,7 @@ export function RlsGuidedTour({
           scrollContainer.scrollTop -= containerBox.top + inset - targetBox.top;
         }
       };
+      revealCurrent = reveal;
       reveal();
       repositionTimer = window.setTimeout(reveal, 250);
       const oldOutline = element.style.outline;
@@ -135,7 +138,10 @@ export function RlsGuidedTour({
         element.style.zIndex = oldZIndex;
       };
     };
-    const observer = new MutationObserver(() => highlight());
+    const observer = new MutationObserver(() => {
+      if (highlighted) revealCurrent();
+      else highlight();
+    });
     observer.observe(document.body, { childList: true, subtree: true });
     const timer = window.setTimeout(() => highlight(), 0);
     const fallbackTimer = window.setTimeout(() => highlight(true), 3000);
