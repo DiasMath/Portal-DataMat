@@ -181,7 +181,7 @@ export function RlsGuidedTour({
         aria-modal="false"
         aria-labelledby="rls-tour-title"
         aria-describedby="rls-tour-description"
-        className="fixed bottom-4 left-4 right-4 z-[100] max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl border border-primary/40 bg-[#191a1e] p-5 text-[#f4ead8] shadow-[0_18px_70px_rgba(0,0,0,.5)] sm:left-auto sm:right-6 sm:w-[320px] xl:w-[410px]"
+        className={`fixed bottom-4 left-4 right-4 z-[100] max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl border border-primary/40 bg-[#191a1e] p-5 text-[#f4ead8] shadow-[0_18px_70px_rgba(0,0,0,.5)] sm:left-auto sm:right-6 sm:w-[320px] xl:w-[410px] ${step >= 5 ? "sm:bottom-auto sm:top-20" : ""}`}
       >
         <div className="mb-4 flex items-start justify-between gap-4">
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[.14em] text-primary">
