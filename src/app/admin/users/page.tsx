@@ -282,13 +282,26 @@ export default function UsersManagementPage() {
 
   const buildDynamicAssignments = (permissions: UserPermissions) => {
     const assignments = { ...permissions.powerBiDynamicFilters };
-    for (const dashboard of dashboards.filter((item) => item.rlsMode === "dynamic")) {
+    for (const dashboard of dashboards) {
+      const usesDynamic = dashboard.rlsMode === "dynamic" || permissions.powerBiRlsRoles?.[dashboard.id] === "PortalAcesso";
+      if (!usesDynamic) {
+        delete assignments[dashboard.id];
+        continue;
+      }
       const draft = dynamicDrafts[dashboard.id];
-      if (!draft) continue;
+      if (!draft) {
+        if (dashboard.rlsMode !== "dynamic" && !assignments[dashboard.id]) {
+          throw new Error(`Preencha Turnos e CDs de ${dashboard.name} para usar PortalAcesso.`);
+        }
+        continue;
+      }
       const turnos = draft.turnos.split(",").map((value) => value.trim()).filter(Boolean);
       const unidades = draft.unidades.split(",").map((value) => value.trim()).filter(Boolean);
       if (!turnos.length && !unidades.length) {
         delete assignments[dashboard.id];
+        if (dashboard.rlsMode !== "dynamic") {
+          throw new Error(`Preencha Turnos e CDs de ${dashboard.name} para usar PortalAcesso.`);
+        }
         continue;
       }
       const filters = { turnos, unidades };
@@ -535,14 +548,18 @@ export default function UsersManagementPage() {
     const securedDashboards = dashboards.filter((dashboard) => dashboard.rlsMode === "dynamic" ||
       (dashboard.rlsMode !== "none" && Array.isArray(dashboard.rlsRoles) && dashboard.rlsRoles.length > 0));
     if (!securedDashboards.length) {
-      if (isEditing || rlsTourStep !== 2) return null;
       return (
         <div className="space-y-3 rounded-md border p-4" data-rls-tour="user-rls">
           <div>
             <h4 className="font-sans font-semibold">Acesso aos dados do Power BI</h4>
-            <p className="text-xs text-muted-foreground">As funções publicadas no Power BI aparecerão aqui após a atualização automática.</p>
+            <p className="text-xs text-muted-foreground">
+              {rlsSyncing ? "Lendo as funções publicadas..." : "Nenhuma função RLS foi encontrada nos modelos dos dashboards cadastrados. Publique as funções no Power BI e atualize a lista."}
+            </p>
           </div>
-          <p className="text-sm text-muted-foreground">Exemplo: TodosOsDados · SomenteCDSudeste</p>
+          {rlsSyncMessage && <p role="alert" className="text-xs text-amber-500">{rlsSyncMessage}</p>}
+          {isMasterAdmin && <Button type="button" variant="outline" size="sm" disabled={rlsSyncing} onClick={() => void syncRlsRoles(true)}>
+            <RefreshCw className={`mr-2 size-4 ${rlsSyncing ? "animate-spin" : ""}`} /> Atualizar funções
+          </Button>}
         </div>
       );
     }
@@ -555,7 +572,15 @@ export default function UsersManagementPage() {
         {securedDashboards.map((dashboard) => (
           <div key={dashboard.id} className="space-y-2">
             <Label htmlFor={`rls-${isEditing ? "edit" : "create"}-${dashboard.id}`}>{dashboard.name}</Label>
-            {dashboard.rlsMode === "dynamic" ? (
+            {dashboard.rlsMode !== "dynamic" && <Select value={state.permissions.powerBiRlsRoles?.[dashboard.id] ?? "__none__"}
+              onValueChange={(role) => handleRlsRoleChange(isEditing, dashboard.id, role)}>
+              <SelectTrigger id={`rls-${isEditing ? "edit" : "create"}-${dashboard.id}`}><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none__">Sem acesso aos dados</SelectItem>
+                {dashboard.rlsRoles?.map((role) => <SelectItem key={role} value={role}>{role}</SelectItem>)}
+              </SelectContent>
+            </Select>}
+            {(dashboard.rlsMode === "dynamic" || state.permissions.powerBiRlsRoles?.[dashboard.id] === "PortalAcesso") && (
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-1">
                   <Label htmlFor={`turnos-${isEditing ? "edit" : "create"}-${dashboard.id}`}>Turnos</Label>
@@ -577,14 +602,7 @@ export default function UsersManagementPage() {
                 </div>
                 <p className="text-xs text-muted-foreground sm:col-span-2">Separe valores por vírgula. * libera todos os valores desse campo; deixe ambos vazios para bloquear.</p>
               </div>
-            ) : <Select value={state.permissions.powerBiRlsRoles?.[dashboard.id] ?? "__none__"}
-              onValueChange={(role) => handleRlsRoleChange(isEditing, dashboard.id, role)}>
-              <SelectTrigger id={`rls-${isEditing ? "edit" : "create"}-${dashboard.id}`}><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__none__">Sem acesso aos dados</SelectItem>
-                {dashboard.rlsRoles?.map((role) => <SelectItem key={role} value={role}>{role}</SelectItem>)}
-              </SelectContent>
-            </Select>}
+            )}
           </div>
         ))}
       </div>

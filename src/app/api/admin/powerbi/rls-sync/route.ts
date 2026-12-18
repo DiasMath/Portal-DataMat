@@ -3,10 +3,11 @@ import * as msal from "@azure/msal-node";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase-admin";
 import { validateMasterAdmin } from "@/lib/auth-helpers";
-import { reportRolesFromScan, type ScannedWorkspace } from "@/lib/powerbi-rls-scan";
+import { reportRolesFromScan, roleNamesFromFabricDefinition, type ScannedWorkspace } from "@/lib/powerbi-rls-scan";
 
 export const maxDuration = 60;
 const POWER_BI_API = "https://api.powerbi.com/v1.0/myorg";
+const FABRIC_API = "https://api.fabric.microsoft.com/v1";
 const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 async function powerBiJson<T>(url: string, token: string, init?: RequestInit): Promise<T> {
@@ -40,6 +41,32 @@ async function scanWorkspaces(ids: string[], token: string): Promise<ScannedWork
   throw new Error("A leitura de metadados demorou demais; tente atualizar novamente");
 }
 
+async function fabricRoles(workspaceId: string, datasetId: string, token: string): Promise<string[] | null> {
+  const headers = { Authorization: `Bearer ${token}` };
+  const response = await fetch(`${FABRIC_API}/workspaces/${workspaceId}/semanticModels/${datasetId}/getDefinition?format=TMDL`, {
+    method: "POST", headers, cache: "no-store", signal: AbortSignal.timeout(12_000),
+  });
+  if (response.status === 200) return roleNamesFromFabricDefinition(await response.json());
+  if (response.status !== 202) return null;
+  const operationId = response.headers.get("x-ms-operation-id");
+  if (!operationId || !GUID.test(operationId)) return null;
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    const state = await fetch(`${FABRIC_API}/operations/${operationId}`, {
+      headers, cache: "no-store", signal: AbortSignal.timeout(12_000),
+    });
+    if (!state.ok) return null;
+    const result = await state.json() as { status?: string };
+    if (result.status === "Failed") return null;
+    if (result.status !== "Succeeded") continue;
+    const outcome = await fetch(`${FABRIC_API}/operations/${operationId}/result`, {
+      headers, cache: "no-store", signal: AbortSignal.timeout(12_000),
+    });
+    return outcome.ok ? roleNamesFromFabricDefinition(await outcome.json()) : null;
+  }
+  return null;
+}
+
 export async function POST(request: NextRequest) {
   const actor = await validateMasterAdmin(request);
   if (!actor) return NextResponse.json({ error: "Acesso negado" }, { status: 403 });
@@ -71,6 +98,8 @@ export async function POST(request: NextRequest) {
     }
     const workspaceMap = new Map(scanned.map((workspace) => [workspace.id?.toLowerCase(), workspace]));
     const warnings: string[] = [];
+    let fabricToken: string | null = null;
+    const fabricCache = new Map<string, string[] | null>();
     let updated = 0;
     let batch = adminDb.batch();
     let pending = 0;
@@ -83,18 +112,37 @@ export async function POST(request: NextRequest) {
         continue;
       }
       const discovered = reportRolesFromScan(workspace, data.pbiReportId);
-      if (discovered.status !== "found") {
+      let roles: string[] | null = discovered.status === "found" ? discovered.roles : null;
+      if (roles === null && discovered.status === "incomplete" && discovered.rolesRequired && discovered.datasetId) {
+        const cacheKey = `${workspace.id}/${discovered.datasetId}`.toLowerCase();
+        if (!fabricCache.has(cacheKey)) {
+          try {
+            if (!fabricToken) {
+              const fabricAuth = await cca.acquireTokenByClientCredential({ scopes: ["https://api.fabric.microsoft.com/.default"] });
+              fabricToken = fabricAuth?.accessToken ?? null;
+            }
+            fabricCache.set(cacheKey, fabricToken && workspace.id
+              ? await fabricRoles(workspace.id, discovered.datasetId, fabricToken) : null);
+          } catch (fabricError) {
+            console.error("[rls-sync] Falha ao ler definição Fabric:", fabricError instanceof Error ? fabricError.message : fabricError);
+            fabricCache.set(cacheKey, null);
+          }
+        }
+        roles = fabricCache.get(cacheKey) ?? null;
+      }
+      if (discovered.status === "incomplete" && discovered.rolesRequired && roles?.length === 0) roles = null;
+      if (roles === null) {
         warnings.push(`${data.name || dashboard.id}: funções não disponíveis nos metadados do Power BI`);
         continue;
       }
-      if (!discovered.roles.length && (data.rlsMode === "dynamic" || data.rlsMode === "static" || data.rlsRoles?.length)) {
+      if (!roles.length && (data.rlsMode === "dynamic" || data.rlsMode === "static" || data.rlsRoles?.length)) {
         warnings.push(`${data.name || dashboard.id}: nenhuma função encontrada; restrição anterior preservada`);
         continue;
       }
-      const mode = discovered.roles.length === 1 && discovered.roles[0] === "PortalAcesso"
-        ? "dynamic" : discovered.roles.length ? "static" : "none";
-      if (data.rlsMode !== mode || JSON.stringify(data.rlsRoles ?? []) !== JSON.stringify(discovered.roles)) {
-        batch.update(dashboard.ref, { rlsMode: mode, rlsRoles: discovered.roles });
+      const mode = data.rlsMode === "dynamic" && roles.includes("PortalAcesso")
+        ? "dynamic" : roles.length ? "static" : "none";
+      if (data.rlsMode !== mode || JSON.stringify(data.rlsRoles ?? []) !== JSON.stringify(roles)) {
+        batch.update(dashboard.ref, { rlsMode: mode, rlsRoles: roles });
         updated += 1;
         pending += 1;
         if (pending === 400) {

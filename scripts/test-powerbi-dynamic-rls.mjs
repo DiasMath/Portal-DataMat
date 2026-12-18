@@ -30,6 +30,9 @@ assert.equal(validDynamicRlsFilters({ turnos: ['*', 'Manhã'], unidades: ['CD Su
 assert.equal(resolvePowerBiRlsAccess('static', [], {}, {}, dashboardId), undefined);
 assert.deepEqual(resolvePowerBiRlsAccess(undefined, ['SomenteCDSudeste'], { [dashboardId]: 'SomenteCDSudeste' }, {}, dashboardId),
   { role: 'SomenteCDSudeste' });
+assert.deepEqual(resolvePowerBiRlsAccess('static', ['PortalAcesso', 'TodosOsDados'], { [dashboardId]: 'PortalAcesso' }, { [dashboardId]: limited }, dashboardId),
+  { role: 'PortalAcesso', customData: '|T:Manhã|U:CD Sudeste|' });
+assert.equal(resolvePowerBiRlsAccess('static', ['PortalAcesso', 'TodosOsDados'], { [dashboardId]: 'PortalAcesso' }, {}, dashboardId), undefined);
 assert.equal(resolvePowerBiRlsAccess('none', [], {}, {}, dashboardId), null);
 assert.equal(resolvePowerBiRlsAccess('pending', [], {}, {}, dashboardId), undefined);
 console.log('RLS dinâmica: filtros combinados, negações e compatibilidade passaram.');
