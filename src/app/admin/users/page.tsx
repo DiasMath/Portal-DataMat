@@ -895,7 +895,10 @@ const renderPermissionsBlock = (isEditing: boolean) => {
                       Novo Usuário
                     </Button>
                   </DialogTrigger>
-                  <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto bg-card border border-primary/20">
+                  <DialogContent
+                    className="sm:max-w-2xl max-h-[90vh] overflow-y-auto bg-card border border-primary/20"
+                    onInteractOutside={(event) => { if (rlsTourStep !== null) event.preventDefault(); }}
+                  >
                     <DialogHeader>
                       <DialogTitle>Criar Novo Usuário</DialogTitle>
                       <DialogDescription>

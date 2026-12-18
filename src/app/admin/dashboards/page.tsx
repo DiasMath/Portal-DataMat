@@ -417,7 +417,10 @@ export default function DashboardsManagementPage() {
                       Novo Dashboard
                     </Button>
                   </DialogTrigger>
-                  <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md bg-card border border-primary/20">
+                  <DialogContent
+                    className="max-h-[90dvh] overflow-y-auto sm:max-w-md bg-card border border-primary/20"
+                    onInteractOutside={(event) => { if (rlsTourStep !== null) event.preventDefault(); }}
+                  >
                     <DialogHeader>
                       <DialogTitle>Criar Novo Dashboard</DialogTitle>
                       <DialogDescription>
