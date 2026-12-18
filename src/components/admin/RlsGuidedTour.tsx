@@ -88,10 +88,15 @@ export function RlsGuidedTour({
 
   useEffect(() => {
     if (step === null || !current || current.page !== page) return;
-    const timer = window.setTimeout(() => {
+    let restoreHighlight = () => {};
+    let highlighted = false;
+    const highlight = (useFallback = false) => {
+      if (highlighted) return;
       const element = document.querySelector<HTMLElement>(current.target)
-        ?? (current.fallback ? document.querySelector<HTMLElement>(current.fallback) : null);
+        ?? (useFallback && current.fallback ? document.querySelector<HTMLElement>(current.fallback) : null);
       if (!element) return;
+      highlighted = true;
+      observer.disconnect();
       element.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
       const oldOutline = element.style.outline;
       const oldOutlineOffset = element.style.outlineOffset;
@@ -105,19 +110,23 @@ export function RlsGuidedTour({
         element.style.position = "relative";
         element.style.zIndex = "80";
       }
-      const cleanup = () => {
+      restoreHighlight = () => {
         element.style.outline = oldOutline;
         element.style.outlineOffset = oldOutlineOffset;
         element.style.boxShadow = oldBoxShadow;
         element.style.position = oldPosition;
         element.style.zIndex = oldZIndex;
       };
-      cleanupRef.current = cleanup;
-    }, 140);
-    const cleanupRef = { current: () => {} };
+    };
+    const observer = new MutationObserver(() => highlight());
+    observer.observe(document.body, { childList: true, subtree: true });
+    const timer = window.setTimeout(() => highlight(), 0);
+    const fallbackTimer = window.setTimeout(() => highlight(true), 3000);
     return () => {
       window.clearTimeout(timer);
-      cleanupRef.current();
+      window.clearTimeout(fallbackTimer);
+      observer.disconnect();
+      restoreHighlight();
     };
   }, [current, page, step]);
 
