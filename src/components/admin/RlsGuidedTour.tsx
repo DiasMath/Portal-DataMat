@@ -92,7 +92,7 @@ export function RlsGuidedTour({
       const element = document.querySelector<HTMLElement>(current.target)
         ?? (current.fallback ? document.querySelector<HTMLElement>(current.fallback) : null);
       if (!element) return;
-      element.scrollIntoView({ behavior: "smooth", block: "center" });
+      element.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
       const oldOutline = element.style.outline;
       const oldOutlineOffset = element.style.outlineOffset;
       const oldBoxShadow = element.style.boxShadow;

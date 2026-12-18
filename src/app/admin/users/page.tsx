@@ -493,7 +493,27 @@ export default function UsersManagementPage() {
     const state = isEditing ? editFormData : formData;
     const securedDashboards = dashboards.filter((dashboard) => dashboard.rlsMode === "dynamic" ||
       (dashboard.rlsMode !== "none" && Array.isArray(dashboard.rlsRoles) && dashboard.rlsRoles.length > 0));
-    if (!securedDashboards.length) return null;
+    if (!securedDashboards.length) {
+      if (isEditing || rlsTourStep !== 5) return null;
+      return (
+        <div className="space-y-3 rounded-md border p-4" data-rls-tour="user-rls">
+          <div>
+            <h4 className="font-sans font-semibold">Acesso aos dados do Power BI</h4>
+            <p className="text-xs text-muted-foreground">Exemplo do modo dinâmico. Estes campos aparecem aqui depois que um dashboard com RLS é cadastrado.</p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1">
+              <Label htmlFor="rls-tour-turnos">Turnos</Label>
+              <Input id="rls-tour-turnos" value="Manhã" readOnly aria-label="Exemplo de turnos" />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="rls-tour-cds">CDs</Label>
+              <Input id="rls-tour-cds" value="CD Sudeste" readOnly aria-label="Exemplo de CDs" />
+            </div>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="space-y-4 rounded-md border p-4" data-rls-tour="user-rls">
         <div>
