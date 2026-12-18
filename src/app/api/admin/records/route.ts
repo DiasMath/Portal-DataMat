@@ -4,6 +4,8 @@ import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { validateSession } from "@/lib/auth-helpers";
 import { canMutateCatalogItem, type CatalogKind, type CatalogUser } from "@/lib/catalog-access";
 import { ACCESS_GRACE_MS, accessFields, accessSignature, effectiveAccessProfile } from "@/lib/access-transition";
+import { validPowerBiRlsAssignments, validPowerBiRlsRoles } from "@/lib/powerbi-rls";
+import { validDynamicRlsAssignments } from "@/lib/powerbi-dynamic-rls";
 
 type Collection = "users" | "companies" | "dashboards" | "resources";
 type Operation = "POST" | "PATCH" | "DELETE";
@@ -11,7 +13,7 @@ const collections = new Set<Collection>(["users", "companies", "dashboards", "re
 const fields: Record<Collection, string[]> = {
   users: ["displayName", "companyId", "role", "authorized", "defaultDashboardId", "permissions"],
   companies: ["name", "pbiGroupId", "description", "logoDataUrl", "active"],
-  dashboards: ["name", "companyId", "pbiReportId", "description", "active", "isDefault", "displayMode", "frameColor", "frameWidth"],
+  dashboards: ["name", "companyId", "pbiReportId", "description", "active", "isDefault", "displayMode", "frameColor", "frameWidth", "rlsRoles", "rlsMode"],
   resources: ["name", "companyId", "url", "description", "type", "active"],
 };
 
@@ -25,6 +27,10 @@ function validData(collection: Collection, data: Record<string, unknown>): boole
     if (key === "permissions") {
       if (!isRecord(value) || JSON.stringify(value).length > 20_000) return false;
       if (value.adminCompanyAccess !== undefined && !["all", "assigned"].includes(value.adminCompanyAccess as string)) return false;
+      if (value.powerBiRlsRoles !== undefined && !validPowerBiRlsAssignments(value.powerBiRlsRoles)) return false;
+      if (value.powerBiDynamicFilters !== undefined && !validDynamicRlsAssignments(value.powerBiDynamicFilters)) return false;
+    } else if (key === "rlsRoles") {
+      if (collection !== "dashboards" || !validPowerBiRlsRoles(value)) return false;
     } else if (["authorized", "active", "isDefault"].includes(key)) {
       if (typeof value !== "boolean") return false;
     } else if (key === "frameWidth") {
@@ -38,6 +44,7 @@ function validData(collection: Collection, data: Record<string, unknown>): boole
   }
   if (data.role !== undefined && !["user", "admin", "master_admin"].includes(data.role as string)) return false;
   if (collection === "dashboards" && data.displayMode !== undefined && !["fillViewport", "fitWidth"].includes(data.displayMode as string)) return false;
+  if (collection === "dashboards" && data.rlsMode !== undefined && !["none", "static", "dynamic"].includes(data.rlsMode as string)) return false;
   if (collection === "dashboards" && data.frameColor !== undefined &&
     (typeof data.frameColor !== "string" || !/^#[0-9a-fA-F]{6}$/.test(data.frameColor))) return false;
   if (["name", "pbiGroupId", "pbiReportId", "url"].some((key) =>
@@ -99,6 +106,9 @@ async function mutate(request: NextRequest, operation: Operation) {
       return NextResponse.json({ error: "Dados inválidos" }, { status: 400 });
     }
     const changes = isRecord(data) ? data : {};
+    if (collection === "dashboards" && !isMaster && ("rlsRoles" in changes || "rlsMode" in changes)) {
+      return NextResponse.json({ error: "Apenas master admin pode configurar funções RLS" }, { status: 403 });
+    }
     if (collection === "users" && typeof changes.companyId === "string" &&
       !(await adminDb.collection("companies").doc(changes.companyId).get()).exists) {
       return NextResponse.json({ error: "Empresa inválida" }, { status: 400 });
@@ -115,6 +125,20 @@ async function mutate(request: NextRequest, operation: Operation) {
     const existing = operation === "POST" ? null : await ref.get();
     if (operation !== "POST" && !existing?.exists) {
       return NextResponse.json({ error: "Registro não encontrado" }, { status: 404 });
+    }
+    const existingData = existing?.data();
+    const effectiveRlsRoles = changes.rlsRoles ?? existingData?.rlsRoles;
+    if (collection === "dashboards" && operation !== "DELETE" &&
+      (changes.rlsMode ?? existingData?.rlsMode) === "static" &&
+      (!Array.isArray(effectiveRlsRoles) || effectiveRlsRoles.length === 0)) {
+      return NextResponse.json({ error: "Informe pelo menos uma função RLS para o modo estático" }, { status: 400 });
+    }
+    if (collection === "dashboards" && !isMaster &&
+      (existingData?.rlsMode === "dynamic" || (Array.isArray(existingData?.rlsRoles) && existingData.rlsRoles.length > 0)) &&
+      ((changes.pbiReportId !== undefined && changes.pbiReportId !== existingData.pbiReportId) ||
+        (changes.companyId !== undefined && changes.companyId !== existingData.companyId) ||
+        operation === "DELETE")) {
+      return NextResponse.json({ error: "Apenas master admin pode alterar a origem de um dashboard com RLS" }, { status: 403 });
     }
     if (collection === "dashboards" || collection === "resources") {
       const companyId = changes.companyId ?? existing?.data()?.companyId;

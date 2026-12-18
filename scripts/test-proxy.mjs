@@ -44,6 +44,31 @@ const sameOrigin = proxy(request("/api/auth/session", {
 assert.equal(sameOrigin.status, 200);
 assert.equal(sameOrigin.headers.get("x-middleware-next"), "1");
 
+const devLoopbackOrigin = proxy(request("/api/auth/session", {
+  method: "POST",
+  headers: { host: "127.0.0.1:3200", origin: "http://127.0.0.1:3200" },
+}));
+assert.equal(devLoopbackOrigin.status, 200);
+
+const forgedLoopbackOrigin = proxy(request("/api/auth/session", {
+  method: "POST",
+  headers: { host: "127.0.0.1:3200", origin: "https://example.org" },
+}));
+assert.equal(forgedLoopbackOrigin.status, 403);
+
+const originalNodeEnv = process.env.NODE_ENV;
+process.env.NODE_ENV = "production";
+try {
+  const productionLoopbackOrigin = proxy(request("/api/auth/session", {
+    method: "POST",
+    headers: { host: "127.0.0.1:3200", origin: "http://127.0.0.1:3200" },
+  }));
+  assert.equal(productionLoopbackOrigin.status, 403);
+} finally {
+  if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+  else process.env.NODE_ENV = originalNodeEnv;
+}
+
 const login = proxy(request("/login"));
 assert.equal(login.status, 200);
 assert.equal(login.headers.get("x-middleware-next"), "1");

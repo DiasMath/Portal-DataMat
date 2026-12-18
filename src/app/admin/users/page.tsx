@@ -38,19 +38,13 @@ import {
 } from "@/components/ui/dialog";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
-import {
-  collection,
-  getDocs,
-  doc,
-  query,
-  orderBy,
-} from "firebase/firestore";
 import { sendPasswordResetEmail } from "firebase/auth";
-import { db, auth } from "@/lib/firebase";
+import { auth } from "@/lib/firebase";
 import { fetchAdminRecords, mutateAdminRecord } from "@/lib/admin-records-client";
 import { Plus, Edit, Trash2, Check, X, Mail } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
+import { validDynamicRlsFilters, validDynamicRlsAssignments } from "@/lib/powerbi-dynamic-rls";
 
 interface UserPermissions {
   adminCompanyAccess?: "all" | "assigned";
@@ -60,6 +54,8 @@ interface UserPermissions {
   canAccessCrm: boolean;
   allowedDashboards: Record<string, "all" | string[]>;
   allowedResources: Record<string, "all" | string[]>;
+  powerBiRlsRoles: Record<string, string>;
+  powerBiDynamicFilters: Record<string, { turnos: string[]; unidades: string[] }>;
 }
 
 interface User {
@@ -86,6 +82,8 @@ interface Dashboard {
   id: string;
   name: string;
   companyId: string;
+  rlsRoles?: string[];
+  rlsMode?: "none" | "static" | "dynamic";
 }
 
 interface Resource {
@@ -99,6 +97,7 @@ export default function UsersManagementPage() {
   const canViewUserDirectory = isMasterAdmin || (userData?.role === "admin" && userData.permissions?.adminCompanyAccess !== "assigned");
   const router = useRouter();
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [dynamicDrafts, setDynamicDrafts] = useState<Record<string, { turnos: string; unidades: string }>>({});
   const [companies, setCompanies] = useState<Company[]>([]);
   const [dashboards, setDashboards] = useState<Dashboard[]>([]);
   const [resources, setResources] = useState<Resource[]>([]);
@@ -110,7 +109,6 @@ export default function UsersManagementPage() {
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmMode, setConfirmMode] = useState<"delete" | "passwordReset" | null>(null);
   const [targetUser, setTargetUser] = useState<User | null>(null);
-  const [confirmName, setConfirmName] = useState("");
   const [saving, setSaving] = useState(false);
 
   // Filter state
@@ -135,6 +133,8 @@ export default function UsersManagementPage() {
     canAccessCrm: false,
     allowedDashboards: {} as Record<string, "all" | string[]>,
     allowedResources: {} as Record<string, "all" | string[]>,
+    powerBiRlsRoles: {} as Record<string, string>,
+    powerBiDynamicFilters: {} as Record<string, { turnos: string[]; unidades: string[] }>,
   };
 
   const [editFormData, setEditFormData] = useState({
@@ -210,6 +210,27 @@ export default function UsersManagementPage() {
     }
   };
 
+  const buildDynamicAssignments = (permissions: UserPermissions) => {
+    const assignments = { ...permissions.powerBiDynamicFilters };
+    for (const dashboard of dashboards.filter((item) => item.rlsMode === "dynamic")) {
+      const draft = dynamicDrafts[dashboard.id];
+      if (!draft) continue;
+      const turnos = draft.turnos.split(",").map((value) => value.trim()).filter(Boolean);
+      const unidades = draft.unidades.split(",").map((value) => value.trim()).filter(Boolean);
+      if (!turnos.length && !unidades.length) {
+        delete assignments[dashboard.id];
+        continue;
+      }
+      const filters = { turnos, unidades };
+      if (!validDynamicRlsFilters(filters)) {
+        throw new Error(`Confira os Turnos e CDs de ${dashboard.name}. Preencha ambos, sem valores repetidos; use * para todos.`);
+      }
+      assignments[dashboard.id] = filters;
+    }
+    if (!validDynamicRlsAssignments(assignments)) throw new Error("Filtros de dados inválidos.");
+    return assignments;
+  };
+
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     
@@ -234,7 +255,7 @@ export default function UsersManagementPage() {
           role: formData.role,
           authorized: formData.authorized,
           companyId: formData.companyId || undefined,
-          permissions: formData.permissions,
+          permissions: { ...formData.permissions, powerBiDynamicFilters: buildDynamicAssignments(formData.permissions) },
           defaultDashboardId: formData.defaultDashboardId || null,
         }),
       });
@@ -273,6 +294,7 @@ export default function UsersManagementPage() {
         defaultDashboardId: "",
         permissions: defaultPerms,
       });
+      setDynamicDrafts({});
 
       await fetchUsers();
     } catch (error: unknown) {
@@ -338,10 +360,6 @@ export default function UsersManagementPage() {
     }
   };
 
-  const toggleAuthorization = async (user: User) => {
-    await handleUpdateUser(user.id, { authorized: !user.authorized });
-  };
-
   const handleOpenEdit = (user: User) => {
     setEditingUser(user);
     setEditFormData({
@@ -359,8 +377,12 @@ export default function UsersManagementPage() {
         allowedDashboards: user.permissions?.allowedDashboards
           ?? (user.companyId ? { [user.companyId]: "all" } : {}),
         allowedResources: user.permissions?.allowedResources ?? {},
+        powerBiRlsRoles: user.permissions?.powerBiRlsRoles ?? {},
+        powerBiDynamicFilters: user.permissions?.powerBiDynamicFilters ?? {},
       },
     });
+    setDynamicDrafts(Object.fromEntries(Object.entries(user.permissions?.powerBiDynamicFilters ?? {})
+      .map(([id, filters]) => [id, { turnos: filters.turnos.join(", "), unidades: filters.unidades.join(", ") }])));
     setShowEditModal(true);
   };
 
@@ -369,6 +391,14 @@ export default function UsersManagementPage() {
     if (!editingUser) return;
 
     setSaving(true);
+    let powerBiDynamicFilters: UserPermissions["powerBiDynamicFilters"];
+    try {
+      powerBiDynamicFilters = buildDynamicAssignments(editFormData.permissions);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Filtros de dados inválidos.");
+      setSaving(false);
+      return;
+    }
     const success = await handleUpdateUser(editingUser.id, {
       displayName: editFormData.displayName,
       companyId: editFormData.companyId || null,
@@ -379,6 +409,7 @@ export default function UsersManagementPage() {
         ...editFormData.permissions,
         canEdit: editFormData.role === "admin" ? editFormData.permissions.canEdit : false,
         canAccessCrm: editFormData.permissions.canAccessCrm === true,
+        powerBiDynamicFilters,
       },
     });
     if (success) {
@@ -416,6 +447,67 @@ export default function UsersManagementPage() {
     } else {
       setFormData((prev) => ({ ...prev, permissions: { ...prev.permissions, [field]: value } }));
     }
+  };
+
+  const handleRlsRoleChange = (isEditing: boolean, dashboardId: string, role: string) => {
+    const update = <T extends { permissions: UserPermissions },>(prev: T): T => {
+      const powerBiRlsRoles = { ...prev.permissions.powerBiRlsRoles };
+      if (role === "__none__") delete powerBiRlsRoles[dashboardId];
+      else powerBiRlsRoles[dashboardId] = role;
+      return { ...prev, permissions: { ...prev.permissions, powerBiRlsRoles } };
+    };
+    if (isEditing) setEditFormData(update);
+    else setFormData(update);
+  };
+
+  const renderRlsBlock = (isEditing: boolean) => {
+    const state = isEditing ? editFormData : formData;
+    const securedDashboards = dashboards.filter((dashboard) => dashboard.rlsMode === "dynamic" ||
+      (dashboard.rlsMode !== "none" && Array.isArray(dashboard.rlsRoles) && dashboard.rlsRoles.length > 0));
+    if (!securedDashboards.length) return null;
+    return (
+      <div className="space-y-4 rounded-md border p-4">
+        <div>
+          <h4 className="font-sans font-semibold">Acesso aos dados do Power BI</h4>
+          <p className="text-xs text-muted-foreground">Defina os dados permitidos em cada dashboard. Sem atribuição, o usuário não abre o relatório.</p>
+        </div>
+        {securedDashboards.map((dashboard) => (
+          <div key={dashboard.id} className="space-y-2">
+            <Label htmlFor={`rls-${isEditing ? "edit" : "create"}-${dashboard.id}`}>{dashboard.name}</Label>
+            {dashboard.rlsMode === "dynamic" ? (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <Label htmlFor={`turnos-${isEditing ? "edit" : "create"}-${dashboard.id}`}>Turnos</Label>
+                  <Input id={`turnos-${isEditing ? "edit" : "create"}-${dashboard.id}`}
+                    value={dynamicDrafts[dashboard.id]?.turnos ?? ""}
+                    onChange={(event) => setDynamicDrafts((previous) => ({ ...previous,
+                      [dashboard.id]: { turnos: event.target.value, unidades: previous[dashboard.id]?.unidades ?? "" },
+                    }))}
+                    placeholder="Manhã, Tarde ou *" />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor={`unidades-${isEditing ? "edit" : "create"}-${dashboard.id}`}>CDs</Label>
+                  <Input id={`unidades-${isEditing ? "edit" : "create"}-${dashboard.id}`}
+                    value={dynamicDrafts[dashboard.id]?.unidades ?? ""}
+                    onChange={(event) => setDynamicDrafts((previous) => ({ ...previous,
+                      [dashboard.id]: { turnos: previous[dashboard.id]?.turnos ?? "", unidades: event.target.value },
+                    }))}
+                    placeholder="CD Sudeste, CD Sul ou *" />
+                </div>
+                <p className="text-xs text-muted-foreground sm:col-span-2">Separe valores por vírgula. * libera todos os valores desse campo; deixe ambos vazios para bloquear.</p>
+              </div>
+            ) : <Select value={state.permissions.powerBiRlsRoles?.[dashboard.id] ?? "__none__"}
+              onValueChange={(role) => handleRlsRoleChange(isEditing, dashboard.id, role)}>
+              <SelectTrigger id={`rls-${isEditing ? "edit" : "create"}-${dashboard.id}`}><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none__">Sem acesso aos dados</SelectItem>
+                {dashboard.rlsRoles?.map((role) => <SelectItem key={role} value={role}>{role}</SelectItem>)}
+              </SelectContent>
+            </Select>}
+          </div>
+        ))}
+      </div>
+    );
   };
 
   const handleAllowedDashboardsType = (isEditing: boolean, companyId: string, type: "none" | "all" | "specific") => {
@@ -761,7 +853,7 @@ const renderPermissionsBlock = (isEditing: boolean) => {
                 {isMasterAdmin && (
                 <Dialog
                   open={showCreateModal}
-                  onOpenChange={setShowCreateModal}
+                  onOpenChange={(open) => { setShowCreateModal(open); if (open) setDynamicDrafts({}); }}
                 >
                   <DialogTrigger asChild>
                     <Button className="bg-primary text-primary-foreground hover:bg-primary/90">
@@ -899,6 +991,7 @@ const renderPermissionsBlock = (isEditing: boolean) => {
                       {/* ------------------------------------------------ */}
 
                       {renderPermissionsBlock(false)}
+                      {renderRlsBlock(false)}
                       <DialogFooter className="gap-2">
                         <Button
                           type="button"
@@ -1210,6 +1303,7 @@ const renderPermissionsBlock = (isEditing: boolean) => {
                 </div>
                 )}
               {renderPermissionsBlock(true)}
+              {renderRlsBlock(true)}
               <div className="space-y-2 pt-2 border-t">
                 <Label className="flex items-center">
                   <Mail className="w-4 h-4 mr-2" /> Ações de Email
