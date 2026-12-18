@@ -2,6 +2,7 @@
 
 import { BrandTableSkeleton } from "@/components/brand/BrandTableSkeleton";
 import { AdminTablePagination } from "@/components/admin/AdminTablePagination";
+import { RlsGuidedTour } from "@/components/admin/RlsGuidedTour";
 import { usePaginatedItems } from "@/hooks/usePaginatedItems";
 import { useFirestorePagedCollection } from "@/hooks/useFirestorePagedCollection";
 
@@ -41,7 +42,7 @@ import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { sendPasswordResetEmail } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { fetchAdminRecords, mutateAdminRecord } from "@/lib/admin-records-client";
-import { Plus, Edit, Trash2, Check, X, Mail } from "lucide-react";
+import { Plus, Edit, Trash2, Check, X, Mail, CircleHelp } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
 import { validDynamicRlsFilters, validDynamicRlsAssignments } from "@/lib/powerbi-dynamic-rls";
@@ -97,6 +98,7 @@ export default function UsersManagementPage() {
   const canViewUserDirectory = isMasterAdmin || (userData?.role === "admin" && userData.permissions?.adminCompanyAccess !== "assigned");
   const router = useRouter();
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [rlsTourStep, setRlsTourStep] = useState<number | null>(null);
   const [dynamicDrafts, setDynamicDrafts] = useState<Record<string, { turnos: string; unidades: string }>>({});
   const [companies, setCompanies] = useState<Company[]>([]);
   const [dashboards, setDashboards] = useState<Dashboard[]>([]);
@@ -110,6 +112,33 @@ export default function UsersManagementPage() {
   const [confirmMode, setConfirmMode] = useState<"delete" | "passwordReset" | null>(null);
   const [targetUser, setTargetUser] = useState<User | null>(null);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!sessionReady || !isMasterAdmin) return;
+    const params = new URLSearchParams(window.location.search);
+    const step = Number(params.get("rlsTour"));
+    if (!params.has("rlsTour") || !Number.isInteger(step) || step < 4 || step > 6) return;
+    const timer = window.setTimeout(() => {
+      setShowEditModal(false);
+      setShowCreateModal(true);
+      setRlsTourStep(step);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [sessionReady, isMasterAdmin]);
+
+  const changeRlsTourStep = (step: number) => {
+    setShowEditModal(false);
+    setShowCreateModal(true);
+    setRlsTourStep(step);
+  };
+
+  const closeRlsTour = () => {
+    setRlsTourStep(null);
+    setShowCreateModal(false);
+    const url = new URL(window.location.href);
+    url.searchParams.delete("rlsTour");
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+  };
 
   // Filter state
   const [companyFilter, setCompanyFilter] = useState("all");
@@ -464,9 +493,29 @@ export default function UsersManagementPage() {
     const state = isEditing ? editFormData : formData;
     const securedDashboards = dashboards.filter((dashboard) => dashboard.rlsMode === "dynamic" ||
       (dashboard.rlsMode !== "none" && Array.isArray(dashboard.rlsRoles) && dashboard.rlsRoles.length > 0));
-    if (!securedDashboards.length) return null;
+    if (!securedDashboards.length) {
+      if (isEditing || rlsTourStep !== 5) return null;
+      return (
+        <div className="space-y-3 rounded-md border p-4" data-rls-tour="user-rls">
+          <div>
+            <h4 className="font-sans font-semibold">Acesso aos dados do Power BI</h4>
+            <p className="text-xs text-muted-foreground">Exemplo do modo dinâmico. Estes campos aparecem aqui depois que um dashboard com RLS é cadastrado.</p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1">
+              <Label htmlFor="rls-tour-turnos">Turnos</Label>
+              <Input id="rls-tour-turnos" value="Manhã" readOnly aria-label="Exemplo de turnos" />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="rls-tour-cds">CDs</Label>
+              <Input id="rls-tour-cds" value="CD Sudeste" readOnly aria-label="Exemplo de CDs" />
+            </div>
+          </div>
+        </div>
+      );
+    }
     return (
-      <div className="space-y-4 rounded-md border p-4">
+      <div className="space-y-4 rounded-md border p-4" data-rls-tour="user-rls">
         <div>
           <h4 className="font-sans font-semibold">Acesso aos dados do Power BI</h4>
           <p className="text-xs text-muted-foreground">Defina os dados permitidos em cada dashboard. Sem atribuição, o usuário não abre o relatório.</p>
@@ -574,7 +623,7 @@ const renderPermissionsBlock = (isEditing: boolean) => {
     const hasFullResourceAccess = state.role !== "admin" && state.permissions.canViewResourceList && Object.keys(state.permissions.allowedResources || {}).length === 0;
 
     return (
-      <div className="space-y-6 p-4 border rounded-md bg-muted/20">
+      <div className="space-y-6 p-4 border rounded-md bg-muted/20" data-rls-tour="user-permissions">
         <h4 className="font-sans font-semibold border-b pb-2">Permissões de Acesso</h4>
         {state.role === "admin" && (
           <div className="space-y-2">
@@ -850,10 +899,15 @@ const renderPermissionsBlock = (isEditing: boolean) => {
                     Gerencie usuários, suas permissões e acesso aos dashboards
                   </p>
                 </div>
+                <div className="flex flex-wrap items-center gap-2">
+                {isMasterAdmin && <Button type="button" variant="outline" onClick={() => router.push("/admin/dashboards?rlsTour=0")} aria-haspopup="dialog">
+                  <CircleHelp className="mr-2 size-4" /> Guia de RLS
+                </Button>}
                 {isMasterAdmin && (
                 <Dialog
+                  modal={rlsTourStep === null}
                   open={showCreateModal}
-                  onOpenChange={(open) => { setShowCreateModal(open); if (open) setDynamicDrafts({}); }}
+                  onOpenChange={(open) => { setShowCreateModal(open); if (open) setDynamicDrafts({}); else if (rlsTourStep !== null) closeRlsTour(); }}
                 >
                   <DialogTrigger asChild>
                     <Button className="bg-primary text-primary-foreground hover:bg-primary/90">
@@ -861,7 +915,10 @@ const renderPermissionsBlock = (isEditing: boolean) => {
                       Novo Usuário
                     </Button>
                   </DialogTrigger>
-                  <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto bg-card border border-primary/20">
+                  <DialogContent
+                    className="sm:max-w-2xl max-h-[90vh] overflow-y-auto bg-card border border-primary/20"
+                    onInteractOutside={(event) => { if (rlsTourStep !== null) event.preventDefault(); }}
+                  >
                     <DialogHeader>
                       <DialogTitle>Criar Novo Usuário</DialogTitle>
                       <DialogDescription>
@@ -992,7 +1049,7 @@ const renderPermissionsBlock = (isEditing: boolean) => {
 
                       {renderPermissionsBlock(false)}
                       {renderRlsBlock(false)}
-                      <DialogFooter className="gap-2">
+                      <DialogFooter className="gap-2" data-rls-tour="user-save">
                         <Button
                           type="button"
                           variant="outline"
@@ -1003,7 +1060,7 @@ const renderPermissionsBlock = (isEditing: boolean) => {
                         >
                           Cancelar
                         </Button>
-                        <Button type="submit" disabled={saving}>
+                        <Button type="submit" disabled={saving || rlsTourStep !== null}>
                           {saving ? (
                             <>
                               <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-current mr-2" />
@@ -1016,6 +1073,7 @@ const renderPermissionsBlock = (isEditing: boolean) => {
                   </DialogContent>
                 </Dialog>
                 )}
+                </div>
               </div>
             </CardHeader>
           </Card>
@@ -1173,6 +1231,8 @@ const renderPermissionsBlock = (isEditing: boolean) => {
           </Card>
         </div>
       </main>
+
+      {isMasterAdmin && <RlsGuidedTour page="users" step={rlsTourStep} onStepChange={changeRlsTourStep} onClose={closeRlsTour} />}
 
       {/* Edit User Modal */}
       <Dialog open={showEditModal} onOpenChange={setShowEditModal}>

@@ -2,10 +2,11 @@
 
 import { BrandTableSkeleton } from "@/components/brand/BrandTableSkeleton";
 import { AdminTablePagination } from "@/components/admin/AdminTablePagination";
+import { RlsGuidedTour } from "@/components/admin/RlsGuidedTour";
 import { usePaginatedItems } from "@/hooks/usePaginatedItems";
 import { useFirestorePagedCollection } from "@/hooks/useFirestorePagedCollection";
 
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useState, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
@@ -31,7 +32,7 @@ import {
 } from "@/components/ui/dialog";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { fetchAdminRecords, mutateAdminRecord } from "@/lib/admin-records-client";
-import { Plus, Edit, Trash2 } from "lucide-react";
+import { Plus, Edit, Trash2, CircleHelp } from "lucide-react";
 import { toast } from "sonner";
 import {
   Table,
@@ -75,6 +76,8 @@ export default function DashboardsManagementPage() {
   const canWriteDashboards = isMasterAdmin || (isAdmin && userData?.permissions?.canEdit);
   const [companies, setCompanies] = useState<Company[]>([]);
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [rlsTourStep, setRlsTourStep] = useState<number | null>(null);
+  const originalTourMode = useRef<RlsMode>("none");
   const [editingDashboard, setEditingDashboard] = useState<Dashboard | null>(null);
   const [showEditModal, setShowEditModal] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -129,6 +132,36 @@ export default function DashboardsManagementPage() {
       router.replace("/unauthorized");
     }
   }, [userData, isAdmin, isMasterAdmin, router]);
+
+  useEffect(() => {
+    if (!sessionReady || !isMasterAdmin) return;
+    const params = new URLSearchParams(window.location.search);
+    const step = Number(params.get("rlsTour"));
+    if (!params.has("rlsTour") || !Number.isInteger(step) || step < 0 || step > 3) return;
+    const timer = window.setTimeout(() => {
+      setShowEditModal(false);
+      setShowCreateModal(step > 0);
+      setFormData((previous) => ({ ...previous, rlsMode: step === 2 ? "static" : step === 3 ? "dynamic" : "none" }));
+      setRlsTourStep(step);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [sessionReady, isMasterAdmin]);
+
+  const changeRlsTourStep = (step: number) => {
+    setShowEditModal(false);
+    setShowCreateModal(step > 0);
+    setFormData((previous) => ({ ...previous, rlsMode: step === 2 ? "static" : step === 3 ? "dynamic" : originalTourMode.current }));
+    setRlsTourStep(step);
+  };
+
+  const closeRlsTour = () => {
+    setRlsTourStep(null);
+    setShowCreateModal(false);
+    setFormData((previous) => ({ ...previous, rlsMode: originalTourMode.current }));
+    const url = new URL(window.location.href);
+    url.searchParams.delete("rlsTour");
+    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
+  };
 
   async function readCompanies(): Promise<Company[]> {
     return fetchAdminRecords<Company>("companies", "dashboard");
@@ -359,7 +392,7 @@ export default function DashboardsManagementPage() {
     <ProtectedRoute requireAdmin>
       <main className="brand-page brand-management-page w-full px-4 pt-24 pb-12 md:px-8 md:pt-28">
         <div className="w-full space-y-6">
-          <Card className="brand-management-header">
+          <Card className="brand-management-header" data-rls-tour="dashboard-header">
             <CardHeader>
               <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
@@ -372,15 +405,22 @@ export default function DashboardsManagementPage() {
 
                 {/* Modal - Criação Dashboard */}
                 {/* Só Master Admin ou Admin com permissão podem criar dashboards */}
+                <div className="flex flex-wrap items-center gap-2">
+                {isMasterAdmin && <Button type="button" variant="outline" onClick={() => { originalTourMode.current = formData.rlsMode; changeRlsTourStep(0); }} aria-haspopup="dialog">
+                  <CircleHelp className="mr-2 size-4" /> Guia de RLS
+                </Button>}
                 {canWriteDashboards && (
-                <Dialog open={showCreateModal} onOpenChange={setShowCreateModal}>
+                <Dialog modal={rlsTourStep === null} open={showCreateModal} onOpenChange={(open) => { setShowCreateModal(open); if (!open && rlsTourStep !== null) closeRlsTour(); }}>
                   <DialogTrigger asChild>
                     <Button className="bg-primary text-primary-foreground hover:bg-primary/90">
                       <Plus className="w-4 h-4 mr-2" />
                       Novo Dashboard
                     </Button>
                   </DialogTrigger>
-                  <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md bg-card border border-primary/20">
+                  <DialogContent
+                    className="max-h-[90dvh] overflow-y-auto sm:max-w-md bg-card border border-primary/20"
+                    onInteractOutside={(event) => { if (rlsTourStep !== null) event.preventDefault(); }}
+                  >
                     <DialogHeader>
                       <DialogTitle>Criar Novo Dashboard</DialogTitle>
                       <DialogDescription>
@@ -422,7 +462,7 @@ export default function DashboardsManagementPage() {
                         </datalist>
                       </div>
 
-                      <div className="space-y-2">
+                      <div className="space-y-2" data-rls-tour="dashboard-report">
                         <Label htmlFor="pbiReportId">ReportId *</Label>
                         <Input
                           id="pbiReportId"
@@ -459,7 +499,7 @@ export default function DashboardsManagementPage() {
                         <p className="text-xs text-muted-foreground">Vale para todas as páginas. Páginas altas mantêm a rolagem do Power BI.</p>
                       </div>
 
-                      {isMasterAdmin && <div className="space-y-2">
+                      {isMasterAdmin && <div className="space-y-2" data-rls-tour="dashboard-mode">
                         <Label htmlFor="rlsMode">Acesso aos dados do Power BI</Label>
                         <Select value={formData.rlsMode} onValueChange={(value: RlsMode) => setFormData({ ...formData, rlsMode: value })}>
                           <SelectTrigger id="rlsMode"><SelectValue /></SelectTrigger>
@@ -534,12 +574,13 @@ export default function DashboardsManagementPage() {
                         >
                           Cancelar
                         </Button>
-                        <Button type="submit">Criar Dashboard</Button>
+                        <Button type="submit" disabled={rlsTourStep !== null}>Criar Dashboard</Button>
                       </DialogFooter>
                     </form>
                   </DialogContent>
                 </Dialog>
                 )}
+                </div>
                 {/* Fim */}
 
               </div>
@@ -857,6 +898,8 @@ export default function DashboardsManagementPage() {
           </form>
         </DialogContent>
       </Dialog>
+
+      {isMasterAdmin && <RlsGuidedTour page="dashboards" step={rlsTourStep} onStepChange={changeRlsTourStep} onClose={closeRlsTour} />}
 
       {confirmMode === "delete" && (
         <ConfirmationDialog
