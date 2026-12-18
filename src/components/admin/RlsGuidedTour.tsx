@@ -90,6 +90,7 @@ export function RlsGuidedTour({
     if (step === null || !current || current.page !== page) return;
     let restoreHighlight = () => {};
     let highlighted = false;
+    let repositionTimer: number | undefined;
     const highlight = (useFallback = false) => {
       if (highlighted) return;
       const element = document.querySelector<HTMLElement>(current.target)
@@ -97,7 +98,23 @@ export function RlsGuidedTour({
       if (!element) return;
       highlighted = true;
       observer.disconnect();
-      element.scrollIntoView({ behavior: "auto", block: "nearest", inline: "nearest" });
+      const reveal = () => {
+        const scrollContainer = element.closest<HTMLElement>('[role="dialog"][data-state="open"]');
+        if (!scrollContainer) {
+          element.scrollIntoView({ behavior: "auto", block: "nearest", inline: "nearest" });
+          return;
+        }
+        const targetBox = element.getBoundingClientRect();
+        const containerBox = scrollContainer.getBoundingClientRect();
+        const inset = 16;
+        if (targetBox.bottom > containerBox.bottom - inset) {
+          scrollContainer.scrollTop += targetBox.bottom - containerBox.bottom + inset;
+        } else if (targetBox.top < containerBox.top + inset) {
+          scrollContainer.scrollTop -= containerBox.top + inset - targetBox.top;
+        }
+      };
+      reveal();
+      repositionTimer = window.setTimeout(reveal, 250);
       const oldOutline = element.style.outline;
       const oldOutlineOffset = element.style.outlineOffset;
       const oldBoxShadow = element.style.boxShadow;
@@ -125,6 +142,7 @@ export function RlsGuidedTour({
     return () => {
       window.clearTimeout(timer);
       window.clearTimeout(fallbackTimer);
+      window.clearTimeout(repositionTimer);
       observer.disconnect();
       restoreHighlight();
     };
