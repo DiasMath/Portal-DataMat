@@ -51,5 +51,11 @@ export function resolvePowerBiRlsAccess(
   if (mode === "none") return null;
   if (mode === "static" && (!Array.isArray(configuredRoles) || configuredRoles.length === 0)) return undefined;
   const role = resolvePowerBiRlsRole(configuredRoles, roleAssignments, dashboardId);
-  return role === null || role === undefined ? role : { role };
+  if (role === null || role === undefined) return role;
+  if (role === DYNAMIC_RLS_ROLE) {
+    if (!validDynamicRlsAssignments(dynamicAssignments)) return undefined;
+    const customData = encodeDynamicRlsFilters(dynamicAssignments[dashboardId]);
+    return customData ? { role, customData } : undefined;
+  }
+  return { role };
 }

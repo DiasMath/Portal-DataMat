@@ -1,7 +1,7 @@
 const ROLE_NAME = /^[\p{L}\p{N}_ .-]{1,80}$/u;
 
 export function validPowerBiRlsRoles(value: unknown): value is string[] {
-  return Array.isArray(value) && value.length <= 16 &&
+  return Array.isArray(value) && value.length <= 100 &&
     value.every((role) => typeof role === "string" && ROLE_NAME.test(role) && role.trim() === role) &&
     new Set(value).size === value.length;
 }
