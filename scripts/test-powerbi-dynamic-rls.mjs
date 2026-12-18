@@ -31,4 +31,5 @@ assert.equal(resolvePowerBiRlsAccess('static', [], {}, {}, dashboardId), undefin
 assert.deepEqual(resolvePowerBiRlsAccess(undefined, ['SomenteCDSudeste'], { [dashboardId]: 'SomenteCDSudeste' }, {}, dashboardId),
   { role: 'SomenteCDSudeste' });
 assert.equal(resolvePowerBiRlsAccess('none', [], {}, {}, dashboardId), null);
+assert.equal(resolvePowerBiRlsAccess('pending', [], {}, {}, dashboardId), undefined);
 console.log('RLS dinâmica: filtros combinados, negações e compatibilidade passaram.');

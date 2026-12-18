@@ -134,7 +134,7 @@ async function mutate(request: NextRequest, operation: Operation) {
       return NextResponse.json({ error: "Informe pelo menos uma função RLS para o modo estático" }, { status: 400 });
     }
     if (collection === "dashboards" && !isMaster &&
-      (existingData?.rlsMode === "dynamic" || (Array.isArray(existingData?.rlsRoles) && existingData.rlsRoles.length > 0)) &&
+      (existingData?.rlsMode === "dynamic" || existingData?.rlsMode === "pending" || (Array.isArray(existingData?.rlsRoles) && existingData.rlsRoles.length > 0)) &&
       ((changes.pbiReportId !== undefined && changes.pbiReportId !== existingData.pbiReportId) ||
         (changes.companyId !== undefined && changes.companyId !== existingData.companyId) ||
         operation === "DELETE")) {
@@ -158,9 +158,20 @@ async function mutate(request: NextRequest, operation: Operation) {
     }
     const batch = adminDb.batch();
     const timestamp = FieldValue.serverTimestamp();
-    if (operation === "POST") batch.set(ref, { ...changes, createdAt: timestamp, updatedAt: timestamp });
+    if (operation === "POST") batch.set(ref, {
+      ...changes,
+      ...(collection === "dashboards" && changes.rlsMode === undefined ? { rlsMode: "pending", rlsRoles: [] } : {}),
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    });
     if (operation === "PATCH") {
       const patch: Record<string, unknown> = { ...changes, updatedAt: timestamp };
+      if (collection === "dashboards" &&
+        ((changes.pbiReportId !== undefined && changes.pbiReportId !== existingData?.pbiReportId) ||
+          (changes.companyId !== undefined && changes.companyId !== existingData?.companyId))) {
+        patch.rlsMode = "pending";
+        patch.rlsRoles = [];
+      }
       if (collection === "users") {
         const stored = existing?.data() ?? {};
         const target = { ...stored, ...changes };

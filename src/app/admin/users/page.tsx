@@ -6,7 +6,7 @@ import { RlsGuidedTour } from "@/components/admin/RlsGuidedTour";
 import { usePaginatedItems } from "@/hooks/usePaginatedItems";
 import { useFirestorePagedCollection } from "@/hooks/useFirestorePagedCollection";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { Button } from "@/components/ui/button";
@@ -42,7 +42,7 @@ import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { sendPasswordResetEmail } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import { fetchAdminRecords, mutateAdminRecord } from "@/lib/admin-records-client";
-import { Plus, Edit, Trash2, Check, X, Mail, CircleHelp } from "lucide-react";
+import { Plus, Edit, Trash2, Check, X, Mail, CircleHelp, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
 import { validDynamicRlsFilters, validDynamicRlsAssignments } from "@/lib/powerbi-dynamic-rls";
@@ -102,6 +102,10 @@ export default function UsersManagementPage() {
   const [dynamicDrafts, setDynamicDrafts] = useState<Record<string, { turnos: string; unidades: string }>>({});
   const [companies, setCompanies] = useState<Company[]>([]);
   const [dashboards, setDashboards] = useState<Dashboard[]>([]);
+  const [rlsSyncing, setRlsSyncing] = useState(false);
+  const [rlsSyncMessage, setRlsSyncMessage] = useState<string | null>(null);
+  const rlsSyncInFlight = useRef(false);
+  const initialRlsSync = useRef(false);
   const [resources, setResources] = useState<Resource[]>([]);
 
   // State for the edit modal
@@ -117,10 +121,10 @@ export default function UsersManagementPage() {
     if (!sessionReady || !isMasterAdmin) return;
     const params = new URLSearchParams(window.location.search);
     const step = Number(params.get("rlsTour"));
-    if (!params.has("rlsTour") || !Number.isInteger(step) || step < 4 || step > 6) return;
+    if (!params.has("rlsTour") || !Number.isInteger(step) || step < 0 || step > 2) return;
     const timer = window.setTimeout(() => {
       setShowEditModal(false);
-      setShowCreateModal(true);
+      setShowCreateModal(step > 0);
       setRlsTourStep(step);
     }, 0);
     return () => window.clearTimeout(timer);
@@ -128,7 +132,7 @@ export default function UsersManagementPage() {
 
   const changeRlsTourStep = (step: number) => {
     setShowEditModal(false);
-    setShowCreateModal(true);
+    setShowCreateModal(step > 0);
     setRlsTourStep(step);
   };
 
@@ -209,7 +213,6 @@ export default function UsersManagementPage() {
   useEffect(() => {
     if (!sessionReady || !canViewUserDirectory) return;
     void fetchCompanies();
-    void fetchDashboards();
     void fetchResources();
   }, [sessionReady, canViewUserDirectory]);
 
@@ -223,13 +226,51 @@ export default function UsersManagementPage() {
     }
   };
 
-  const fetchDashboards = async () => {
+  const fetchDashboards = useCallback(async () => {
     try {
       setDashboards(await fetchAdminRecords<Dashboard>("dashboards"));
     } catch (error) {
       console.error("Erro ao buscar dashboards", error);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    if (sessionReady && canViewUserDirectory) void fetchDashboards();
+  }, [sessionReady, canViewUserDirectory, fetchDashboards]);
+
+  const syncRlsRoles = useCallback(async (showToast: boolean) => {
+    if (rlsSyncInFlight.current) return;
+    rlsSyncInFlight.current = true;
+    setRlsSyncing(true);
+    setRlsSyncMessage(null);
+    try {
+      const response = await fetch("/api/admin/powerbi/rls-sync", { method: "POST", cache: "no-store" });
+      const result = await response.json().catch(() => ({})) as { updated?: number; warnings?: string[]; error?: string };
+      if (!response.ok) throw new Error(result.error || "Não foi possível atualizar as funções RLS.");
+      await fetchDashboards();
+      if (result.warnings?.length) {
+        const visible = result.warnings.slice(0, 5).join("; ");
+        setRlsSyncMessage(`Alguns relatórios não puderam ser verificados: ${visible}${result.warnings.length > 5 ? `; e mais ${result.warnings.length - 5}` : ""}`);
+      }
+      if (showToast) {
+        if (result.warnings?.length) toast.warning("Algumas funções não puderam ser verificadas. Confira o aviso na tela.");
+        else toast.success(`Funções do Power BI atualizadas em ${result.updated ?? 0} dashboard(s).`);
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Não foi possível atualizar as funções RLS.";
+      setRlsSyncMessage(message);
+      if (showToast) toast.error(message);
+    } finally {
+      rlsSyncInFlight.current = false;
+      setRlsSyncing(false);
+    }
+  }, [fetchDashboards]);
+
+  useEffect(() => {
+    if (!sessionReady || !isMasterAdmin || initialRlsSync.current) return;
+    initialRlsSync.current = true;
+    void syncRlsRoles(false);
+  }, [sessionReady, isMasterAdmin, syncRlsRoles]);
 
   const fetchResources = async () => {
     try {
@@ -494,23 +535,14 @@ export default function UsersManagementPage() {
     const securedDashboards = dashboards.filter((dashboard) => dashboard.rlsMode === "dynamic" ||
       (dashboard.rlsMode !== "none" && Array.isArray(dashboard.rlsRoles) && dashboard.rlsRoles.length > 0));
     if (!securedDashboards.length) {
-      if (isEditing || rlsTourStep !== 5) return null;
+      if (isEditing || rlsTourStep !== 2) return null;
       return (
         <div className="space-y-3 rounded-md border p-4" data-rls-tour="user-rls">
           <div>
             <h4 className="font-sans font-semibold">Acesso aos dados do Power BI</h4>
-            <p className="text-xs text-muted-foreground">Exemplo do modo dinâmico. Estes campos aparecem aqui depois que um dashboard com RLS é cadastrado.</p>
+            <p className="text-xs text-muted-foreground">As funções publicadas no Power BI aparecerão aqui após a atualização automática.</p>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1">
-              <Label htmlFor="rls-tour-turnos">Turnos</Label>
-              <Input id="rls-tour-turnos" value="Manhã" readOnly aria-label="Exemplo de turnos" />
-            </div>
-            <div className="space-y-1">
-              <Label htmlFor="rls-tour-cds">CDs</Label>
-              <Input id="rls-tour-cds" value="CD Sudeste" readOnly aria-label="Exemplo de CDs" />
-            </div>
-          </div>
+          <p className="text-sm text-muted-foreground">Exemplo: TodosOsDados · SomenteCDSudeste</p>
         </div>
       );
     }
@@ -518,7 +550,7 @@ export default function UsersManagementPage() {
       <div className="space-y-4 rounded-md border p-4" data-rls-tour="user-rls">
         <div>
           <h4 className="font-sans font-semibold">Acesso aos dados do Power BI</h4>
-          <p className="text-xs text-muted-foreground">Defina os dados permitidos em cada dashboard. Sem atribuição, o usuário não abre o relatório.</p>
+          <p className="text-xs text-muted-foreground">Escolha uma função publicada no Power BI para cada relatório. Sem atribuição, o usuário não abre um relatório protegido.</p>
         </div>
         {securedDashboards.map((dashboard) => (
           <div key={dashboard.id} className="space-y-2">
@@ -889,7 +921,7 @@ const renderPermissionsBlock = (isEditing: boolean) => {
       <main className="brand-page brand-management-page w-full px-4 pt-24 pb-12 md:px-8 md:pt-28">
         <div className="w-full space-y-6">
           {/* Header */}
-          <Card className="brand-management-header">
+          <Card className="brand-management-header" data-rls-tour="users-header">
             <CardHeader>
               <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div>
@@ -898,10 +930,15 @@ const renderPermissionsBlock = (isEditing: boolean) => {
                   <p className="text-muted-foreground mt-2">
                     Gerencie usuários, suas permissões e acesso aos dashboards
                   </p>
+                  {rlsSyncing && <p role="status" className="mt-2 text-xs text-muted-foreground">Lendo funções publicadas no Power BI...</p>}
+                  {rlsSyncMessage && <p role="alert" className="mt-2 max-w-2xl text-xs text-amber-500">{rlsSyncMessage}</p>}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                {isMasterAdmin && <Button type="button" variant="outline" onClick={() => router.push("/admin/dashboards?rlsTour=0")} aria-haspopup="dialog">
+                {isMasterAdmin && <Button type="button" variant="outline" onClick={() => changeRlsTourStep(0)} aria-haspopup="dialog">
                   <CircleHelp className="mr-2 size-4" /> Guia de RLS
+                </Button>}
+                {isMasterAdmin && <Button type="button" variant="outline" disabled={rlsSyncing} onClick={() => void syncRlsRoles(true)}>
+                  <RefreshCw className={`mr-2 size-4 ${rlsSyncing ? "animate-spin" : ""}`} /> Atualizar funções do Power BI
                 </Button>}
                 {isMasterAdmin && (
                 <Dialog
@@ -1060,7 +1097,7 @@ const renderPermissionsBlock = (isEditing: boolean) => {
                         >
                           Cancelar
                         </Button>
-                        <Button type="submit" disabled={saving || rlsTourStep !== null}>
+                        <Button type="submit" disabled={saving || rlsSyncing || rlsTourStep !== null}>
                           {saving ? (
                             <>
                               <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-current mr-2" />
@@ -1389,7 +1426,7 @@ const renderPermissionsBlock = (isEditing: boolean) => {
               >
                 Fechar
               </Button>
-              <Button type="submit" disabled={saving}>
+              <Button type="submit" disabled={saving || rlsSyncing}>
                 {saving ? (
                   <>
                     <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-current mr-2" />
