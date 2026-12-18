@@ -33,7 +33,11 @@ export function proxy(request: NextRequest) {
   if (pathname.startsWith("/api/") && !["GET", "HEAD", "OPTIONS"].includes(request.method)) {
     const origin = request.headers.get("origin");
     const fetchSite = request.headers.get("sec-fetch-site");
-    if ((origin && origin !== request.nextUrl.origin) || fetchSite === "cross-site") {
+    const host = request.headers.get("host");
+    const localOrigin = process.env.NODE_ENV !== "production" &&
+      host !== null && /^(?:localhost|127\.0\.0\.1)(?::\d+)?$/.test(host) &&
+      origin === `http://${host}`;
+    if ((origin && origin !== request.nextUrl.origin && !localOrigin) || fetchSite === "cross-site") {
       return NextResponse.json({ error: "Origem não permitida" }, { status: 403 });
     }
   }
