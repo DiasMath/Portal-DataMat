@@ -97,7 +97,7 @@ export function RlsGuidedTour({
       if (!element) return;
       highlighted = true;
       observer.disconnect();
-      element.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+      element.scrollIntoView({ behavior: "auto", block: "nearest", inline: "nearest" });
       const oldOutline = element.style.outline;
       const oldOutlineOffset = element.style.outlineOffset;
       const oldBoxShadow = element.style.boxShadow;
@@ -132,7 +132,7 @@ export function RlsGuidedTour({
 
   useEffect(() => {
     if (step === null) return;
-    nextRef.current?.focus();
+    nextRef.current?.focus({ preventScroll: true });
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
     };
