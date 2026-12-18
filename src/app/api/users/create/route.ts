@@ -4,6 +4,7 @@ import { validateMasterAdmin } from '@/lib/auth-helpers';
 import { FieldValue } from 'firebase-admin/firestore';
 import { logAuditEvent } from '@/lib/audit';
 import { validPowerBiRlsAssignments } from '@/lib/powerbi-rls';
+import { validDynamicRlsAssignments } from '@/lib/powerbi-dynamic-rls';
 
 export async function POST(request: NextRequest) {
   try {
@@ -31,6 +32,10 @@ export async function POST(request: NextRequest) {
     if (permissions?.powerBiRlsRoles !== undefined &&
       !validPowerBiRlsAssignments(permissions.powerBiRlsRoles)) {
       return NextResponse.json({ error: 'Funções RLS inválidas' }, { status: 400 });
+    }
+    if (permissions?.powerBiDynamicFilters !== undefined &&
+      !validDynamicRlsAssignments(permissions.powerBiDynamicFilters)) {
+      return NextResponse.json({ error: 'Filtros RLS inválidos' }, { status: 400 });
     }
 
     // Criar usuário no Firebase Auth sem senha inicial definida aqui.

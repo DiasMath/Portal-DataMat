@@ -5,7 +5,7 @@ import { validateAuthorized } from "@/lib/auth-helpers";
 import { canSeeCatalogItem, type CatalogUser } from "@/lib/catalog-access";
 import { resolveDashboardDisplayMode } from "@/lib/powerbi-display-mode";
 import { resolveFrameColor, resolveFrameWidth } from "@/lib/powerbi-frame";
-import { resolvePowerBiRlsRole } from "@/lib/powerbi-rls";
+import { resolvePowerBiRlsAccess } from "@/lib/powerbi-dynamic-rls";
 
 const isDev = process.env.NODE_ENV !== "production";
 
@@ -122,6 +122,7 @@ export async function GET(
       frameColor?: string;
       frameWidth?: number;
       rlsRoles?: string[];
+      rlsMode?: string;
     };
     const reportId = dashboardData.reportId ?? dashboardData.pbiReportId;
 
@@ -140,12 +141,12 @@ export async function GET(
       );
     }
 
-    const rlsRole = resolvePowerBiRlsRole(
-      dashboardData.rlsRoles,
-      userData.permissions?.powerBiRlsRoles,
+    const rlsAccess = resolvePowerBiRlsAccess(
+      dashboardData.rlsMode, dashboardData.rlsRoles,
+      userData.permissions?.powerBiRlsRoles, userData.permissions?.powerBiDynamicFilters,
       dashboardId,
     );
-    if (rlsRole === undefined) {
+    if (rlsAccess === undefined) {
       return NextResponse.json({ error: "Sem função de dados atribuída para este dashboard." }, { status: 403 });
     }
 
@@ -182,7 +183,7 @@ export async function GET(
     const embedUrl = detailsJson.embedUrl;
     const embedReportId = detailsJson.id;
     const datasetId = detailsJson.datasetId;
-    if (rlsRole !== null && (typeof datasetId !== "string" || !/^[0-9a-f-]{36}$/i.test(datasetId))) {
+    if (rlsAccess !== null && (typeof datasetId !== "string" || !/^[0-9a-f-]{36}$/i.test(datasetId))) {
       return NextResponse.json({ error: "Modelo semântico do relatório não identificado." }, { status: 502 });
     }
 
@@ -198,8 +199,9 @@ export async function GET(
       // Restringe o acesso ao Embed Token apenas para Leitura (View)
       body: JSON.stringify({
         accessLevel: "View",
-        ...(rlsRole !== null ? {
-          identities: [{ username: user.uid, roles: [rlsRole], datasets: [datasetId] }],
+        ...(rlsAccess !== null ? {
+          identities: [{ username: user.uid, roles: [rlsAccess.role], datasets: [datasetId],
+            ...(rlsAccess.customData ? { customData: rlsAccess.customData } : {}) }],
         } : {}),
       }),
     });

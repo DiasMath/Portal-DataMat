@@ -47,6 +47,7 @@ import { DEFAULT_FRAME_COLOR, DEFAULT_FRAME_WIDTH, resolveFrameColor, resolveFra
 import { validPowerBiRlsRoles } from "@/lib/powerbi-rls";
 
 const parseRlsRoles = (value: string) => value.split(",").map((role) => role.trim()).filter(Boolean);
+type RlsMode = "none" | "static" | "dynamic";
 
 interface Company {
   id: string;
@@ -65,6 +66,7 @@ interface Dashboard {
   frameColor: string;
   frameWidth: number;
   rlsRoles: string[];
+  rlsMode: RlsMode;
 }
 
 export default function DashboardsManagementPage() {
@@ -101,6 +103,7 @@ export default function DashboardsManagementPage() {
       frameColor: resolveFrameColor(data.frameColor),
       frameWidth: resolveFrameWidth(data.frameWidth),
       rlsRoles: Array.isArray(data.rlsRoles) ? data.rlsRoles : [],
+      rlsMode: data.rlsMode ?? (Array.isArray(data.rlsRoles) && data.rlsRoles.length ? "static" : "none"),
     } as Dashboard;
   }), [dashboardsSource.documents]);
   const loading = dashboardsSource.loading;
@@ -116,6 +119,7 @@ export default function DashboardsManagementPage() {
     frameColor: DEFAULT_FRAME_COLOR,
     frameWidth: DEFAULT_FRAME_WIDTH,
     rlsRolesText: "",
+    rlsMode: "none" as RlsMode,
   });
 
   // TRAVA DE SEGURANÇA COM REDIRECIONAMENTO: 
@@ -158,8 +162,8 @@ export default function DashboardsManagementPage() {
       toast.error("Nome, empresa e ReportId são obrigatórios.");
       return;
     }
-    const rlsRoles = parseRlsRoles(formData.rlsRolesText);
-    if (!validPowerBiRlsRoles(rlsRoles)) {
+    const rlsRoles = formData.rlsMode === "static" ? parseRlsRoles(formData.rlsRolesText) : [];
+    if (!validPowerBiRlsRoles(rlsRoles) || (formData.rlsMode === "static" && !rlsRoles.length)) {
       toast.error("Revise os nomes das funções RLS; use nomes únicos separados por vírgula.");
       return;
     }
@@ -183,7 +187,7 @@ export default function DashboardsManagementPage() {
         displayMode: formData.displayMode,
         frameColor: formData.frameColor,
         frameWidth: formData.frameWidth,
-        ...(isMasterAdmin ? { rlsRoles } : {}),
+        ...(isMasterAdmin ? { rlsMode: formData.rlsMode, rlsRoles } : {}),
       } });
 
       toast.success("Dashboard criado com sucesso.");
@@ -199,6 +203,7 @@ export default function DashboardsManagementPage() {
         frameColor: DEFAULT_FRAME_COLOR,
         frameWidth: DEFAULT_FRAME_WIDTH,
         rlsRolesText: "",
+        rlsMode: "none" as RlsMode,
       });
       await fetchCompaniesAndDashboards();
     } catch (error) {
@@ -218,6 +223,7 @@ export default function DashboardsManagementPage() {
     frameColor: DEFAULT_FRAME_COLOR,
     frameWidth: DEFAULT_FRAME_WIDTH,
     rlsRolesText: "",
+    rlsMode: "none" as RlsMode,
   });
 
   const handleOpenEdit = (dashboard: Dashboard) => {
@@ -233,6 +239,7 @@ export default function DashboardsManagementPage() {
       frameColor: dashboard.frameColor,
       frameWidth: dashboard.frameWidth,
       rlsRolesText: dashboard.rlsRoles.join(", "),
+      rlsMode: dashboard.rlsMode,
     });
     setShowEditModal(true);
   };
@@ -240,8 +247,8 @@ export default function DashboardsManagementPage() {
   const handleUpdateDashboard = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingDashboard) return;
-    const rlsRoles = parseRlsRoles(editFormData.rlsRolesText);
-    if (!validPowerBiRlsRoles(rlsRoles)) {
+    const rlsRoles = editFormData.rlsMode === "static" ? parseRlsRoles(editFormData.rlsRolesText) : [];
+    if (!validPowerBiRlsRoles(rlsRoles) || (editFormData.rlsMode === "static" && !rlsRoles.length)) {
       toast.error("Revise os nomes das funções RLS; use nomes únicos separados por vírgula.");
       return;
     }
@@ -257,7 +264,7 @@ export default function DashboardsManagementPage() {
         displayMode: editFormData.displayMode,
         frameColor: editFormData.frameColor,
         frameWidth: editFormData.frameWidth,
-        ...(isMasterAdmin ? { rlsRoles } : {}),
+        ...(isMasterAdmin ? { rlsMode: editFormData.rlsMode, rlsRoles } : {}),
       } });
       toast.success("Dashboard atualizado com sucesso.");
       setShowEditModal(false);
@@ -453,14 +460,24 @@ export default function DashboardsManagementPage() {
                       </div>
 
                       {isMasterAdmin && <div className="space-y-2">
-                        <Label htmlFor="rlsRoles">Acesso aos dados (funções RLS)</Label>
-                        <Input id="rlsRoles" value={formData.rlsRolesText}
-                          onChange={(e) => setFormData({ ...formData, rlsRolesText: e.target.value })}
-                          placeholder="TodosOsDados, SomenteCDSudeste" />
-                        <p className="text-xs text-muted-foreground">
-                          Use os nomes exatos das funções do modelo, separados por vírgula. Vazio mantém o acesso atual.
-                          Ao configurar funções, cada usuário precisará receber uma no cadastro.
-                        </p>
+                        <Label htmlFor="rlsMode">Acesso aos dados do Power BI</Label>
+                        <Select value={formData.rlsMode} onValueChange={(value: RlsMode) => setFormData({ ...formData, rlsMode: value })}>
+                          <SelectTrigger id="rlsMode"><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="none">Sem RLS</SelectItem>
+                            <SelectItem value="dynamic">Filtros por usuário (Turno e CD)</SelectItem>
+                            <SelectItem value="static">Funções fixas do modelo</SelectItem>
+                          </SelectContent>
+                        </Select>
+                        {formData.rlsMode === "dynamic" && <p className="text-xs text-muted-foreground">
+                          Prepare no modelo Power BI a função PortalAcesso. Turnos e CDs permitidos serão escolhidos apenas no cadastro de cada usuário.
+                        </p>}
+                        {formData.rlsMode === "static" && <>
+                          <Input aria-label="Funções RLS" value={formData.rlsRolesText}
+                            onChange={(e) => setFormData({ ...formData, rlsRolesText: e.target.value })}
+                            placeholder="TodosOsDados, SomenteCDSudeste" />
+                          <p className="text-xs text-muted-foreground">Use os nomes exatos das funções do modelo, separados por vírgula.</p>
+                        </>}
                       </div>}
 
                       <div className="grid grid-cols-[minmax(0,1fr)_7rem] gap-3">
@@ -761,14 +778,24 @@ export default function DashboardsManagementPage() {
             </div>
 
             {isMasterAdmin && <div className="space-y-2">
-              <Label htmlFor="edit-rlsRoles">Acesso aos dados (funções RLS)</Label>
-              <Input id="edit-rlsRoles" value={editFormData.rlsRolesText}
-                onChange={(e) => setEditFormData({ ...editFormData, rlsRolesText: e.target.value })}
-                placeholder="TodosOsDados, SomenteCDSudeste" />
-              <p className="text-xs text-muted-foreground">
-                Use os nomes exatos das funções do modelo, separados por vírgula. Vazio desativa RLS neste cadastro.
-                Usuários sem função atribuída não conseguirão abrir este dashboard.
-              </p>
+              <Label htmlFor="edit-rlsMode">Acesso aos dados do Power BI</Label>
+              <Select value={editFormData.rlsMode} onValueChange={(value: RlsMode) => setEditFormData({ ...editFormData, rlsMode: value })}>
+                <SelectTrigger id="edit-rlsMode"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Sem RLS</SelectItem>
+                  <SelectItem value="dynamic">Filtros por usuário (Turno e CD)</SelectItem>
+                  <SelectItem value="static">Funções fixas do modelo</SelectItem>
+                </SelectContent>
+              </Select>
+              {editFormData.rlsMode === "dynamic" && <p className="text-xs text-muted-foreground">
+                O modelo deve conter a função PortalAcesso. Configure os valores de cada usuário no cadastro dele; sem valores o acesso será negado.
+              </p>}
+              {editFormData.rlsMode === "static" && <>
+                <Input aria-label="Funções RLS" value={editFormData.rlsRolesText}
+                  onChange={(e) => setEditFormData({ ...editFormData, rlsRolesText: e.target.value })}
+                  placeholder="TodosOsDados, SomenteCDSudeste" />
+                <p className="text-xs text-muted-foreground">Use os nomes exatos das funções do modelo, separados por vírgula.</p>
+              </>}
             </div>}
 
             <div className="grid grid-cols-[minmax(0,1fr)_7rem] gap-3">
