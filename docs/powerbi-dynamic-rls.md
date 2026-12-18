@@ -20,6 +20,8 @@ FIND("|U:*|", CUSTOMDATA(), 1, 0) > 0
 
 ## Configuração no Portal
 
+O botão **Guia de RLS**, disponível em **Administração > Dashboards** e **Administração > Usuários** para o master admin, abre uma demonstração em etapas. **Próximo** destaca o campo correspondente, mostra os modos sem RLS, funções fixas e filtros dinâmicos, e leva automaticamente ao cadastro de usuários. **Pular** encerra o guia. A demonstração não salva dashboards nem usuários.
+
 1. Em **Administração > Dashboards**, escolha **Filtros por usuário (Turno e CD)** no dashboard que usa o modelo preparado.
 2. Em **Administração > Usuários**, informe os Turnos e CDs permitidos para cada dashboard. Separe mais de um valor com vírgula. O valor precisa corresponder exatamente ao da coluna no modelo.
 3. Use `*` sozinho em uma dimensão para permitir todos os valores dela. Para acesso total, use `*` em Turnos e `*` em CDs.
