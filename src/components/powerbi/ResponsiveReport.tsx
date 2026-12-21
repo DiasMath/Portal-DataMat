@@ -33,7 +33,8 @@ function ResponsiveReport() {
   const { userData } = useAuth();
   const { companyId, dashboardId } = useParams<{ companyId: string; dashboardId: string }>();
   const permitted = Boolean(userData && canSeeCatalogItem(userData, "dashboard", companyId, dashboardId));
-  const [config, setConfig] = useState<IEmbedConfiguration>();
+  // The React wrapper bootstraps the Power BI iframe while embed-info is fetched.
+  const [config, setConfig] = useState<IEmbedConfiguration>({ type: "report", tokenType: TokenType.Embed });
   const [error, setError] = useState<string>();
   const [ready, setReady] = useState(false);
   const [pages, setPages] = useState<ReportPage[]>([]);
@@ -44,6 +45,7 @@ function ResponsiveReport() {
   const [reportArea, setReportArea] = useState({ width: 0, height: 0 });
   const reportAreaRef = useRef<HTMLDivElement>(null);
   const reportRef = useRef<Report | null>(null);
+  const timingsRef = useRef({ started: 0, embedInfo: 0, loaded: 0, rendered: false });
   const currentPage = pages.find((page) => page.name === activePage);
   const regularPage = Boolean(currentPage?.width && currentPage.height && currentPage.height / currentPage.width <= MAX_FILL_HEIGHT_TO_WIDTH);
   const sourceWidth = currentPage?.width || DEFAULT_PAGE_WIDTH;
@@ -67,10 +69,12 @@ function ResponsiveReport() {
     let cancelled = false;
     (async () => {
       try {
+        timingsRef.current = { started: performance.now(), embedInfo: 0, loaded: 0, rendered: false };
         const response = await fetch(`/api/powerbi/get-embed-info/${encodeURIComponent(companyId)}/${encodeURIComponent(dashboardId)}`, { cache: "no-store" });
         if (!response.ok) throw new Error(`Não foi possível abrir o relatório (HTTP ${response.status}).`);
         const data = await response.json() as EmbedInfo;
         if (cancelled) return;
+        timingsRef.current.embedInfo = performance.now();
         setDisplayMode(data.displayMode);
         setFrameColor(resolveFrameColor(data.frameColor));
         setFrameWidth(resolveFrameWidth(data.frameWidth));
@@ -96,17 +100,17 @@ function ResponsiveReport() {
   }, [companyId, dashboardId, permitted]);
 
   const onLoaded = useCallback(async (_event?: unknown, embedded?: Embed) => {
+    timingsRef.current.loaded = performance.now();
     const report = (embedded ?? reportRef.current) as Report | null;
     if (!report) return;
     reportRef.current = report;
     try {
-      const available = await report.getPages();
+      const [available, publishedPage] = await Promise.all([report.getPages(), report.getActivePage()]);
       setPages(available.map((page) => ({
         name: page.name,
         width: page.defaultSize?.width || 0,
         height: page.defaultSize?.height || 0,
       })));
-      const publishedPage = await report.getActivePage();
       setActivePage(publishedPage?.name ?? available[0]?.name);
       setReady(true);
     } catch (cause) {
@@ -119,6 +123,18 @@ function ResponsiveReport() {
     ["pageChanged", (event?: { detail?: { newPage?: { name?: string } } }) => {
       const name = event?.detail?.newPage?.name;
       if (name) setActivePage(name);
+    }],
+    ["rendered", () => {
+      const timings = timingsRef.current;
+      if (timings.rendered || !timings.started) return;
+      timings.rendered = true;
+      if (new URLSearchParams(window.location.search).get("perf") === "1") {
+        console.info("[Power BI performance]", {
+          embedInfoMs: Math.round(timings.embedInfo - timings.started),
+          loadedMs: timings.loaded ? Math.round(timings.loaded - timings.started) : null,
+          firstRenderedMs: Math.round(performance.now() - timings.started),
+        });
+      }
     }],
     ["error", () => setError("O Power BI informou um erro ao renderizar o relatório.")],
   ]), [onLoaded]);

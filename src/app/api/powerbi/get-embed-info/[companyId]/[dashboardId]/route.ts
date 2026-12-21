@@ -11,6 +11,7 @@ const isDev = process.env.NODE_ENV !== "production";
 
 // Configuração MSAL / Power BI (mesma base da rota padrão)
 const API_BASE_URL = process.env.PBI_API_BASE_URL;
+let credentialClient: msal.ConfidentialClientApplication | undefined;
 
 async function getAccessToken() {
   try {
@@ -20,10 +21,10 @@ async function getAccessToken() {
     if (!tenantId || !clientId || !clientSecret) {
       throw new Error("Credenciais Power BI não configuradas.");
     }
-    const cca = new msal.ConfidentialClientApplication({
+    credentialClient ??= new msal.ConfidentialClientApplication({
       auth: { clientId, clientSecret, authority: `${process.env.PBI_AUTHORITY_URL}${tenantId}` },
     });
-    const response = await cca.acquireTokenByClientCredential(
+    const response = await credentialClient.acquireTokenByClientCredential(
       { scopes: [process.env.PBI_SCOPE || ""] }
     );
     if (!response || !response.accessToken) {
@@ -82,7 +83,8 @@ export async function GET(
 
     // 2) Buscar empresa para obter o groupId (workspaceId do Power BI)
     const companyRef = adminDb.collection("companies").doc(companyId);
-    const companySnap = await companyRef.get();
+    const dashboardRef = adminDb.collection("dashboards").doc(dashboardId);
+    const [companySnap, dashboardSnap] = await Promise.all([companyRef.get(), dashboardRef.get()]);
 
     if (!companySnap.exists || (companySnap.data()?.active === false && userData.role !== "master_admin" && userData.role !== "admin")) {
       return NextResponse.json(
@@ -104,8 +106,6 @@ export async function GET(
     }
 
     // 3) Buscar dashboard para obter reportId
-    const dashboardRef = adminDb.collection("dashboards").doc(dashboardId);
-    const dashboardSnap = await dashboardRef.get();
 
     if (!dashboardSnap.exists || (dashboardSnap.data()?.active === false && userData.role !== "master_admin" && userData.role !== "admin")) {
       return NextResponse.json(
