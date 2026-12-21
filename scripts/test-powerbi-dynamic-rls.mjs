@@ -12,7 +12,7 @@ function compile(path, replacement) {
 }
 
 const roleModule = compile('../src/lib/powerbi-rls.ts', '');
-const { resolvePowerBiRlsAccess, encodeDynamicRlsFilters, validDynamicRlsFilters } =
+const { resolvePowerBiRlsAccess, encodeDynamicRlsFilters, validDynamicRlsFilters, buildDynamicRlsAssignments } =
   await import(compile('../src/lib/powerbi-dynamic-rls.ts', roleModule));
 
 const dashboardId = 'dashboardA';
@@ -30,5 +30,21 @@ assert.equal(validDynamicRlsFilters({ turnos: ['*', 'Manhã'], unidades: ['CD Su
 assert.equal(resolvePowerBiRlsAccess('static', [], {}, {}, dashboardId), undefined);
 assert.deepEqual(resolvePowerBiRlsAccess(undefined, ['SomenteCDSudeste'], { [dashboardId]: 'SomenteCDSudeste' }, {}, dashboardId),
   { role: 'SomenteCDSudeste' });
+assert.deepEqual(resolvePowerBiRlsAccess('static', ['PortalAcesso', 'TodosOsDados'], { [dashboardId]: 'PortalAcesso' }, { [dashboardId]: limited }, dashboardId),
+  { role: 'PortalAcesso', customData: '|T:Manhã|U:CD Sudeste|' });
+assert.equal(resolvePowerBiRlsAccess('static', ['PortalAcesso', 'TodosOsDados'], { [dashboardId]: 'PortalAcesso' }, {}, dashboardId), undefined);
 assert.equal(resolvePowerBiRlsAccess('none', [], {}, {}, dashboardId), null);
+assert.equal(resolvePowerBiRlsAccess(undefined, undefined, undefined, undefined, dashboardId), null);
+assert.equal(resolvePowerBiRlsAccess('static', ['SomenteCDSudeste'], {}, {}, dashboardId), undefined);
+assert.equal(resolvePowerBiRlsAccess('pending', [], {}, {}, dashboardId), undefined);
+const dashboard = { id: dashboardId, name: 'Teste', rlsMode: 'static' };
+const savedFilters = buildDynamicRlsAssignments([dashboard], { [dashboardId]: 'PortalAcesso' }, {},
+  { [dashboardId]: { turnos: 'Manhã, Tarde', unidades: 'CD Sudeste' } });
+assert.deepEqual(savedFilters, { [dashboardId]: { turnos: ['Manhã', 'Tarde'], unidades: ['CD Sudeste'] } });
+assert.deepEqual(buildDynamicRlsAssignments([dashboard], { [dashboardId]: 'PortalAcesso' }, savedFilters, {}), savedFilters);
+assert.deepEqual(buildDynamicRlsAssignments([dashboard], {}, savedFilters, {}), {});
+assert.throws(() => buildDynamicRlsAssignments([dashboard], { [dashboardId]: 'PortalAcesso' }, {}, {}),
+  /Preencha Turnos e CDs/);
+assert.throws(() => buildDynamicRlsAssignments([dashboard], { [dashboardId]: 'PortalAcesso' }, {},
+  { [dashboardId]: { turnos: 'Manhã', unidades: '' } }), /Confira os Turnos e CDs/);
 console.log('RLS dinâmica: filtros combinados, negações e compatibilidade passaram.');

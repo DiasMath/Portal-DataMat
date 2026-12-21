@@ -2,11 +2,10 @@
 
 import { BrandTableSkeleton } from "@/components/brand/BrandTableSkeleton";
 import { AdminTablePagination } from "@/components/admin/AdminTablePagination";
-import { RlsGuidedTour } from "@/components/admin/RlsGuidedTour";
 import { usePaginatedItems } from "@/hooks/usePaginatedItems";
 import { useFirestorePagedCollection } from "@/hooks/useFirestorePagedCollection";
 
-import { useEffect, useState, useMemo, useRef } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/card";
@@ -32,7 +31,7 @@ import {
 } from "@/components/ui/dialog";
 import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { fetchAdminRecords, mutateAdminRecord } from "@/lib/admin-records-client";
-import { Plus, Edit, Trash2, CircleHelp } from "lucide-react";
+import { Plus, Edit, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   Table,
@@ -45,11 +44,6 @@ import {
 import { useAuth } from "@/contexts/AuthContext";
 import { DEFAULT_DASHBOARD_DISPLAY_MODE, resolveDashboardDisplayMode, type DashboardDisplayMode } from "@/lib/powerbi-display-mode";
 import { DEFAULT_FRAME_COLOR, DEFAULT_FRAME_WIDTH, resolveFrameColor, resolveFrameWidth } from "@/lib/powerbi-frame";
-import { validPowerBiRlsRoles } from "@/lib/powerbi-rls";
-
-const parseRlsRoles = (value: string) => value.split(",").map((role) => role.trim()).filter(Boolean);
-type RlsMode = "none" | "static" | "dynamic";
-
 interface Company {
   id: string;
   name: string;
@@ -66,8 +60,6 @@ interface Dashboard {
   displayMode: DashboardDisplayMode;
   frameColor: string;
   frameWidth: number;
-  rlsRoles: string[];
-  rlsMode: RlsMode;
 }
 
 export default function DashboardsManagementPage() {
@@ -76,8 +68,6 @@ export default function DashboardsManagementPage() {
   const canWriteDashboards = isMasterAdmin || (isAdmin && userData?.permissions?.canEdit);
   const [companies, setCompanies] = useState<Company[]>([]);
   const [showCreateModal, setShowCreateModal] = useState(false);
-  const [rlsTourStep, setRlsTourStep] = useState<number | null>(null);
-  const originalTourMode = useRef<RlsMode>("none");
   const [editingDashboard, setEditingDashboard] = useState<Dashboard | null>(null);
   const [showEditModal, setShowEditModal] = useState(false);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -105,8 +95,6 @@ export default function DashboardsManagementPage() {
       displayMode: resolveDashboardDisplayMode(data.displayMode),
       frameColor: resolveFrameColor(data.frameColor),
       frameWidth: resolveFrameWidth(data.frameWidth),
-      rlsRoles: Array.isArray(data.rlsRoles) ? data.rlsRoles : [],
-      rlsMode: data.rlsMode ?? (Array.isArray(data.rlsRoles) && data.rlsRoles.length ? "static" : "none"),
     } as Dashboard;
   }), [dashboardsSource.documents]);
   const loading = dashboardsSource.loading;
@@ -121,8 +109,6 @@ export default function DashboardsManagementPage() {
     displayMode: DEFAULT_DASHBOARD_DISPLAY_MODE,
     frameColor: DEFAULT_FRAME_COLOR,
     frameWidth: DEFAULT_FRAME_WIDTH,
-    rlsRolesText: "",
-    rlsMode: "none" as RlsMode,
   });
 
   // TRAVA DE SEGURANÇA COM REDIRECIONAMENTO: 
@@ -132,36 +118,6 @@ export default function DashboardsManagementPage() {
       router.replace("/unauthorized");
     }
   }, [userData, isAdmin, isMasterAdmin, router]);
-
-  useEffect(() => {
-    if (!sessionReady || !isMasterAdmin) return;
-    const params = new URLSearchParams(window.location.search);
-    const step = Number(params.get("rlsTour"));
-    if (!params.has("rlsTour") || !Number.isInteger(step) || step < 0 || step > 3) return;
-    const timer = window.setTimeout(() => {
-      setShowEditModal(false);
-      setShowCreateModal(step > 0);
-      setFormData((previous) => ({ ...previous, rlsMode: step === 2 ? "static" : step === 3 ? "dynamic" : "none" }));
-      setRlsTourStep(step);
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [sessionReady, isMasterAdmin]);
-
-  const changeRlsTourStep = (step: number) => {
-    setShowEditModal(false);
-    setShowCreateModal(step > 0);
-    setFormData((previous) => ({ ...previous, rlsMode: step === 2 ? "static" : step === 3 ? "dynamic" : originalTourMode.current }));
-    setRlsTourStep(step);
-  };
-
-  const closeRlsTour = () => {
-    setRlsTourStep(null);
-    setShowCreateModal(false);
-    setFormData((previous) => ({ ...previous, rlsMode: originalTourMode.current }));
-    const url = new URL(window.location.href);
-    url.searchParams.delete("rlsTour");
-    window.history.replaceState(null, "", url.pathname + url.search + url.hash);
-  };
 
   async function readCompanies(): Promise<Company[]> {
     return fetchAdminRecords<Company>("companies", "dashboard");
@@ -188,16 +144,24 @@ export default function DashboardsManagementPage() {
     await Promise.all([fetchCompanies(), dashboardsSource.refresh()]);
   };
 
+  const refreshRlsAfterReportChange = async () => {
+    if (!isMasterAdmin) return;
+    try {
+      const response = await fetch("/api/admin/powerbi/rls-sync", { method: "POST", cache: "no-store" });
+      const result = await response.json().catch(() => ({})) as { warnings?: string[] };
+      if (!response.ok || result.warnings?.length) {
+        toast.warning("Funções RLS pendentes. Atualize as funções na tela de Usuários.");
+      }
+    } catch {
+      toast.warning("Funções RLS pendentes. Atualize as funções na tela de Usuários.");
+    }
+  };
+
   const handleCreateDashboard = async (e: React.FormEvent) => {
     e.preventDefault();
 
     if (!formData.name || !formData.companyId || !formData.pbiReportId) {
       toast.error("Nome, empresa e ReportId são obrigatórios.");
-      return;
-    }
-    const rlsRoles = formData.rlsMode === "static" ? parseRlsRoles(formData.rlsRolesText) : [];
-    if (!validPowerBiRlsRoles(rlsRoles) || (formData.rlsMode === "static" && !rlsRoles.length)) {
-      toast.error("Revise os nomes das funções RLS; use nomes únicos separados por vírgula.");
       return;
     }
 
@@ -220,10 +184,10 @@ export default function DashboardsManagementPage() {
         displayMode: formData.displayMode,
         frameColor: formData.frameColor,
         frameWidth: formData.frameWidth,
-        ...(isMasterAdmin ? { rlsMode: formData.rlsMode, rlsRoles } : {}),
       } });
 
       toast.success("Dashboard criado com sucesso.");
+      await refreshRlsAfterReportChange();
       setShowCreateModal(false);
       setFormData({
         name: "",
@@ -235,8 +199,6 @@ export default function DashboardsManagementPage() {
         displayMode: DEFAULT_DASHBOARD_DISPLAY_MODE,
         frameColor: DEFAULT_FRAME_COLOR,
         frameWidth: DEFAULT_FRAME_WIDTH,
-        rlsRolesText: "",
-        rlsMode: "none" as RlsMode,
       });
       await fetchCompaniesAndDashboards();
     } catch (error) {
@@ -255,8 +217,6 @@ export default function DashboardsManagementPage() {
     displayMode: DEFAULT_DASHBOARD_DISPLAY_MODE,
     frameColor: DEFAULT_FRAME_COLOR,
     frameWidth: DEFAULT_FRAME_WIDTH,
-    rlsRolesText: "",
-    rlsMode: "none" as RlsMode,
   });
 
   const handleOpenEdit = (dashboard: Dashboard) => {
@@ -271,8 +231,6 @@ export default function DashboardsManagementPage() {
       displayMode: dashboard.displayMode,
       frameColor: dashboard.frameColor,
       frameWidth: dashboard.frameWidth,
-      rlsRolesText: dashboard.rlsRoles.join(", "),
-      rlsMode: dashboard.rlsMode,
     });
     setShowEditModal(true);
   };
@@ -280,11 +238,6 @@ export default function DashboardsManagementPage() {
   const handleUpdateDashboard = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingDashboard) return;
-    const rlsRoles = editFormData.rlsMode === "static" ? parseRlsRoles(editFormData.rlsRolesText) : [];
-    if (!validPowerBiRlsRoles(rlsRoles) || (editFormData.rlsMode === "static" && !rlsRoles.length)) {
-      toast.error("Revise os nomes das funções RLS; use nomes únicos separados por vírgula.");
-      return;
-    }
 
     try {
       await mutateAdminRecord("dashboards", "PATCH", { id: editingDashboard.id, data: {
@@ -297,9 +250,11 @@ export default function DashboardsManagementPage() {
         displayMode: editFormData.displayMode,
         frameColor: editFormData.frameColor,
         frameWidth: editFormData.frameWidth,
-        ...(isMasterAdmin ? { rlsMode: editFormData.rlsMode, rlsRoles } : {}),
       } });
       toast.success("Dashboard atualizado com sucesso.");
+      if (editFormData.pbiReportId !== editingDashboard.pbiReportId || editFormData.companyId !== editingDashboard.companyId) {
+        await refreshRlsAfterReportChange();
+      }
       setShowEditModal(false);
       setEditingDashboard(null);
       await fetchCompaniesAndDashboards();
@@ -406,11 +361,8 @@ export default function DashboardsManagementPage() {
                 {/* Modal - Criação Dashboard */}
                 {/* Só Master Admin ou Admin com permissão podem criar dashboards */}
                 <div className="flex flex-wrap items-center gap-2">
-                {isMasterAdmin && <Button type="button" variant="outline" onClick={() => { originalTourMode.current = formData.rlsMode; changeRlsTourStep(0); }} aria-haspopup="dialog">
-                  <CircleHelp className="mr-2 size-4" /> Guia de RLS
-                </Button>}
                 {canWriteDashboards && (
-                <Dialog modal={rlsTourStep === null} open={showCreateModal} onOpenChange={(open) => { setShowCreateModal(open); if (!open && rlsTourStep !== null) closeRlsTour(); }}>
+                <Dialog open={showCreateModal} onOpenChange={setShowCreateModal}>
                   <DialogTrigger asChild>
                     <Button className="bg-primary text-primary-foreground hover:bg-primary/90">
                       <Plus className="w-4 h-4 mr-2" />
@@ -419,7 +371,6 @@ export default function DashboardsManagementPage() {
                   </DialogTrigger>
                   <DialogContent
                     className="max-h-[90dvh] overflow-y-auto sm:max-w-md bg-card border border-primary/20"
-                    onInteractOutside={(event) => { if (rlsTourStep !== null) event.preventDefault(); }}
                   >
                     <DialogHeader>
                       <DialogTitle>Criar Novo Dashboard</DialogTitle>
@@ -499,27 +450,6 @@ export default function DashboardsManagementPage() {
                         <p className="text-xs text-muted-foreground">Vale para todas as páginas. Páginas altas mantêm a rolagem do Power BI.</p>
                       </div>
 
-                      {isMasterAdmin && <div className="space-y-2" data-rls-tour="dashboard-mode">
-                        <Label htmlFor="rlsMode">Acesso aos dados do Power BI</Label>
-                        <Select value={formData.rlsMode} onValueChange={(value: RlsMode) => setFormData({ ...formData, rlsMode: value })}>
-                          <SelectTrigger id="rlsMode"><SelectValue /></SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="none">Sem RLS</SelectItem>
-                            <SelectItem value="dynamic">Filtros por usuário (Turno e CD)</SelectItem>
-                            <SelectItem value="static">Funções fixas do modelo</SelectItem>
-                          </SelectContent>
-                        </Select>
-                        {formData.rlsMode === "dynamic" && <p className="text-xs text-muted-foreground">
-                          Prepare no modelo Power BI a função PortalAcesso. Turnos e CDs permitidos serão escolhidos apenas no cadastro de cada usuário.
-                        </p>}
-                        {formData.rlsMode === "static" && <>
-                          <Input aria-label="Funções RLS" value={formData.rlsRolesText}
-                            onChange={(e) => setFormData({ ...formData, rlsRolesText: e.target.value })}
-                            placeholder="TodosOsDados, SomenteCDSudeste" />
-                          <p className="text-xs text-muted-foreground">Use os nomes exatos das funções do modelo, separados por vírgula.</p>
-                        </>}
-                      </div>}
-
                       <div className="grid grid-cols-[minmax(0,1fr)_7rem] gap-3">
                         <div className="space-y-2">
                           <Label htmlFor="frameColor">Cor do fundo e das laterais</Label>
@@ -574,7 +504,7 @@ export default function DashboardsManagementPage() {
                         >
                           Cancelar
                         </Button>
-                        <Button type="submit" disabled={rlsTourStep !== null}>Criar Dashboard</Button>
+                        <Button type="submit">Criar Dashboard</Button>
                       </DialogFooter>
                     </form>
                   </DialogContent>
@@ -818,27 +748,6 @@ export default function DashboardsManagementPage() {
               <p className="text-xs text-muted-foreground">Vale para todas as páginas deste dashboard. Páginas altas conservam a rolagem do Power BI.</p>
             </div>
 
-            {isMasterAdmin && <div className="space-y-2">
-              <Label htmlFor="edit-rlsMode">Acesso aos dados do Power BI</Label>
-              <Select value={editFormData.rlsMode} onValueChange={(value: RlsMode) => setEditFormData({ ...editFormData, rlsMode: value })}>
-                <SelectTrigger id="edit-rlsMode"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">Sem RLS</SelectItem>
-                  <SelectItem value="dynamic">Filtros por usuário (Turno e CD)</SelectItem>
-                  <SelectItem value="static">Funções fixas do modelo</SelectItem>
-                </SelectContent>
-              </Select>
-              {editFormData.rlsMode === "dynamic" && <p className="text-xs text-muted-foreground">
-                O modelo deve conter a função PortalAcesso. Configure os valores de cada usuário no cadastro dele; sem valores o acesso será negado.
-              </p>}
-              {editFormData.rlsMode === "static" && <>
-                <Input aria-label="Funções RLS" value={editFormData.rlsRolesText}
-                  onChange={(e) => setEditFormData({ ...editFormData, rlsRolesText: e.target.value })}
-                  placeholder="TodosOsDados, SomenteCDSudeste" />
-                <p className="text-xs text-muted-foreground">Use os nomes exatos das funções do modelo, separados por vírgula.</p>
-              </>}
-            </div>}
-
             <div className="grid grid-cols-[minmax(0,1fr)_7rem] gap-3">
               <div className="space-y-2">
                 <Label htmlFor="edit-frameColor">Cor do fundo e das laterais</Label>
@@ -899,7 +808,6 @@ export default function DashboardsManagementPage() {
         </DialogContent>
       </Dialog>
 
-      {isMasterAdmin && <RlsGuidedTour page="dashboards" step={rlsTourStep} onStepChange={changeRlsTourStep} onClose={closeRlsTour} />}
 
       {confirmMode === "delete" && (
         <ConfirmationDialog

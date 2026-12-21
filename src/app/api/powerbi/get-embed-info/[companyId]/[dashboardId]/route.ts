@@ -147,6 +147,9 @@ export async function GET(
       dashboardId,
     );
     if (rlsAccess === undefined) {
+      if (dashboardData.rlsMode === "pending") {
+        return NextResponse.json({ error: "Aguardando leitura das funções RLS do Power BI. Atualize as funções na tela de Usuários." }, { status: 409 });
+      }
       return NextResponse.json({ error: "Sem função de dados atribuída para este dashboard." }, { status: 403 });
     }
 

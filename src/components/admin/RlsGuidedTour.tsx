@@ -2,11 +2,10 @@
 
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight, ShieldCheck, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
-type TourPage = "dashboards" | "users";
+type TourPage = "users";
 type TourStep = {
   page: TourPage;
   title: string;
@@ -18,54 +17,26 @@ type TourStep = {
 
 const steps: TourStep[] = [
   {
-    page: "dashboards",
-    title: "O que a RLS protege?",
-    description: "A RLS limita as linhas de dados que cada pessoa pode consultar no Power BI. O Portal também controla quem pode abrir cada dashboard.",
-    detail: "Primeiro, prepare e publique as funções de segurança no modelo semântico do Power BI. O guia mostra onde vincular esse relatório e distribuir o acesso no Portal.",
-    target: '[data-rls-tour="dashboard-header"]',
-  },
-  {
-    page: "dashboards",
-    title: "Vincule o relatório",
-    description: "No cadastro do dashboard, escolha a empresa e informe o ReportId do relatório publicado no workspace dela.",
-    detail: "Esta é uma demonstração. O guia não cria nem modifica dashboards; salve o cadastro somente depois de confirmar que o modelo Power BI está preparado.",
-    target: '[data-rls-tour="dashboard-report"]',
-  },
-  {
-    page: "dashboards",
-    title: "Escolha o tipo de RLS",
-    description: "Sem RLS: o Portal não envia uma função. Funções fixas: você cadastra os nomes das funções criadas no Power BI e escolhe uma para cada usuário.",
-    detail: "O nome da função precisa corresponder exatamente ao do modelo semântico. Se um usuário não receber a função exigida, o dashboard não será aberto.",
-    target: '[data-rls-tour="dashboard-mode"]',
-  },
-  {
-    page: "dashboards",
-    title: "Como funciona o modo dinâmico?",
-    description: "O modelo Power BI contém uma única função chamada PortalAcesso. Ao abrir o relatório, o Portal envia nessa função os Turnos e CDs permitidos para o usuário.",
-    detail: "Exemplo: Manhã + CD Sudeste mostra só os dados da manhã nesse CD. Crie no Power BI a função PortalAcesso com filtros nas tabelas Turnos e Unidades; o Portal não cria essa função automaticamente. Sem os dois valores, o acesso é negado.",
-    target: '[data-rls-tour="dashboard-mode"]',
+    page: "users",
+    title: "Prepare uma cópia para testar",
+    description: "Crie as funções RLS em uma cópia do modelo no Power BI, publique a cópia e cadastre seu relatório como dashboard inativo. Depois clique em Atualizar funções do Power BI.",
+    detail: "Os dashboards atuais sem RLS continuam como estão. Se você adicionar RLS a um relatório ativo, usuários sem função atribuída podem deixar de abri-lo. Teste na cópia antes de mudar o relatório usado pelos clientes.",
+    target: '[data-rls-tour="users-header"]',
   },
   {
     page: "users",
-    title: "Dê acesso ao dashboard",
-    description: "No cadastro do usuário, defina a empresa e quais dashboards ele pode abrir. Esse acesso é separado da RLS de dados.",
-    detail: "Mesmo com uma função RLS, a pessoa precisa ter permissão para abrir o dashboard. O guia abriu esta tela automaticamente para mostrar a próxima configuração.",
+    title: "Escolha uma conta de teste",
+    description: "No cadastro da conta de teste, selecione a empresa e o dashboard da cópia. Mantenha os usuários reais sem alterações nesta etapa.",
+    detail: "A permissão de dashboard controla quais relatórios aparecem. A função RLS da próxima etapa limita os dados dentro do relatório.",
     target: '[data-rls-tour="user-permissions"]',
   },
   {
     page: "users",
-    title: "Atribua os dados permitidos",
-    description: "Para funções fixas, selecione a função do modelo. No modo dinâmico, preencha Turnos e CDs por dashboard; separe vários valores com vírgula.",
-    detail: "Use * sozinho para liberar todos os valores de um campo. O bloco aparece quando há um dashboard com RLS cadastrado. Valores dinâmicos devem ser iguais aos do modelo Power BI.",
+    title: "Escolha os dados permitidos",
+    description: "Selecione uma função publicada para o dashboard de teste. PortalAcesso mostra Turnos e CDs: valores do mesmo campo se somam; Turno e CD se cruzam.",
+    detail: "Escolha Sem acesso aos dados para bloquear. Feche o guia, salve e reabra a conta de teste. Ative apenas a cópia para testar acesso total e limitado; depois desative-a até configurar os usuários reais.",
     target: '[data-rls-tour="user-rls"]',
     fallback: '[data-rls-tour="user-permissions"]',
-  },
-  {
-    page: "users",
-    title: "Salve e confira o resultado",
-    description: "Depois de salvar o dashboard e o usuário, entre com uma conta de acesso total e outra limitada. Compare os números em todas as páginas relevantes.",
-    detail: "Teste também uma conta sem atribuição: ela não deve receber o token do relatório. O guia não salvou nenhuma das alterações mostradas.",
-    target: '[data-rls-tour="user-save"]',
   },
 ];
 
@@ -82,7 +53,6 @@ export function RlsGuidedTour({
   onStepChange: (step: number) => void;
   onClose: () => void;
 }) {
-  const router = useRouter();
   const nextRef = useRef<HTMLButtonElement>(null);
   const current = step === null ? null : steps[step];
 
@@ -170,7 +140,6 @@ export function RlsGuidedTour({
     const destination = steps[next];
     if (!destination) return onClose();
     if (destination.page === page) onStepChange(next);
-    else router.push(`/admin/${destination.page}?rlsTour=${next}`);
   };
 
   return createPortal(
@@ -181,7 +150,7 @@ export function RlsGuidedTour({
         aria-modal="false"
         aria-labelledby="rls-tour-title"
         aria-describedby="rls-tour-description"
-        className={`fixed bottom-4 left-4 right-4 z-[100] max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl border border-primary/40 bg-[#191a1e] p-5 text-[#f4ead8] shadow-[0_18px_70px_rgba(0,0,0,.5)] sm:left-auto sm:right-6 sm:w-[320px] xl:w-[410px] ${step >= 5 ? "sm:bottom-auto sm:top-20" : ""}`}
+        className={`fixed bottom-4 left-4 right-4 z-[100] max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl border border-primary/40 bg-[#191a1e] p-5 text-[#f4ead8] shadow-[0_18px_70px_rgba(0,0,0,.5)] sm:left-auto sm:right-6 sm:w-[320px] xl:w-[410px] ${step >= 2 ? "sm:bottom-auto sm:top-20" : ""}`}
       >
         <div className="mb-4 flex items-start justify-between gap-4">
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[.14em] text-primary">
@@ -197,10 +166,6 @@ export function RlsGuidedTour({
         <h2 id="rls-tour-title" className="font-heading text-xl font-semibold">{current.title}</h2>
         <p id="rls-tour-description" className="mt-3 text-sm leading-relaxed text-[#f4ead8]">{current.description}</p>
         <p className="mt-3 text-sm leading-relaxed text-[#bcb6ad]">{current.detail}</p>
-        {step === 3 && <div className="mt-4 rounded-lg border border-primary/25 bg-primary/5 px-3 py-2 text-xs">
-          <span className="block text-[#bcb6ad]">Exemplo enviado à função PortalAcesso</span>
-          <code className="mt-1 block break-all text-primary">|T:Manhã|U:CD Sudeste|</code>
-        </div>}
         <div className="mt-6 flex items-center justify-between gap-3">
           <Button type="button" variant="ghost" onClick={onClose} className="text-[#bcb6ad] hover:text-white">Pular</Button>
           <div className="flex gap-2">
