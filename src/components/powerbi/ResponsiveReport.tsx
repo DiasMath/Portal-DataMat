@@ -8,7 +8,7 @@ import { LayoutType, TokenType } from "powerbi-models";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { useAuth } from "@/contexts/AuthContext";
 import { canSeeCatalogItem } from "@/lib/catalog-access";
-import { BrandLoadingGate } from "@/components/brand/BrandLoadingGate";
+import { BrandLoading } from "@/components/brand/BrandLoading";
 import { MobileLandscapePrompt } from "@/components/powerbi/MobileLandscapePrompt";
 import { DEFAULT_DASHBOARD_DISPLAY_MODE, type DashboardDisplayMode } from "@/lib/powerbi-display-mode";
 import { DEFAULT_FRAME_COLOR, DEFAULT_FRAME_WIDTH, resolveFrameColor, resolveFrameWidth } from "@/lib/powerbi-frame";
@@ -157,9 +157,11 @@ function ResponsiveReport() {
         </div>
         <div aria-hidden="true" className="shrink-0" style={{ width: frameWidth }} />
       </div>
-      <div className="pointer-events-none absolute inset-0 z-30">
-        <BrandLoadingGate pending={!ready && !error} label="Carregando relatório"><></></BrandLoadingGate>
-      </div>
+      {!ready && !error && (
+        <div className="pointer-events-none absolute inset-0 z-30">
+          <BrandLoading label="Carregando relatório" />
+        </div>
+      )}
       {error && <p className="absolute bottom-3 left-3 z-20 rounded-md bg-[#171719] px-3 py-2 text-sm text-red-300" role="alert">{error}</p>}
       <MobileLandscapePrompt />
     </main>
