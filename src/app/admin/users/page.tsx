@@ -600,7 +600,7 @@ export default function UsersManagementPage() {
                     }))}
                     placeholder="CD Sudeste, CD Sul ou *" />
                 </div>
-                <p className="text-xs text-muted-foreground sm:col-span-2">Separe valores por vírgula. * libera todos os valores desse campo; deixe ambos vazios para bloquear.</p>
+                <p className="text-xs text-muted-foreground sm:col-span-2">Separe valores por vírgula. Valores do mesmo campo se somam; Turno e CD se cruzam. Use * para liberar todos os valores de um campo. Para bloquear o relatório, escolha Sem acesso aos dados.</p>
               </div>
             )}
           </div>

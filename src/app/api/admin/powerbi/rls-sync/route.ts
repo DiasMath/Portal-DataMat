@@ -132,7 +132,11 @@ export async function POST(request: NextRequest) {
       }
       if (discovered.status === "incomplete" && discovered.rolesRequired && roles?.length === 0) roles = null;
       if (roles === null) {
-        warnings.push(`${data.name || dashboard.id}: funções não disponíveis nos metadados do Power BI`);
+        const datasetMissing = discovered.status === "incomplete" && discovered.datasetId &&
+          !workspace.datasets?.some((dataset) => dataset.id?.toLowerCase() === discovered.datasetId?.toLowerCase());
+        warnings.push(datasetMissing
+          ? `${data.name || dashboard.id}: modelo semântico não encontrado no workspace do Power BI`
+          : `${data.name || dashboard.id}: funções não disponíveis nos metadados do Power BI`);
         continue;
       }
       if (!roles.length && (data.rlsMode === "dynamic" || data.rlsMode === "static" || data.rlsRoles?.length)) {
