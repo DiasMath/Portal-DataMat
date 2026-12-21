@@ -45,7 +45,7 @@ import { fetchAdminRecords, mutateAdminRecord } from "@/lib/admin-records-client
 import { Plus, Edit, Trash2, Check, X, Mail, CircleHelp, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
-import { validDynamicRlsFilters, validDynamicRlsAssignments } from "@/lib/powerbi-dynamic-rls";
+import { buildDynamicRlsAssignments } from "@/lib/powerbi-dynamic-rls";
 
 interface UserPermissions {
   adminCompanyAccess?: "all" | "assigned";
@@ -280,39 +280,9 @@ export default function UsersManagementPage() {
     }
   };
 
-  const buildDynamicAssignments = (permissions: UserPermissions) => {
-    const assignments = { ...permissions.powerBiDynamicFilters };
-    for (const dashboard of dashboards) {
-      const usesDynamic = dashboard.rlsMode === "dynamic" || permissions.powerBiRlsRoles?.[dashboard.id] === "PortalAcesso";
-      if (!usesDynamic) {
-        delete assignments[dashboard.id];
-        continue;
-      }
-      const draft = dynamicDrafts[dashboard.id];
-      if (!draft) {
-        if (dashboard.rlsMode !== "dynamic" && !assignments[dashboard.id]) {
-          throw new Error(`Preencha Turnos e CDs de ${dashboard.name} para usar PortalAcesso.`);
-        }
-        continue;
-      }
-      const turnos = draft.turnos.split(",").map((value) => value.trim()).filter(Boolean);
-      const unidades = draft.unidades.split(",").map((value) => value.trim()).filter(Boolean);
-      if (!turnos.length && !unidades.length) {
-        delete assignments[dashboard.id];
-        if (dashboard.rlsMode !== "dynamic") {
-          throw new Error(`Preencha Turnos e CDs de ${dashboard.name} para usar PortalAcesso.`);
-        }
-        continue;
-      }
-      const filters = { turnos, unidades };
-      if (!validDynamicRlsFilters(filters)) {
-        throw new Error(`Confira os Turnos e CDs de ${dashboard.name}. Preencha ambos, sem valores repetidos; use * para todos.`);
-      }
-      assignments[dashboard.id] = filters;
-    }
-    if (!validDynamicRlsAssignments(assignments)) throw new Error("Filtros de dados inválidos.");
-    return assignments;
-  };
+  const buildDynamicAssignments = (permissions: UserPermissions) =>
+    buildDynamicRlsAssignments(dashboards, permissions.powerBiRlsRoles,
+      permissions.powerBiDynamicFilters, dynamicDrafts);
 
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();

@@ -32,6 +32,45 @@ export function encodeDynamicRlsFilters(filters: DynamicRlsFilters): string | nu
   return customData.length <= 1024 ? customData : null;
 }
 
+export function buildDynamicRlsAssignments(
+  dashboards: { id: string; name: string; rlsMode?: string }[],
+  selectedRoles: Record<string, string> | undefined,
+  existingAssignments: DynamicRlsAssignments | undefined,
+  drafts: Record<string, { turnos: string; unidades: string }>,
+): DynamicRlsAssignments {
+  const assignments = { ...existingAssignments };
+  for (const dashboard of dashboards) {
+    const usesDynamic = dashboard.rlsMode === "dynamic" || selectedRoles?.[dashboard.id] === DYNAMIC_RLS_ROLE;
+    if (!usesDynamic) {
+      delete assignments[dashboard.id];
+      continue;
+    }
+    const draft = drafts[dashboard.id];
+    if (!draft) {
+      if (dashboard.rlsMode !== "dynamic" && !assignments[dashboard.id]) {
+        throw new Error(`Preencha Turnos e CDs de ${dashboard.name} para usar PortalAcesso.`);
+      }
+      continue;
+    }
+    const turnos = draft.turnos.split(",").map((value) => value.trim()).filter(Boolean);
+    const unidades = draft.unidades.split(",").map((value) => value.trim()).filter(Boolean);
+    if (!turnos.length && !unidades.length) {
+      delete assignments[dashboard.id];
+      if (dashboard.rlsMode !== "dynamic") {
+        throw new Error(`Preencha Turnos e CDs de ${dashboard.name} para usar PortalAcesso.`);
+      }
+      continue;
+    }
+    const filters = { turnos, unidades };
+    if (!validDynamicRlsFilters(filters)) {
+      throw new Error(`Confira os Turnos e CDs de ${dashboard.name}. Preencha ambos, sem valores repetidos; use * para todos.`);
+    }
+    assignments[dashboard.id] = filters;
+  }
+  if (!validDynamicRlsAssignments(assignments)) throw new Error("Filtros de dados inválidos.");
+  return assignments;
+}
+
 export type ResolvedRlsAccess = { role: string; customData?: string } | null | undefined;
 
 // null = relatório público no modelo; undefined = configuração inválida ou usuário sem acesso.

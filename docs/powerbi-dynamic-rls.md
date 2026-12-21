@@ -1,6 +1,6 @@
 # Filtros de dados por usuário no Power BI
 
-O Portal envia uma única função RLS, `PortalAcesso`, e uma identidade efetiva com os Turnos e CDs permitidos. Os valores de cada dimensão são unidos entre si; Turno e CD se cruzam. Exemplo: `Manhã` e `CD Sudeste` retornam somente registros da manhã no CD Sudeste.
+O Portal pode enviar uma função RLS fixa publicada no Power BI ou a função dinâmica `PortalAcesso`. Com `PortalAcesso`, ele envia Turnos e CDs na identidade efetiva. Os valores de cada dimensão são unidos entre si; Turno e CD se cruzam. Exemplo: `Manhã` e `CD Sudeste` retornam somente registros da manhã no CD Sudeste.
 
 ## Preparação do modelo
 
@@ -22,10 +22,12 @@ FIND("|U:*|", CUSTOMDATA(), 1, 0) > 0
 
 O botão **Guia de RLS** em **Administração > Usuários** explica o fluxo em etapas. O cadastro do dashboard guarda apenas o `ReportId`, a empresa e as configurações de exibição; a lista de funções RLS é lida do modelo semântico publicado pelo botão **Atualizar funções do Power BI**. A leitura usa o scanner de metadados e, quando os nomes das funções não aparecem nele, a definição TMDL pela API Fabric. Se nenhuma leitura for conclusiva, a restrição anterior é preservada.
 
-1. Publique no Power BI o modelo semântico com a função `PortalAcesso` e o relatório associado. Cadastre o `ReportId` do relatório no Portal uma vez. O dashboard novo fica pendente de sincronização e não abre até o Portal confirmar suas funções.
-2. Em **Administração > Usuários**, atualize as funções e escolha `PortalAcesso` para esse relatório no perfil de cada usuário. O Portal mostra os campos **Turnos** e **CDs** somente para essa função. É possível escolher outra função fixa do mesmo modelo, como `SomenteCDSudeste`, ou **Sem acesso aos dados**.
-3. Informe os valores exatamente como aparecem nas colunas do modelo, separados por vírgula. Mais de um turno amplia os turnos permitidos; mais de um CD amplia os CDs permitidos. Turno e CD são aplicados juntos: `Manhã` com `CD Sudeste` retorna somente a interseção dos dois.
-4. Use `*` sozinho em um campo para permitir todos os valores daquela dimensão. Para acesso total pela função dinâmica, use `*` em ambos. Os dois campos precisam de pelo menos um valor; para bloquear o relatório, selecione **Sem acesso aos dados**.
+1. Faça uma cópia do modelo e do relatório no Power BI. Publique nela a função `PortalAcesso` ou as funções fixas. Cadastre o `ReportId` da cópia no Portal como **dashboard inativo**. O dashboard novo fica pendente de sincronização e não abre até o Portal confirmar suas funções.
+2. Em **Administração > Usuários**, clique em **Atualizar funções do Power BI**. Abra apenas uma conta de teste, conceda acesso ao dashboard da cópia e escolha uma das funções encontradas. `PortalAcesso` mostra os campos **Turnos** e **CDs**; também é possível escolher uma função fixa ou **Sem acesso aos dados**.
+3. Para `PortalAcesso`, informe os valores exatamente como aparecem nas colunas do modelo, separados por vírgula. Mais de um turno amplia os turnos permitidos; mais de um CD amplia os CDs permitidos. Turno e CD são aplicados juntos: `Manhã` com `CD Sudeste` retorna somente a interseção dos dois. Use `*` sozinho para liberar todos os valores de um campo.
+4. Salve e reabra a conta de teste para confirmar a atribuição. Ative **somente o dashboard da cópia** para testar acesso total, limitado e sem função, inclusive após atualizar a página. Desative a cópia ao terminar. Só depois de validar e configurar os usuários reais substitua o relatório em uso. Para acesso total pela função dinâmica, use `*` em Turnos e CDs; para bloquear o relatório, selecione **Sem acesso aos dados**.
+
+**Estado verificado em 21/12/2026, antes da implantação:** os quatro dashboards cadastrados não têm funções RLS ativas no Portal e nenhum dos seis usuários possui atribuição RLS. Assim, seus acessos atuais não são alterados por este teste. Quando RLS for publicada em um modelo de um dashboard ativo, uma conta sem função atribuída poderá perder o acesso a esse relatório. Prepare e valide uma cópia antes de trocar o relatório em uso.
 
 O Portal atribui **uma função RLS por usuário e relatório**. A combinação de Turno e CD ocorre dentro de `PortalAcesso`, através de `CUSTOMDATA()`. Atribuir duas funções RLS distintas ao mesmo token não cria uma interseção; no Power BI, as permissões das funções se somam. Por isso, outros relatórios e dimensões exigem adaptar a função dinâmica no modelo semântico antes de usá-la no Portal.
 
