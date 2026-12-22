@@ -12,7 +12,7 @@ Esta é a lista essencial para login, administração, catálogo de dashboards/r
 | 12 · Limites de tempo | Consultas do Power BI para detalhes e token têm prazo de 20 s por chamada; a interface cancela a requisição quando sai da tela e informa a demora após 55 s. A sincronização de RLS já tinha limites próprios. |
 | 15, 21 e 22 · Carregamento sob demanda | Imagens de logos usam `next/image`; o Power BI e os editores Monaco carregam em módulos específicos. |
 | 17 · Índices | As consultas atuais do Firestore usam filtros ou ordenações de um campo, atendidos pelos índices automáticos. Criar índice composto somente quando houver uma consulta que o exija. |
-| 19 · Região das funções | Firestore `(default)` está em `southamerica-east1` (São Paulo). As funções estavam em `iad1` (Washington); a branch de prévia define `gru1` em `vercel.json`. Comparar os tempos antes do merge. |
+| 19 · Região das funções | Firestore `(default)` está em `southamerica-east1` (São Paulo). As funções estavam em `iad1` (Washington); a branch de prévia define `gru1` em `vercel.json`. A configuração foi validada na prévia; a comparação de tempos foi dispensada nesta rodada. |
 | 23 · Listas longas | Grids extensos do Workbench, Studio e CRM usam virtualização. |
 | 26 · Renderizações | O contexto de autenticação mantém função de login e valor compartilhado estáveis entre alterações internas que não afetam consumidores. |
 | 29 · Fontes | `next/font` serve os arquivos pelo próprio Portal. O preload global das cinco famílias secundárias foi removido; DM Sans continua sendo a fonte principal da identidade visual. |
