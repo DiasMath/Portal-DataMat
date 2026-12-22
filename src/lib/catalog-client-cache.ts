@@ -8,9 +8,24 @@ export type CatalogCompany = {
   active?: boolean;
 };
 
+export type CatalogItem = {
+  id: string;
+  name: string;
+  description?: string;
+  url?: string;
+  type?: string;
+  active?: boolean;
+};
+
+export type CompanyCatalog<T extends CatalogItem = CatalogItem> = {
+  company: { id: string; name: string };
+  items: T[];
+};
+
 const MAX_AGE_MS = 15_000;
 const MAX_ENTRIES = 8;
 const entries = new Map<string, { companies?: CatalogCompany[]; fetchedAt?: number; pending?: Promise<CatalogCompany[]> }>();
+const itemEntries = new Map<string, { data?: CompanyCatalog; fetchedAt?: number; pending?: Promise<CompanyCatalog> }>();
 
 function cacheKey(kind: CatalogKind, accessKey: string) {
   return `${kind}:${accessKey}`;
@@ -43,5 +58,39 @@ export async function loadCatalogCompanies(kind: CatalogKind, accessKey: string)
   } finally {
     const latest = entries.get(key);
     if (latest?.pending === pending) entries.set(key, { companies: latest.companies, fetchedAt: latest.fetchedAt });
+  }
+}
+
+function itemCacheKey(kind: CatalogKind, companyId: string, accessKey: string) {
+  return `${kind}:${companyId}:${accessKey}`;
+}
+
+export function cachedCatalogItems<T extends CatalogItem>(kind: CatalogKind, companyId: string, accessKey: string): CompanyCatalog<T> | undefined {
+  return itemEntries.get(itemCacheKey(kind, companyId, accessKey))?.data as CompanyCatalog<T> | undefined;
+}
+
+export async function loadCatalogItems<T extends CatalogItem>(kind: CatalogKind, companyId: string, accessKey: string): Promise<CompanyCatalog<T>> {
+  const key = itemCacheKey(kind, companyId, accessKey);
+  const entry = itemEntries.get(key);
+  if (entry?.data && entry.fetchedAt && Date.now() - entry.fetchedAt < MAX_AGE_MS) {
+    return entry.data as CompanyCatalog<T>;
+  }
+  if (entry?.pending) return entry.pending as Promise<CompanyCatalog<T>>;
+
+  const pending = (async () => {
+    const response = await fetch(`/api/catalog/${encodeURIComponent(companyId)}?kind=${kind}`, { cache: "no-store" });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const data = await response.json() as CompanyCatalog;
+    itemEntries.set(key, { data, fetchedAt: Date.now() });
+    while (itemEntries.size > MAX_ENTRIES) itemEntries.delete(itemEntries.keys().next().value!);
+    return data;
+  })();
+
+  itemEntries.set(key, { ...entry, pending });
+  try {
+    return await pending as CompanyCatalog<T>;
+  } finally {
+    const latest = itemEntries.get(key);
+    if (latest?.pending === pending) itemEntries.set(key, { data: latest.data, fetchedAt: latest.fetchedAt });
   }
 }
