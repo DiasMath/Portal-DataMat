@@ -8,13 +8,19 @@ import os
 import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from log_parser import TenantLogParser, read_incremental
 
 
 MAX_PAYLOAD_BYTES = 512 * 1024
 DEFAULT_OUTPUT = Path(__file__).resolve().parent / "snapshot.json"
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, request, fp, code, msg, headers, newurl):
+        # Never forward the agent Bearer key to a redirect target.
+        return None
 
 
 def build_snapshot(log_path: Path, tenant: str) -> dict:
@@ -43,10 +49,11 @@ def write_snapshot(snapshot: dict, output: Path, log_path: Path) -> int:
     return len(data)
 
 
-def send_snapshot(snapshot: dict, url: str, key: str) -> dict:
+def send_snapshot(snapshot: dict, url: str, key: str, *, allow_local_http: bool = False) -> dict:
     parsed = urlsplit(url)
-    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
-        raise ValueError("PIPELINE_AGENT_URL must be an HTTPS URL without credentials or query")
+    local_http = allow_local_http and parsed.scheme == "http" and parsed.hostname in {"localhost", "127.0.0.1", "::1"}
+    if (parsed.scheme != "https" and not local_http) or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
+        raise ValueError("PIPELINE_AGENT_URL must be HTTPS, or explicit HTTP loopback for local tests, without credentials or query")
     if parsed.path != "/api/pipelines/agent/snapshot":
         raise ValueError("PIPELINE_AGENT_URL must target /api/pipelines/agent/snapshot")
     if len(key) < 32 or "\r" in key or "\n" in key:
@@ -62,7 +69,7 @@ def send_snapshot(snapshot: dict, url: str, key: str) -> dict:
     )
     # urllib verifies HTTPS certificates by default. Never print the response
     # body: server errors may accidentally contain sensitive metadata.
-    with urlopen(request, timeout=15) as response:
+    with build_opener(_NoRedirect).open(request, timeout=15) as response:
         if response.status != 200:
             raise RuntimeError(f"Snapshot endpoint returned HTTP {response.status}")
         result = json.load(response)
@@ -77,6 +84,7 @@ def main() -> None:
     cli.add_argument("--tenant", required=True)
     cli.add_argument("--out", type=Path, default=DEFAULT_OUTPUT)
     cli.add_argument("--send", action="store_true", help="Explicitly POST sanitized snapshot via HTTPS")
+    cli.add_argument("--allow-local-http", action="store_true", help="Allow HTTP only to loopback for local integration tests")
     args = cli.parse_args()
 
     snapshot = build_snapshot(args.log, args.tenant)
@@ -85,8 +93,8 @@ def main() -> None:
     if args.send:
         url = os.environ.get("PIPELINE_AGENT_URL", "")
         key = os.environ.get("PIPELINE_AGENT_KEY", "")
-        result = send_snapshot(snapshot, url, key)
-        print(f"HTTPS snapshot accepted for {result['tenantId']}")
+        result = send_snapshot(snapshot, url, key, allow_local_http=args.allow_local_http)
+        print(f"Snapshot accepted for {result['tenantId']}")
 
 
 if __name__ == "__main__":

@@ -6,9 +6,14 @@ Este diretório fica no repositório do Portal e é externo a D:\DATAMAT\_PY. O 
 
     python -m unittest discover -s tests -v
     python log_parser.py --log 'D:\DATAMAT\_PY\logs\LOJAJUNTOS.log' --tenant LOJAJUNTOS --out sample_snapshot.json --last 1
+
     python observer.py --log 'D:\DATAMAT\_PY\logs\LOJAJUNTOS.log' --tenant LOJAJUNTOS
 
-observer.py é uma execução única. Por padrão ele apenas grava snapshot.json fora de _PY, de forma atômica. Para enviar ao Portal, configurar PIPELINE_AGENT_URL com URL HTTPS terminada em /api/pipelines/agent/snapshot e PIPELINE_AGENT_KEY com segredo de pelo menos 32 caracteres nas variáveis de ambiente locais; executar a mesma CLI com --send. O endpoint do Portal também precisa ter PIPELINE_AGENT_KEY e PIPELINE_AGENT_TENANTS. O segredo não é parâmetro de CLI, não aparece no console e não deve ser guardado no repositório. O envio não foi feito neste protótipo; somente a escrita local e uma chamada HTTPS simulada em teste. Não há daemon ou tarefa periódica nesta etapa. Quando autorizado, o observador poderá ser invocado em intervalo controlado, por exemplo 60 segundos.
+Para testar envio contra um Portal local, use `--send --allow-local-http` somente com `PIPELINE_AGENT_URL=http://127.0.0.1:<porta>/api/pipelines/agent/snapshot`. A exceção HTTP aceita apenas loopback e exige a opção explícita; destinos externos continuam exigindo HTTPS.
+
+observer.py é uma execução única. Por padrão ele apenas grava snapshot.json fora de _PY, de forma atômica. Para enviar ao Portal, configurar PIPELINE_AGENT_URL com URL HTTPS terminada em /api/pipelines/agent/snapshot e PIPELINE_AGENT_KEY com segredo de pelo menos 32 caracteres nas variáveis de ambiente locais; executar a mesma CLI com --send. O endpoint do Portal também precisa ter PIPELINE_AGENT_KEY e PIPELINE_AGENT_TENANTS. O segredo não é parâmetro de CLI, não aparece no console e não deve ser guardado no repositório. Não há daemon ou tarefa periódica nesta etapa. Quando autorizado, o observador poderá ser invocado em intervalo controlado, por exemplo 60 segundos.
+
+Em teste local, o observador enviou o snapshot do log preexistente ao Portal em loopback. O Portal gravou 26 jobs saneados no Firestore Emulator. O mesmo teste confirmou HTTP 401 sem sessão na visão geral e HTTP 401 para chave de agente inválida. O armazenamento de produção não foi usado. O script de leitura `scripts/verify-pipeline-emulator.mjs` exige explicitamente um emulador em loopback.
 
 ## Contrato do snapshot
 
