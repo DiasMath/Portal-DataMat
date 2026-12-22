@@ -99,16 +99,14 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
           setAccessChange({ kind: data.authorized ? "updated" : "revoked", effectiveAt: pending.effectiveAt });
         }
 
-        // Atualizar último login
+        // O registro de acesso não precisa bloquear a criação da sessão.
         if (effective.authorized) {
-          try {
-            await updateDoc(doc(db, "users", user.uid), {
-              lastLogin: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-          } catch (error) {
+          void updateDoc(doc(db, "users", user.uid), {
+            lastLogin: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }).catch((error) => {
             console.warn("[AuthContext] Falha ao registrar último login:", error);
-          }
+          });
         }
         return data;
       } else {
