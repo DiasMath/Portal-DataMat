@@ -30,21 +30,29 @@ export async function GET(request: NextRequest) {
 
     // Pegar todos os IDs de usuários que precisamos buscar
     const userIds = new Set<string>();
-    const targetIds = new Set<string>();
+    const companyIds = new Set<string>();
+    const dashboardIds = new Set<string>();
     
     auditSnapshot.docs.forEach(doc => {
       const data = doc.data();
       if (data.actorUid) userIds.add(data.actorUid);
-      if (data.targetId && data.action?.includes('USER')) targetIds.add(data.targetId);
+      if (typeof data.targetId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(data.targetId)) {
+        if (data.action?.includes('COMPANY')) companyIds.add(data.targetId);
+        if (data.action?.includes('DASHBOARD')) dashboardIds.add(data.targetId);
+      }
     });
 
-    // Buscar usuários que realizaron ações
+    // Buscar apenas os documentos citados pelos eventos, em paralelo.
+    const [usersSnapshot, companySnapshots, dashboardSnapshots] = await Promise.all([
+      userIds.size > 0
+        ? adminDb.collection('users').where('uid', 'in', Array.from(userIds)).get()
+        : Promise.resolve(null),
+      Promise.all(Array.from(companyIds, (id) => adminDb!.collection('companies').doc(id).get())),
+      Promise.all(Array.from(dashboardIds, (id) => adminDb!.collection('dashboards').doc(id).get())),
+    ]);
+
     const usersMap: Record<string, { displayName?: string; email?: string }> = {};
-    if (userIds.size > 0) {
-      const usersSnapshot = await adminDb.collection('users')
-        .where('uid', 'in', Array.from(userIds))
-        .get();
-      
+    if (usersSnapshot) {
       usersSnapshot.docs.forEach(doc => {
         const data = doc.data();
         usersMap[data.uid] = {
@@ -54,18 +62,14 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    // Buscar empresas criadas
     const companiesMap: Record<string, string> = {};
-    const companiesSnapshot = await adminDb.collection('companies').get();
-    companiesSnapshot.docs.forEach(doc => {
-      companiesMap[doc.id] = doc.data().name;
+    companySnapshots.forEach(doc => {
+      if (doc.exists) companiesMap[doc.id] = doc.data()?.name ?? doc.id;
     });
 
-    // Buscar dashboards criados
     const dashboardsMap: Record<string, string> = {};
-    const dashboardsSnapshot = await adminDb.collection('dashboards').get();
-    dashboardsSnapshot.docs.forEach(doc => {
-      dashboardsMap[doc.id] = doc.data().name;
+    dashboardSnapshots.forEach(doc => {
+      if (doc.exists) dashboardsMap[doc.id] = doc.data()?.name ?? doc.id;
     });
 
     // Montar logs com informações detalhadas
