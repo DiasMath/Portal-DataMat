@@ -2,7 +2,6 @@
 
 import { BrandCardListSkeleton } from "@/components/brand/BrandCardListSkeleton";
 
-import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { useAuth } from "@/contexts/AuthContext";
@@ -10,11 +9,8 @@ import { catalogScope } from "@/lib/catalog-access";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { FileText, FileSpreadsheet, ArrowLeft, ExternalLink } from "lucide-react";
-
-interface Company {
-  id: string;
-  name: string;
-}
+import { useCompanyCatalog } from "@/hooks/useCompanyCatalog";
+import { catalogAccessKey } from "@/lib/catalog-client-cache";
 
 interface Resource {
   id: string;
@@ -35,8 +31,9 @@ function safeExternalUrl(value: string): string | undefined {
 }
 
 function CompanyResourcesPage() {
-  const { isMasterAdmin, userData } = useAuth();
+  const { user, isMasterAdmin, userData } = useAuth();
   const params = useParams<{ companyId: string }>();
+  const companyId = params?.companyId;
   
   // Master admin tem acesso total
   // Se tem canViewResourceList, pode ver todos os recursos permitidos
@@ -45,38 +42,11 @@ function CompanyResourcesPage() {
     Object.keys(userData.permissions.allowedResources ?? {}).length === 0);
   
   const router = useRouter();
-  const hasAccess = Boolean(userData && params?.companyId && catalogScope(userData, "resource", params.companyId));
-
-  const [company, setCompany] = useState<Company | null>(null);
-  const [resources, setResources] = useState<Resource[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!params?.companyId) return;
-
-    async function fetchData() {
-      try {
-        setLoading(true);
-        setError(null);
-
-        const response = await fetch(`/api/catalog/${encodeURIComponent(params.companyId)}?kind=resource`, { cache: "no-store" });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const data = await response.json() as { company: Company; items: Resource[] };
-        setCompany(data.company);
-        setResources(data.items);
-      } catch (err) {
-        console.error("Erro ao carregar recursos da empresa:", err);
-        setError("Não foi possível carregar os recursos desta empresa.");
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    if (hasAccess) {
-      fetchData();
-    }
-  }, [params?.companyId, hasAccess]);
+  const hasAccess = Boolean(userData && companyId && catalogScope(userData, "resource", companyId));
+  const accessKey = catalogAccessKey(user?.uid, userData);
+  const { data, loading, error } = useCompanyCatalog<Resource>("resource", companyId, accessKey, hasAccess);
+  const company = data?.company;
+  const resources = data?.items ?? [];
 
   if (!hasAccess) {
     return (

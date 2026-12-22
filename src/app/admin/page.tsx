@@ -10,7 +10,7 @@ import { db } from "@/lib/firebase";
 import { fetchAdminRecords } from "@/lib/admin-records-client";
 
 export default function AdminPage() {
-  const { userData, isAdmin, isMasterAdmin, loading: authLoading, sessionReady } = useAuth();
+  const { user, userData, isAdmin, isMasterAdmin, loading: authLoading, sessionReady } = useAuth();
   const router = useRouter();
   const [companyName, setCompanyName] = useState("");
   const [stats, setStats] = useState<AdminStats>({
@@ -23,6 +23,10 @@ export default function AdminPage() {
   const [loadingStats, setLoadingStats] = useState(true);
   const [loadingActivity, setLoadingActivity] = useState(true);
   const [activityError, setActivityError] = useState<string | null>(null);
+  const userId = user?.uid;
+  const userRole = userData?.role;
+  const assignedAdmin = userRole === "admin" && userData?.permissions?.adminCompanyAccess === "assigned";
+  const statsSessionReady = !assignedAdmin || sessionReady;
 
   useEffect(() => {
     if (!userData?.companyId) return;
@@ -36,11 +40,14 @@ export default function AdminPage() {
   }, [userData?.companyId]);
 
   useEffect(() => {
-    if (authLoading || !sessionReady || !isAdmin) return;
+    if (!userId || !userRole || !isAdmin) return;
+    // As contagens globais usam a sessão Firebase do navegador. Apenas a lista
+    // do Admin limitado depende do cookie usado pela API do servidor.
+    if (!statsSessionReady) return;
     let active = true;
     const fetchStats = async () => {
       try {
-        if (userData?.role === "admin" && userData.permissions?.adminCompanyAccess === "assigned") {
+        if (assignedAdmin) {
           const [companies, dashboards] = await Promise.all([
             fetchAdminRecords<{ id: string }>("companies"),
             fetchAdminRecords<{ id: string; active?: boolean }>("dashboards"),
@@ -74,7 +81,7 @@ export default function AdminPage() {
     };
     void fetchStats();
     return () => { active = false; };
-  }, [authLoading, sessionReady, isAdmin, userData?.role, userData?.permissions?.adminCompanyAccess]);
+  }, [userId, userRole, statsSessionReady, isAdmin, assignedAdmin]);
 
   useEffect(() => {
     if (authLoading || !sessionReady || !isMasterAdmin) return;

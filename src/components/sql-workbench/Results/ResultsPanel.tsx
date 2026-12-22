@@ -106,14 +106,19 @@ export function ResultsPanel() {
   // Busca rápida na grade: filtra por texto em qualquer coluna, sem
   // precisar escrever WHERE e reexecutar. Aplicada depois da ordenação.
   const [gridSearch, setGridSearch] = useState('');
+  const [settledGridSearch, setSettledGridSearch] = useState('');
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSettledGridSearch(gridSearch), 180);
+    return () => window.clearTimeout(timer);
+  }, [gridSearch]);
   const filteredRows = useMemo(() => {
-    if (!gridSearch.trim()) return sortedRows;
-    const term = gridSearch.trim().toLowerCase();
+    if (!settledGridSearch.trim()) return sortedRows;
+    const term = settledGridSearch.trim().toLowerCase();
     return sortedRows.filter((row) =>
       Object.entries(row).some(([column, value]) => value !== null && value !== undefined &&
         (previewTabularCell(value, column).toLowerCase().includes(term) || formatTabularCell(value).toLowerCase().includes(term)))
     );
-  }, [sortedRows, gridSearch]);
+  }, [sortedRows, settledGridSearch]);
 
 
   const duplicateMap = useMemo(() => {

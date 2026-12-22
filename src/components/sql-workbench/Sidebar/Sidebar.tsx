@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useSqlWorkbench } from '@/contexts/SqlWorkbenchContext';
 import { AddConnectionDialog } from './AddConnectionDialog';
 import { type ApiSource, type ApiOperation } from './ImportApiDialog';
@@ -105,6 +105,19 @@ export function Sidebar() {
   const { state, dispatch, newTab, executeQuery, setActiveDatabase } = useSqlWorkbench();
   const [showAddDialog, setShowAddDialog] = useState(false);
   const [apiSources, setApiSources] = useState<ApiSource[]>([]);
+  const apiTrees = useMemo(() => new Map(apiSources.map((source) => {
+    const children = new Map<string, NonNullable<ApiSource['child_tables']>>();
+    for (const child of source.child_tables || []) {
+      const items = children.get(child.parent_dataset) || [];
+      items.push(child);
+      children.set(child.parent_dataset, items);
+    }
+    return [source.id, {
+      groups: groupApiOperations(source.operations),
+      datasets: new Map(source.datasets.map((dataset) => [dataset.operation_id, dataset])),
+      children,
+    }] as const;
+  })), [apiSources]);
   const [apiError, setApiError] = useState('');
   const [expandedApiSources, setExpandedApiSources] = useState<Set<string>>(new Set());
   const [expandedApiGroups, setExpandedApiGroups] = useState<Set<string>>(new Set());
@@ -148,19 +161,27 @@ export function Sidebar() {
     }
   }, [apiSources, state.tabs, dispatch]);
 
+  const resolveApiOperation = async (source: ApiSource, op: ApiOperation): Promise<{ source: ApiSource; operation: ApiOperation }> => {
+    // A listagem já inclui os parâmetros completos. Consultar novamente a
+    // Render a cada clique adicionava uma ida à rede antes de abrir o SQL.
+    if (op.parameters.every((parameter) => Array.isArray(parameter.enum))) {
+      return { source, operation: op };
+    }
+    const response = await fetch(`/api/sql/live/sources/${source.id}`);
+    if (!response.ok) throw new Error(`Não foi possível atualizar os metadados da API (HTTP ${response.status}).`);
+    const fresh = await response.json() as ApiSource;
+    const refreshedOperation = fresh.operations.find((item) => item.operation_id === op.operation_id);
+    if (!refreshedOperation || refreshedOperation.parameters.some((param) => !Array.isArray(param.enum))) {
+      throw new Error('Metadados de parâmetros desatualizados. Reinicie o FastAPI e o Portal.');
+    }
+    setApiSources((old) => old.map((item) => item.id === fresh.id ? fresh : item));
+    return { source: fresh, operation: refreshedOperation };
+  };
+
   const openApiOperation = async (source: ApiSource, op: ApiOperation, childTableName?: string) => {
     if (op.method !== 'GET') return;
     try {
-      const response = await fetch(`/api/sql/live/sources/${source.id}`);
-      if (!response.ok) throw new Error(`Não foi possível atualizar os metadados da API (HTTP ${response.status}).`);
-      const fresh = await response.json() as ApiSource;
-      const refreshedOperation = fresh.operations.find((item) => item.operation_id === op.operation_id);
-      if (!refreshedOperation || refreshedOperation.parameters.some((param) => !Array.isArray(param.enum))) {
-        throw new Error('Metadados de parâmetros desatualizados. Reinicie o FastAPI e o Portal.');
-      }
-      setApiSources((old) => old.map((item) => item.id === fresh.id ? fresh : item));
-      source = fresh;
-      op = refreshedOperation;
+      ({ source, operation: op } = await resolveApiOperation(source, op));
     } catch (error) { toast.error(error instanceof Error ? error.message : 'Não foi possível atualizar os metadados da API'); return; }
     const dataset = source.datasets.find((d) => d.operation_id === op.operation_id);
     if (!dataset) { setMappingTarget({ source, operation: op }); return; }
@@ -195,15 +216,7 @@ export function Sidebar() {
 
   const openParameterInfo = async (source: ApiSource, op: ApiOperation) => {
     try {
-      const response = await fetch(`/api/sql/live/sources/${source.id}`);
-      if (!response.ok) throw new Error(`Não foi possível atualizar os metadados da API (HTTP ${response.status}).`);
-      const fresh = await response.json() as ApiSource;
-      const refreshedOperation = fresh.operations.find((item) => item.operation_id === op.operation_id);
-      if (!refreshedOperation || refreshedOperation.parameters.some((param) => !Array.isArray(param.enum))) {
-        throw new Error('Metadados de parâmetros desatualizados. Reinicie o FastAPI e o Portal.');
-      }
-      setApiSources((old) => old.map((item) => item.id === fresh.id ? fresh : item));
-      op = refreshedOperation;
+      ({ operation: op } = await resolveApiOperation(source, op));
     } catch (error) { toast.error(error instanceof Error ? error.message : 'Não foi possível atualizar os metadados da API'); return; }
     setParameterTarget(op);
   };
@@ -718,7 +731,7 @@ export function Sidebar() {
             <Button type="button" size="icon" variant="ghost" className="h-6 w-6 shrink-0" onClick={() => { setSyncTarget(source); setSyncUrl(source.spec_url || `${source.base_url.replace(/\/+$/, '')}/openapi.json`); setSyncError(''); }} title="Sincronizar OpenAPI" aria-label={`Sincronizar ${source.name}`}><RefreshCw className="h-3.5 w-3.5" /></Button>
             <Button type="button" size="icon" variant="ghost" className="h-6 w-6 shrink-0" onClick={() => setSessionTarget(source)} title="Encerrar sessão" aria-label={`Encerrar sessão de ${source.name}`}><LogOut className="h-3.5 w-3.5" /></Button>
           </div>
-          {expandedApiSources.has(source.id) && groupApiOperations(source.operations).map(([parent, ops]) => {
+          {expandedApiSources.has(source.id) && apiTrees.get(source.id)?.groups.map(([parent, ops]) => {
             const key = `${source.id}:${parent}`;
             const expanded = expandedApiGroups.has(key);
             return <div key={key} className="ml-3">
@@ -726,13 +739,13 @@ export function Sidebar() {
                 {expanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />} {parent} <span className="text-muted-foreground">({ops.length})</span>
               </button>
               {expanded && ops.map((op) => {
-                const dataset = source.datasets.find((d) => d.operation_id === op.operation_id);
+                const dataset = apiTrees.get(source.id)?.datasets.get(op.operation_id);
                 return <div key={`${op.method}:${op.path}`} className="pl-4">
                   <div className="flex items-center gap-1">
                     <button type="button" onClick={() => openApiOperation(source, op)} title={op.summary} className="min-w-0 flex-1 truncate rounded py-1 text-left hover:bg-accent"><span className="text-primary">GET</span> {op.path}{dataset ? ` → ${dataset.name}` : ' · requer configuração'}</button>
                     <button type="button" onClick={() => openParameterInfo(source, op)} title={`Parâmetros de ${op.path}`} aria-label={`Ver parâmetros de ${op.path}`} className="shrink-0 rounded p-1 text-muted-foreground hover:bg-accent hover:text-foreground"><Info className="h-3.5 w-3.5" /></button>
                   </div>
-                  {dataset && (source.child_tables || []).filter((child) => child.parent_dataset === dataset.name).map((child) =>
+                  {dataset && (apiTrees.get(source.id)?.children.get(dataset.name) || []).map((child) =>
                     <button key={child.name} type="button" onClick={() => openApiOperation(source, op, child.name)} className="block w-full truncate rounded py-0.5 pl-3 text-left text-muted-foreground hover:bg-accent hover:text-foreground" title={`Tabela filha de ${dataset.name}: ${child.field}`}>↳ {child.name}</button>
                   )}
                 </div>;

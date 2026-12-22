@@ -7,6 +7,7 @@ import {
   useState,
   useRef,
   useCallback,
+  useMemo,
   ReactNode,
 } from "react";
 import {
@@ -99,16 +100,14 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
           setAccessChange({ kind: data.authorized ? "updated" : "revoked", effectiveAt: pending.effectiveAt });
         }
 
-        // Atualizar último login
+        // O registro de acesso não precisa bloquear a criação da sessão.
         if (effective.authorized) {
-          try {
-            await updateDoc(doc(db, "users", user.uid), {
-              lastLogin: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
-          } catch (error) {
+          void updateDoc(doc(db, "users", user.uid), {
+            lastLogin: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          }).catch((error) => {
             console.warn("[AuthContext] Falha ao registrar último login:", error);
-          }
+          });
         }
         return data;
       } else {
@@ -256,7 +255,7 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
     };
   }, []); 
 
-  const signInWithEmailPassword = async (email: string, password: string) => {
+  const signInWithEmailPassword = useCallback(async (email: string, password: string) => {
     setSessionError(null);
     try {
       await signInWithEmailAndPassword(auth, email, password);
@@ -296,17 +295,18 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
       const customError = new Error(errorMessage);
       throw customError;
     }
-  };
+  }, []);
 
   const signOut = useCallback(async () => {
     try {
       setSessionError(null);
       setSessionReady(false);
       try {
-        const [{ cancelBrowserLive }, { clearLiveCache }] = await Promise.all([
-          import('@/lib/sql/browser-live'), import('@/lib/sql/live-page-cache'),
+        const [{ cancelBrowserLive }, { clearLiveCache }, { clearCatalogCache }] = await Promise.all([
+          import('@/lib/sql/browser-live'), import('@/lib/sql/live-page-cache'), import('@/lib/catalog-client-cache'),
         ]);
         cancelBrowserLive();
+        clearCatalogCache();
         await clearLiveCache();
       } catch (cacheError) {
         console.warn('Não foi possível limpar o cache local da API:', cacheError);
@@ -342,7 +342,7 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
   const isMasterAdmin = userData?.role === "master_admin";
   const isAuthorized = userData?.authorized === true;
 
-  const value: AuthContextType = {
+  const value = useMemo<AuthContextType>(() => ({
     user,
     userData,
     setUserData,
@@ -355,7 +355,7 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
     isMasterAdmin,
     isAuthorized,
     companyId: userData?.companyId,
-  };
+  }), [user, userData, loading, sessionReady, sessionError, signInWithEmailPassword, signOut, isAdmin, isMasterAdmin, isAuthorized]);
 
   return (
     <AuthContext.Provider value={value}>

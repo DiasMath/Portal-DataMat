@@ -8,9 +8,17 @@ import { resolveFrameColor, resolveFrameWidth } from "@/lib/powerbi-frame";
 import { resolvePowerBiRlsAccess } from "@/lib/powerbi-dynamic-rls";
 
 const isDev = process.env.NODE_ENV !== "production";
+const POWER_BI_REQUEST_TIMEOUT_MS = 20_000;
 
 // Configuração MSAL / Power BI (mesma base da rota padrão)
 const API_BASE_URL = process.env.PBI_API_BASE_URL;
+let credentialClient: msal.ConfidentialClientApplication | undefined;
+
+async function timed<T>(operation: Promise<T>): Promise<[T, number]> {
+  const started = performance.now();
+  const result = await operation;
+  return [result, Math.round(performance.now() - started)];
+}
 
 async function getAccessToken() {
   try {
@@ -20,10 +28,10 @@ async function getAccessToken() {
     if (!tenantId || !clientId || !clientSecret) {
       throw new Error("Credenciais Power BI não configuradas.");
     }
-    const cca = new msal.ConfidentialClientApplication({
+    credentialClient ??= new msal.ConfidentialClientApplication({
       auth: { clientId, clientSecret, authority: `${process.env.PBI_AUTHORITY_URL}${tenantId}` },
     });
-    const response = await cca.acquireTokenByClientCredential(
+    const response = await credentialClient.acquireTokenByClientCredential(
       { scopes: [process.env.PBI_SCOPE || ""] }
     );
     if (!response || !response.accessToken) {
@@ -40,11 +48,14 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ companyId: string; dashboardId: string }> }
 ) {
+  const started = performance.now();
+  const measurePerformance = request.nextUrl.searchParams.get("perf") === "1";
   // Em rotas dinâmicas do App Router, params é uma Promise em APIs.
   const { companyId, dashboardId } = await params;
 
   // Garante usuário autenticado/authorized
   const user = await validateAuthorized(request);
+  const authorizationMs = Math.round(performance.now() - started);
   if (!user) {
     return NextResponse.json(
       { error: "Não autenticado ou não autorizado." },
@@ -82,7 +93,14 @@ export async function GET(
 
     // 2) Buscar empresa para obter o groupId (workspaceId do Power BI)
     const companyRef = adminDb.collection("companies").doc(companyId);
-    const companySnap = await companyRef.get();
+    const dashboardRef = adminDb.collection("dashboards").doc(dashboardId);
+    // These requests are independent after catalog access has been checked.
+    // Fetching the Azure token alongside Firestore avoids another network round trip.
+    const [[companySnap, companyMs], [dashboardSnap, dashboardMs], [accessToken, azureMs]] = await Promise.all([
+      timed(companyRef.get()),
+      timed(dashboardRef.get()),
+      timed(getAccessToken()),
+    ]);
 
     if (!companySnap.exists || (companySnap.data()?.active === false && userData.role !== "master_admin" && userData.role !== "admin")) {
       return NextResponse.json(
@@ -104,8 +122,6 @@ export async function GET(
     }
 
     // 3) Buscar dashboard para obter reportId
-    const dashboardRef = adminDb.collection("dashboards").doc(dashboardId);
-    const dashboardSnap = await dashboardRef.get();
 
     if (!dashboardSnap.exists || (dashboardSnap.data()?.active === false && userData.role !== "master_admin" && userData.role !== "admin")) {
       return NextResponse.json(
@@ -154,7 +170,6 @@ export async function GET(
     }
 
     // 4) Obter accessToken do Azure AD
-    const accessToken = await getAccessToken();
     if (!accessToken) {
       return NextResponse.json(
         { error: "Falha na autenticação do Service Principal (Etapa A)" },
@@ -162,12 +177,42 @@ export async function GET(
       );
     }
 
-    // 5) Obter detalhes do relatório
+    // 5) O token sem RLS não depende do datasetId e pode ser gerado
+    // enquanto buscamos os detalhes do relatório.
+    const upstreamSignal = () => AbortSignal.any([
+      request.signal,
+      AbortSignal.timeout(POWER_BI_REQUEST_TIMEOUT_MS),
+    ]);
     const detailsUrl = `${API_BASE_URL}groups/${groupId}/reports/${reportId}`;
-    const detailsResponse = await fetch(detailsUrl, {
-      method: "GET",
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
+    const tokenUrl = `${API_BASE_URL}groups/${groupId}/reports/${reportId}/GenerateToken`;
+    const requestEmbedToken = (identity?: { role: string; datasetId: string; customData?: string }) => timed(fetch(tokenUrl, {
+      method: "POST",
+      signal: upstreamSignal(),
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        accessLevel: "View",
+        ...(identity ? {
+          identities: [{
+            username: user.uid,
+            roles: [identity.role],
+            datasets: [identity.datasetId],
+            ...(identity.customData ? { customData: identity.customData } : {}),
+          }],
+        } : {}),
+      }),
+    }));
+
+    const [[detailsResponse, detailsRequestMs], unrestrictedToken] = await Promise.all([
+      timed(fetch(detailsUrl, {
+        method: "GET",
+        signal: upstreamSignal(),
+        headers: { Authorization: `Bearer ${accessToken}` },
+      })),
+      rlsAccess === null ? requestEmbedToken() : Promise.resolve(null),
+    ]);
 
     if (!detailsResponse.ok) {
       const errorBody = await detailsResponse.text();
@@ -190,24 +235,17 @@ export async function GET(
       return NextResponse.json({ error: "Modelo semântico do relatório não identificado." }, { status: 502 });
     }
 
-    // 6) Gerar embed token
-    const tokenUrl = `${API_BASE_URL}groups/${groupId}/reports/${reportId}/GenerateToken`;
-
-    const tokenResponse = await fetch(tokenUrl, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        "Content-Type": "application/json",
-      },
-      // Restringe o acesso ao Embed Token apenas para Leitura (View)
-      body: JSON.stringify({
-        accessLevel: "View",
-        ...(rlsAccess !== null ? {
-          identities: [{ username: user.uid, roles: [rlsAccess.role], datasets: [datasetId],
-            ...(rlsAccess.customData ? { customData: rlsAccess.customData } : {}) }],
-        } : {}),
-      }),
-    });
+    // 6) Com RLS, o datasetId dos detalhes é obrigatório no token.
+    let tokenResult = unrestrictedToken;
+    if (!tokenResult) {
+      if (rlsAccess === null) throw new Error("Token de incorporação indisponível.");
+      tokenResult = await requestEmbedToken({
+        role: rlsAccess.role,
+        datasetId,
+        customData: rlsAccess.customData,
+      });
+    }
+    const [tokenResponse, tokenRequestMs] = tokenResult;
 
     if (!tokenResponse.ok) {
       const errorBody = await tokenResponse.text();
@@ -230,9 +268,26 @@ export async function GET(
       displayMode: resolveDashboardDisplayMode(dashboardData.displayMode),
       frameColor: resolveFrameColor(dashboardData.frameColor),
       frameWidth: resolveFrameWidth(dashboardData.frameWidth),
-    }, { headers: { "Cache-Control": "private, no-store" } });
+    }, { headers: {
+      "Cache-Control": "private, no-store",
+      ...(measurePerformance ? { "Server-Timing": [
+        `authorization;dur=${authorizationMs}`,
+        `company;dur=${companyMs}`,
+        `dashboard;dur=${dashboardMs}`,
+        `azure;dur=${azureMs}`,
+        `report;dur=${detailsRequestMs}`,
+        `embedToken;dur=${tokenRequestMs}`,
+        `total;dur=${Math.round(performance.now() - started)}`,
+      ].join(", ") } : {}),
+    } });
   } catch (error) {
     console.error("Erro geral no handler da API por dashboard:", error);
+    if (error instanceof Error && error.name === "TimeoutError") {
+      return NextResponse.json(
+        { error: "O Power BI demorou demais para responder. Tente abrir o relatório novamente." },
+        { status: 504, headers: { "Cache-Control": "private, no-store" } }
+      );
+    }
     const errorMessage =
       error instanceof Error ? error.message : "Erro interno desconhecido";
     return NextResponse.json({ error: errorMessage }, { status: 500 });

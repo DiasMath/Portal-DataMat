@@ -8,9 +8,10 @@ type BrandLoadingGateProps = {
   label: string;
   children: ReactNode;
   onFilled?: () => void;
+  shortCycle?: boolean;
 };
 
-export function BrandLoadingGate({ pending, label, children, onFilled }: BrandLoadingGateProps) {
+export function BrandLoadingGate({ pending, label, children, onFilled, shortCycle = false }: BrandLoadingGateProps) {
   const [holding, setHolding] = useState(pending);
   const loaderRef = useRef<HTMLDivElement>(null);
   const onFilledRef = useRef(onFilled);
@@ -34,7 +35,7 @@ export function BrandLoadingGate({ pending, label, children, onFilled }: BrandLo
     const fallback = window.setTimeout(() => {
       onFilledRef.current?.();
       if (!pending) setHolding(false);
-    }, 3000);
+    }, shortCycle ? 1800 : 3000);
     const checkFill = (now: number) => {
       const bars = loaderRef.current?.querySelectorAll<SVGRectElement>(".brand-loading-level");
       const filled = bars?.length === 3 && Array.from(bars).every((bar) => {
@@ -69,7 +70,7 @@ export function BrandLoadingGate({ pending, label, children, onFilled }: BrandLo
       cancelAnimationFrame(frame);
       window.clearTimeout(fallback);
     };
-  }, [pending, visible]);
+  }, [pending, visible, shortCycle]);
 
-  return visible ? <div ref={loaderRef}><BrandLoading label={label} /></div> : <>{children}</>;
+  return visible ? <div ref={loaderRef} className={shortCycle ? "brand-loading-short-cycle" : undefined}><BrandLoading label={label} /></div> : <>{children}</>;
 }

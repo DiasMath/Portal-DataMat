@@ -7,46 +7,45 @@ import { useRouter } from "next/navigation";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { useAuth } from "@/contexts/AuthContext";
 import { catalogScope } from "@/lib/catalog-access";
+import { cachedCatalogCompanies, catalogAccessKey, loadCatalogCompanies, loadCatalogItems, type CatalogCompany } from "@/lib/catalog-client-cache";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 import { CompanyCatalogIcon } from "@/components/brand/CompanyCatalogIcon";
 
-interface Company {
-  id: string;
-  name: string;
-  logoDataUrl?: string | null;
-  active?: boolean;
-}
-
 function MasterAdminResourcesView() {
-  const { isMasterAdmin, userData } = useAuth();
-  const [companies, setCompanies] = useState<Company[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { user, userData } = useAuth();
+  const accessKey = catalogAccessKey(user?.uid, userData);
+  const [companies, setCompanies] = useState<CatalogCompany[]>(() => cachedCatalogCompanies("resource", accessKey) ?? []);
+  const [loadedKey, setLoadedKey] = useState(accessKey);
+  const [loading, setLoading] = useState(() => !cachedCatalogCompanies("resource", accessKey));
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    let active = true;
+    const cached = cachedCatalogCompanies("resource", accessKey);
+    setLoadedKey(accessKey);
+    setCompanies(cached ?? []);
+    setLoading(!cached);
     async function fetchCompanies() {
       try {
-        setLoading(true);
         setError(null);
-
-        const response = await fetch("/api/catalog?kind=resource", { cache: "no-store" });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const data = await response.json() as { companies: Company[] };
-        setCompanies(data.companies);
+        const data = await loadCatalogCompanies("resource", accessKey);
+        if (active) setCompanies(data);
       } catch (err) {
+        if (!active) return;
         console.error("Erro ao carregar empresas:", err);
         setError("Não foi possível carregar a lista de empresas.");
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     }
 
     fetchCompanies();
-  }, [isMasterAdmin, userData?.permissions?.allowedResources]);
+    return () => { active = false; };
+  }, [accessKey]);
 
-  if (loading) {
+  if (loading || loadedKey !== accessKey) {
     return <BrandCardListSkeleton label="Carregando empresas" />;
   }
 
@@ -79,6 +78,8 @@ function MasterAdminResourcesView() {
                 key={company.id}
                 href={`/resources/${company.id}`}
                 className="block"
+                onPointerEnter={() => { void loadCatalogItems("resource", company.id, accessKey).catch(() => {}); }}
+                onFocus={() => { void loadCatalogItems("resource", company.id, accessKey).catch(() => {}); }}
               >
                 <Card className="brand-catalog-card">
                   <CardHeader className="flex flex-row items-center gap-4">

@@ -7,49 +7,46 @@ import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { BrandLoadingGate } from "@/components/brand/BrandLoadingGate";
 import { BrandCardListSkeleton } from "@/components/brand/BrandCardListSkeleton";
 import { CompanyCatalogIcon } from "@/components/brand/CompanyCatalogIcon";
 import { canSeeCatalogItem, catalogScope } from "@/lib/catalog-access";
+import { cachedCatalogCompanies, catalogAccessKey, loadCatalogCompanies, loadCatalogItems, type CatalogCompany } from "@/lib/catalog-client-cache";
 
 export const dynamic = "force-dynamic";
 
-interface Company {
-  id: string;
-  name: string;
-  description?: string;
-  logoDataUrl?: string | null;
-  active?: boolean;
-}
-
 function MasterAdminCompaniesView() {
-  const { isMasterAdmin, userData } = useAuth();
-  const [companies, setCompanies] = useState<Company[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { user, userData } = useAuth();
+  const accessKey = catalogAccessKey(user?.uid, userData);
+  const [companies, setCompanies] = useState<CatalogCompany[]>(() => cachedCatalogCompanies("dashboard", accessKey) ?? []);
+  const [loadedKey, setLoadedKey] = useState(accessKey);
+  const [loading, setLoading] = useState(() => !cachedCatalogCompanies("dashboard", accessKey));
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    let active = true;
+    const cached = cachedCatalogCompanies("dashboard", accessKey);
+    setLoadedKey(accessKey);
+    setCompanies(cached ?? []);
+    setLoading(!cached);
     async function fetchCompanies() {
       try {
-        setLoading(true);
         setError(null);
-
-        const response = await fetch("/api/catalog?kind=dashboard", { cache: "no-store" });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        const data = await response.json() as { companies: Company[] };
-        setCompanies(data.companies);
+        const data = await loadCatalogCompanies("dashboard", accessKey);
+        if (active) setCompanies(data);
       } catch (err) {
+        if (!active) return;
         console.error("Erro ao carregar empresas:", err);
         setError("Não foi possível carregar a lista de empresas.");
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     }
 
     fetchCompanies();
-  }, [isMasterAdmin, userData?.permissions?.canViewDashboardList, userData?.permissions?.allowedDashboards]);
+    return () => { active = false; };
+  }, [accessKey]);
 
-  if (loading) {
+  if (loading || loadedKey !== accessKey) {
     return <BrandCardListSkeleton label="Carregando empresas" />;
   }
 
@@ -82,6 +79,8 @@ function MasterAdminCompaniesView() {
                 key={company.id}
                 href={`/dashboard/${company.id}`}
                 className="block"
+                onPointerEnter={() => { void loadCatalogItems("dashboard", company.id, accessKey).catch(() => {}); }}
+                onFocus={() => { void loadCatalogItems("dashboard", company.id, accessKey).catch(() => {}); }}
               >
                 <Card className="brand-catalog-card">
                   <CardHeader className="flex flex-row items-center gap-4">
@@ -149,14 +148,18 @@ function DashboardPage() {
     return () => window.clearTimeout(timer);
   }, [userData, companyId, authLoading, canViewList]);
 
-  const handleLoadingFilled = () => {
+  useEffect(() => {
     if (!redirectTarget.current || hasInitiatedNav.current) return;
     hasInitiatedNav.current = true;
     router.replace(redirectTarget.current);
-  };
+  }, [router, authLoading, userData, companyId, canViewList]);
+
+  if (redirecting || authLoading) {
+    return <BrandCardListSkeleton label="Abrindo dashboards" />;
+  }
 
   return (
-    <BrandLoadingGate pending={redirecting || authLoading} label="Abrindo dashboards" onFilled={handleLoadingFilled}>
+    <>
       {canViewList ? <MasterAdminCompaniesView /> : (
         <main className="flex min-h-screen items-center justify-center">
           <p className="text-sm text-muted-foreground">
@@ -164,7 +167,7 @@ function DashboardPage() {
           </p>
         </main>
       )}
-    </BrandLoadingGate>
+    </>
   );
 }
 
