@@ -1,6 +1,6 @@
 # Desempenho do Portal
 
-Esta é a lista essencial para login, administração, catálogo de dashboards/recursos e incorporação Power BI. Ela usa como referência os 30 tópicos de desempenho levantados para o Portal. CRM e Studio têm perfis de carga próprios e não entram na medição de abertura dos relatórios.
+Esta é a lista essencial para login, administração, catálogo de dashboards/recursos, incorporação Power BI e SQL Workbench. Ela usa como referência os 30 tópicos de desempenho levantados para o Portal. CRM e Studio têm perfis de carga próprios e ficam fora desta rodada.
 
 | Tópicos | Situação no Portal |
 | --- | --- |
@@ -18,6 +18,16 @@ Esta é a lista essencial para login, administração, catálogo de dashboards/r
 | 29 · Fontes | `next/font` serve os arquivos pelo próprio Portal. O preload global das cinco famílias secundárias foi removido; DM Sans continua sendo a fonte principal da identidade visual. |
 | 6, 9 e 27 · CDN, compressão e estáticos | O deploy Next.js na Vercel entrega os arquivos estáticos; não há CDN ou compressão adicional para configurar no código desta etapa. |
 | 30 · Monitoramento | `?perf=1` fornece medição manual de incorporação; monitoramento agregado de usuários reais depende de escolher uma ferramenta e uma política de retenção. |
+
+## SQL Workbench
+
+- A edição SQL atualiza a aba a cada tecla, mas agora grava todas as abas e o histórico no `localStorage` após 400 ms sem mudanças. Uma saída da página ou ocultação da aba grava imediatamente o estado mais recente.
+- A árvore de fontes API agrupa endpoints e indexa datasets/tabelas filhas apenas quando a lista muda. Antes ela repetia agrupamentos, buscas e filtros a cada renderização, inclusive enquanto o usuário digitava.
+- Abrir um GET ou seus parâmetros usa os metadados completos recebidos na lista de fontes. Se a lista veio de uma versão antiga sem os campos necessários, a consulta individual continua como fallback.
+- A busca local na grade aguarda 180 ms de pausa na digitação antes de filtrar até 5.000 linhas. A tabela já usa virtualização.
+- Coletas Live SQL continuam no servidor quando a aba sai de foco. O navegador reduz a frequência de consultas de progresso em segundo plano e interrompe esse acompanhamento ao sair do Workbench. A execução no backend não é cancelada por essa interrupção.
+
+Essas mudanças eliminam trabalho repetido no navegador e chamadas extras, mas ainda requerem comparação de tempos reais de abertura, digitação e consulta em uma sessão autenticada. O carregamento inicial de muitas fontes OpenAPI pode continuar limitado pelo tamanho dos metadados e pelo despertar da instância Render.
 
 Os tópicos 4, 7, 10, 13, 14, 18, 20, 24, 25 e 28 não justificam uma mudança geral agora: a busca por texto é local, não há tarefa de IA no caminho do relatório, Redis/fila/balanceamento acrescentariam infraestrutura, e as leituras principais são Firestore ou Power BI. O Next.js já pré-renderiza páginas elegíveis. A necessidade de observabilidade externa deve ser revista com medições reais antes de alterar serviços.
 

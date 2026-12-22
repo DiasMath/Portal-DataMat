@@ -309,7 +309,8 @@ export function SqlWorkbenchProvider({ children }: { children: React.ReactNode }
     }
   }, []);
 
-  useEffect(() => {
+  const persistState = useCallback(() => {
+    const state = stateRef.current;
     const toSave = {
       sidebarCollapsed: state.sidebarCollapsed,
       sidebarWidth: state.sidebarWidth,
@@ -337,7 +338,36 @@ export function SqlWorkbenchProvider({ children }: { children: React.ReactNode }
       // Se estourar a cota do localStorage (histórico muito grande, por
       // exemplo), preferimos silenciar a falhar a sessão inteira.
     }
-  }, [state.sidebarCollapsed, state.sidebarWidth, state.resultsHeight, state.splitMode, state.splitSize, state.activeTabId, state.secondaryTabId, state.tabs, state.queryHistory]);
+  }, []);
+
+  useEffect(() => {
+    // O Monaco atualiza a aba a cada tecla. A gravação síncrona de todas as
+    // abas e do histórico ficava no caminho crítico da digitação.
+    const timer = window.setTimeout(persistState, 400);
+    return () => window.clearTimeout(timer);
+  }, [state.sidebarCollapsed, state.sidebarWidth, state.resultsHeight, state.splitMode, state.splitSize, state.activeTabId, state.secondaryTabId, state.tabs, state.queryHistory, persistState]);
+
+  useEffect(() => {
+    const flushOnHide = () => { if (document.visibilityState === 'hidden') persistState(); };
+    window.addEventListener('pagehide', persistState);
+    document.addEventListener('visibilitychange', flushOnHide);
+    return () => {
+      window.removeEventListener('pagehide', persistState);
+      document.removeEventListener('visibilitychange', flushOnHide);
+      // Navegar para outra rota do Portal desmonta o provider sem pagehide.
+      // Na primeira limpeza do StrictMode ainda não há abas restauradas.
+      if (stateRef.current.tabs.length > 0) persistState();
+    };
+  }, [persistState]);
+
+  const activePollsRef = useRef<Set<AbortController>>(new Set());
+  useEffect(() => {
+    const activePolls = activePollsRef.current;
+    return () => {
+      for (const controller of activePolls) controller.abort();
+      activePolls.clear();
+    };
+  }, []);
 
   const executeQuery = useCallback(async (sql?: string, options?: { liveReuse?: boolean }) => {
     const s = stateRef.current;
@@ -383,25 +413,38 @@ export function SqlWorkbenchProvider({ children }: { children: React.ReactNode }
         const liveExecutionId = data.executionId as string;
         dispatch({ type: 'SET_EXECUTING', payload: { isExecuting: true, activeExecutionId: liveExecutionId } });
         let lastProgress = '';
-        for (let attempt = 0; attempt < 3660; attempt++) {
-          await new Promise((resolve) => setTimeout(resolve, 1000));
-          const statusRes = await fetch(`/api/sql/live/executions/${liveExecutionId}`);
-          const statusData = await statusRes.json();
-          if (!statusRes.ok) throw new Error(statusData.error || 'Falha ao acompanhar execução');
-          if (statusData.progress) {
-            const phase = statusData.progress.phase === 'preparing_sql' ? 'Preparando tabela SQL' : statusData.progress.resumed ? 'Retomando coleta' : 'Coletando';
-            const progress = `${phase} ${statusData.progress.dataset}: ${statusData.progress.pages} página(s), ${statusData.progress.records} registro(s)`;
-            if (progress !== lastProgress) {
-              lastProgress = progress;
-              dispatch({ type: 'UPDATE_TAB', payload: { id: s.activeTabId!, updates: { messages: [{ type: 'info', text: progress }] } } });
+        const pollController = new AbortController();
+        activePollsRef.current.add(pollController);
+        const deadline = Date.now() + 61 * 60 * 1000;
+        let attempt = 0;
+        try {
+          while (Date.now() < deadline) {
+            // A coleta continua no backend. Uma aba oculta precisa de menos
+            // consultas de progresso e nenhuma após sair do Workbench.
+            const interval = document.visibilityState === 'hidden' ? 5000 : attempt < 5 ? 1000 : 2000;
+            await new Promise((resolve) => setTimeout(resolve, interval));
+            if (pollController.signal.aborted) return false;
+            attempt++;
+            const statusRes = await fetch(`/api/sql/live/executions/${liveExecutionId}`, { signal: pollController.signal });
+            const statusData = await statusRes.json();
+            if (!statusRes.ok) throw new Error(statusData.error || 'Falha ao acompanhar execução');
+            if (statusData.progress) {
+              const phase = statusData.progress.phase === 'preparing_sql' ? 'Preparando tabela SQL' : statusData.progress.resumed ? 'Retomando coleta' : 'Coletando';
+              const progress = `${phase} ${statusData.progress.dataset}: ${statusData.progress.pages} página(s), ${statusData.progress.records} registro(s)`;
+              if (progress !== lastProgress) {
+                lastProgress = progress;
+                dispatch({ type: 'UPDATE_TAB', payload: { id: s.activeTabId!, updates: { messages: [{ type: 'info', text: progress }] } } });
+              }
             }
+            if (statusData.status === 'completed') {
+              const liveResult = statusData.result;
+              data = { success: true, ...liveResult, message: `${liveResult.row_count} linhas · API ${liveResult.api_ms} ms · DuckDB ${liveResult.sql_ms} ms · ${liveResult.collection.map((c: { dataset: string; pages: number; records: number; reused?: boolean; resumed?: boolean }) => c.reused ? `${c.dataset}: ${c.records} registros salvos` : `${c.dataset}: ${c.records} registros/${c.pages} páginas${c.resumed ? ' (retomada)' : ''}`).join(', ')}` };
+              break;
+            }
+            if (statusData.status === 'failed' || statusData.status === 'cancelled') throw new Error(statusData.error || 'Execução interrompida');
           }
-          if (statusData.status === 'completed') {
-            const liveResult = statusData.result;
-            data = { success: true, ...liveResult, message: `${liveResult.row_count} linhas · API ${liveResult.api_ms} ms · DuckDB ${liveResult.sql_ms} ms · ${liveResult.collection.map((c: { dataset: string; pages: number; records: number; reused?: boolean; resumed?: boolean }) => c.reused ? `${c.dataset}: ${c.records} registros salvos` : `${c.dataset}: ${c.records} registros/${c.pages} páginas${c.resumed ? ' (retomada)' : ''}`).join(', ')}` };
-            break;
-          }
-          if (statusData.status === 'failed' || statusData.status === 'cancelled') throw new Error(statusData.error || 'Execução interrompida');
+        } finally {
+          activePollsRef.current.delete(pollController);
         }
         if (data.pending) throw new Error('Tempo limite ao acompanhar execução Live SQL');
       }
@@ -462,6 +505,7 @@ export function SqlWorkbenchProvider({ children }: { children: React.ReactNode }
         throw new Error((data.error as string) || 'Query failed');
       }
     } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') return false;
       success = false;
       errorMsg = err instanceof Error ? err.message : String(err);
       const executionTime = performance.now() - startTime;
