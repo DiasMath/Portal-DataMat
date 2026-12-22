@@ -301,10 +301,11 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
       setSessionError(null);
       setSessionReady(false);
       try {
-        const [{ cancelBrowserLive }, { clearLiveCache }] = await Promise.all([
-          import('@/lib/sql/browser-live'), import('@/lib/sql/live-page-cache'),
+        const [{ cancelBrowserLive }, { clearLiveCache }, { clearCatalogCache }] = await Promise.all([
+          import('@/lib/sql/browser-live'), import('@/lib/sql/live-page-cache'), import('@/lib/catalog-client-cache'),
         ]);
         cancelBrowserLive();
+        clearCatalogCache();
         await clearLiveCache();
       } catch (cacheError) {
         console.warn('Não foi possível limpar o cache local da API:', cacheError);
