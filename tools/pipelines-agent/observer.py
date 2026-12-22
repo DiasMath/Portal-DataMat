@@ -1,0 +1,93 @@
+"""One-shot log observer. Local snapshot by default; HTTPS upload is opt-in."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import tempfile
+from pathlib import Path
+from urllib.parse import urlsplit
+from urllib.request import Request, urlopen
+
+from log_parser import TenantLogParser, read_incremental
+
+
+MAX_PAYLOAD_BYTES = 512 * 1024
+DEFAULT_OUTPUT = Path(__file__).resolve().parent / "snapshot.json"
+
+
+def build_snapshot(log_path: Path, tenant: str) -> dict:
+    parser = TenantLogParser(tenant)
+    read_incremental(log_path, parser)
+    return parser.snapshot(last=1)
+
+
+def write_snapshot(snapshot: dict, output: Path, log_path: Path) -> int:
+    output = output.resolve()
+    log_path = log_path.resolve()
+    source_root = log_path.parent.parent
+    if source_root.name.lower() == "_py" and output.is_relative_to(source_root):
+        raise ValueError("Output must remain outside the _PY directory")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    data = json.dumps(snapshot, ensure_ascii=False, indent=2).encode("utf-8")
+    temp_name = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="wb", dir=output.parent, prefix=".pipeline-snapshot-", suffix=".tmp", delete=False) as temp:
+            temp.write(data)
+            temp_name = temp.name
+        os.replace(temp_name, output)
+    finally:
+        if temp_name and os.path.exists(temp_name):
+            os.unlink(temp_name)
+    return len(data)
+
+
+def send_snapshot(snapshot: dict, url: str, key: str) -> dict:
+    parsed = urlsplit(url)
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.query or parsed.fragment:
+        raise ValueError("PIPELINE_AGENT_URL must be an HTTPS URL without credentials or query")
+    if parsed.path != "/api/pipelines/agent/snapshot":
+        raise ValueError("PIPELINE_AGENT_URL must target /api/pipelines/agent/snapshot")
+    if len(key) < 32 or "\r" in key or "\n" in key:
+        raise ValueError("PIPELINE_AGENT_KEY is missing or invalid")
+    payload = json.dumps(snapshot, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    if len(payload) > MAX_PAYLOAD_BYTES:
+        raise ValueError("Sanitized snapshot exceeds the 512 KiB ingest limit")
+    request = Request(
+        url,
+        data=payload,
+        headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"},
+        method="POST",
+    )
+    # urllib verifies HTTPS certificates by default. Never print the response
+    # body: server errors may accidentally contain sensitive metadata.
+    with urlopen(request, timeout=15) as response:
+        if response.status != 200:
+            raise RuntimeError(f"Snapshot endpoint returned HTTP {response.status}")
+        result = json.load(response)
+    if result.get("accepted") is not True or result.get("tenantId") != snapshot.get("tenantId"):
+        raise RuntimeError("Snapshot endpoint did not confirm the expected tenant")
+    return {"accepted": True, "tenantId": result["tenantId"], "receivedAt": result.get("receivedAt")}
+
+
+def main() -> None:
+    cli = argparse.ArgumentParser(description="Observe a DataMat tenant log once")
+    cli.add_argument("--log", required=True, type=Path)
+    cli.add_argument("--tenant", required=True)
+    cli.add_argument("--out", type=Path, default=DEFAULT_OUTPUT)
+    cli.add_argument("--send", action="store_true", help="Explicitly POST sanitized snapshot via HTTPS")
+    args = cli.parse_args()
+
+    snapshot = build_snapshot(args.log, args.tenant)
+    byte_count = write_snapshot(snapshot, args.out, args.log)
+    print(f"Local snapshot saved: {len(snapshot['runs'])} run(s), {byte_count} bytes")
+    if args.send:
+        url = os.environ.get("PIPELINE_AGENT_URL", "")
+        key = os.environ.get("PIPELINE_AGENT_KEY", "")
+        result = send_snapshot(snapshot, url, key)
+        print(f"HTTPS snapshot accepted for {result['tenantId']}")
+
+
+if __name__ == "__main__":
+    main()

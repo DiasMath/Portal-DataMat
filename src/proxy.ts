@@ -12,6 +12,9 @@ const PUBLIC_PATHS = [
 ];
 
 function isPublicPath(pathname: string): boolean {
+  // A ponte local não possui sessão de usuário; este endpoint valida sua própria
+  // credencial de agente e allowlist no Route Handler.
+  if (pathname === "/api/pipelines/agent/snapshot") return true;
   return PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));
 }
 

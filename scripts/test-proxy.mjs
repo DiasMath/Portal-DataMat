@@ -31,6 +31,19 @@ assert.equal(new URL(admin.headers.get("location")).pathname, "/login");
 const catalog = proxy(request("/api/catalog?kind=dashboard"));
 assert.equal(catalog.status, 401);
 
+const pipelineOverview = proxy(request("/api/pipelines/overview"));
+assert.equal(pipelineOverview.status, 401);
+
+const pipelineAgent = proxy(request("/api/pipelines/agent/snapshot", { method: "POST" }));
+assert.equal(pipelineAgent.status, 200);
+assert.equal(pipelineAgent.headers.get("x-middleware-next"), "1");
+
+const pipelineAgentCrossOrigin = proxy(request("/api/pipelines/agent/snapshot", {
+  method: "POST",
+  headers: { origin: "https://example.org" },
+}));
+assert.equal(pipelineAgentCrossOrigin.status, 403);
+
 const crossOrigin = proxy(request("/api/auth/session", {
   method: "POST",
   headers: { origin: "https://example.org" },
