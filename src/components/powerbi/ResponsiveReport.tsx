@@ -37,6 +37,7 @@ function ResponsiveReport() {
   const [config, setConfig] = useState<IEmbedConfiguration>({ type: "report", tokenType: TokenType.Embed });
   const [error, setError] = useState<string>();
   const [ready, setReady] = useState(false);
+  const [firstRendered, setFirstRendered] = useState(false);
   const [pages, setPages] = useState<ReportPage[]>([]);
   const [activePage, setActivePage] = useState<string>();
   const [displayMode, setDisplayMode] = useState<DashboardDisplayMode>(DEFAULT_DASHBOARD_DISPLAY_MODE);
@@ -67,6 +68,9 @@ function ResponsiveReport() {
   useEffect(() => {
     if (!permitted) return;
     let cancelled = false;
+    setError(undefined);
+    setReady(false);
+    setFirstRendered(false);
     (async () => {
       try {
         timingsRef.current = { started: performance.now(), embedInfo: 0, loaded: 0, rendered: false };
@@ -78,7 +82,6 @@ function ResponsiveReport() {
         setDisplayMode(data.displayMode);
         setFrameColor(resolveFrameColor(data.frameColor));
         setFrameWidth(resolveFrameWidth(data.frameWidth));
-        setReady(false);
         setConfig({
           type: "report",
           tokenType: TokenType.Embed,
@@ -98,6 +101,13 @@ function ResponsiveReport() {
     })();
     return () => { cancelled = true; };
   }, [companyId, dashboardId, permitted]);
+
+  useEffect(() => {
+    if (!ready || firstRendered || error) return;
+    // Some cached reports do not emit a fresh rendered event. Avoid a permanent overlay.
+    const fallback = window.setTimeout(() => setFirstRendered(true), 4_000);
+    return () => window.clearTimeout(fallback);
+  }, [ready, firstRendered, error]);
 
   const onLoaded = useCallback(async (_event?: unknown, embedded?: Embed) => {
     timingsRef.current.loaded = performance.now();
@@ -128,12 +138,13 @@ function ResponsiveReport() {
       const timings = timingsRef.current;
       if (timings.rendered || !timings.started) return;
       timings.rendered = true;
+      setFirstRendered(true);
       if (new URLSearchParams(window.location.search).get("perf") === "1") {
-        console.info("[Power BI performance]", {
+        console.info("[Power BI performance] " + JSON.stringify({
           embedInfoMs: Math.round(timings.embedInfo - timings.started),
           loadedMs: timings.loaded ? Math.round(timings.loaded - timings.started) : null,
           firstRenderedMs: Math.round(performance.now() - timings.started),
-        });
+        }));
       }
     }],
     ["error", () => setError("O Power BI informou um erro ao renderizar o relatório.")],
@@ -157,7 +168,7 @@ function ResponsiveReport() {
         </div>
         <div aria-hidden="true" className="shrink-0" style={{ width: frameWidth }} />
       </div>
-      {!ready && !error && (
+      {!firstRendered && !error && (
         <div className="pointer-events-none absolute inset-0 z-30">
           <BrandLoading label="Carregando relatório" />
         </div>
