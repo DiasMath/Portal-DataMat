@@ -84,7 +84,13 @@ export async function GET(
     // 2) Buscar empresa para obter o groupId (workspaceId do Power BI)
     const companyRef = adminDb.collection("companies").doc(companyId);
     const dashboardRef = adminDb.collection("dashboards").doc(dashboardId);
-    const [companySnap, dashboardSnap] = await Promise.all([companyRef.get(), dashboardRef.get()]);
+    // These requests are independent after catalog access has been checked.
+    // Fetching the Azure token alongside Firestore avoids another network round trip.
+    const [companySnap, dashboardSnap, accessToken] = await Promise.all([
+      companyRef.get(),
+      dashboardRef.get(),
+      getAccessToken(),
+    ]);
 
     if (!companySnap.exists || (companySnap.data()?.active === false && userData.role !== "master_admin" && userData.role !== "admin")) {
       return NextResponse.json(
@@ -154,7 +160,6 @@ export async function GET(
     }
 
     // 4) Obter accessToken do Azure AD
-    const accessToken = await getAccessToken();
     if (!accessToken) {
       return NextResponse.json(
         { error: "Falha na autenticação do Service Principal (Etapa A)" },
