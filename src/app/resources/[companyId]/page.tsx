@@ -10,6 +10,7 @@ import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { FileText, FileSpreadsheet, ArrowLeft, ExternalLink } from "lucide-react";
 import { useCompanyCatalog } from "@/hooks/useCompanyCatalog";
+import { catalogAccessKey } from "@/lib/catalog-client-cache";
 
 interface Resource {
   id: string;
@@ -42,7 +43,7 @@ function CompanyResourcesPage() {
   
   const router = useRouter();
   const hasAccess = Boolean(userData && companyId && catalogScope(userData, "resource", companyId));
-  const accessKey = JSON.stringify([user?.uid, userData?.role, userData?.companyId, userData?.authorized, userData?.permissions]);
+  const accessKey = catalogAccessKey(user?.uid, userData);
   const { data, loading, error } = useCompanyCatalog<Resource>("resource", companyId, accessKey, hasAccess);
   const company = data?.company;
   const resources = data?.items ?? [];

@@ -10,13 +10,13 @@ import { useRouter } from "next/navigation";
 import { BrandCardListSkeleton } from "@/components/brand/BrandCardListSkeleton";
 import { CompanyCatalogIcon } from "@/components/brand/CompanyCatalogIcon";
 import { canSeeCatalogItem, catalogScope } from "@/lib/catalog-access";
-import { cachedCatalogCompanies, loadCatalogCompanies, type CatalogCompany } from "@/lib/catalog-client-cache";
+import { cachedCatalogCompanies, catalogAccessKey, loadCatalogCompanies, loadCatalogItems, type CatalogCompany } from "@/lib/catalog-client-cache";
 
 export const dynamic = "force-dynamic";
 
 function MasterAdminCompaniesView() {
-  const { user, isMasterAdmin, userData } = useAuth();
-  const accessKey = JSON.stringify([user?.uid, isMasterAdmin, userData?.role, userData?.companyId, userData?.authorized, userData?.permissions]);
+  const { user, userData } = useAuth();
+  const accessKey = catalogAccessKey(user?.uid, userData);
   const [companies, setCompanies] = useState<CatalogCompany[]>(() => cachedCatalogCompanies("dashboard", accessKey) ?? []);
   const [loadedKey, setLoadedKey] = useState(accessKey);
   const [loading, setLoading] = useState(() => !cachedCatalogCompanies("dashboard", accessKey));
@@ -79,6 +79,8 @@ function MasterAdminCompaniesView() {
                 key={company.id}
                 href={`/dashboard/${company.id}`}
                 className="block"
+                onPointerEnter={() => { void loadCatalogItems("dashboard", company.id, accessKey).catch(() => {}); }}
+                onFocus={() => { void loadCatalogItems("dashboard", company.id, accessKey).catch(() => {}); }}
               >
                 <Card className="brand-catalog-card">
                   <CardHeader className="flex flex-row items-center gap-4">

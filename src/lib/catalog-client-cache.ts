@@ -27,6 +27,15 @@ const MAX_ENTRIES = 8;
 const entries = new Map<string, { companies?: CatalogCompany[]; fetchedAt?: number; pending?: Promise<CatalogCompany[]> }>();
 const itemEntries = new Map<string, { data?: CompanyCatalog; fetchedAt?: number; pending?: Promise<CompanyCatalog> }>();
 
+export function catalogAccessKey(uid: string | undefined, profile: {
+  role?: string;
+  companyId?: string | null;
+  authorized?: boolean;
+  permissions?: unknown;
+} | null | undefined) {
+  return JSON.stringify([uid, profile?.role, profile?.companyId, profile?.authorized, profile?.permissions]);
+}
+
 function cacheKey(kind: CatalogKind, accessKey: string) {
   return `${kind}:${accessKey}`;
 }

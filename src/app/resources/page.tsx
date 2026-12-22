@@ -7,15 +7,15 @@ import { useRouter } from "next/navigation";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { useAuth } from "@/contexts/AuthContext";
 import { catalogScope } from "@/lib/catalog-access";
-import { cachedCatalogCompanies, loadCatalogCompanies, type CatalogCompany } from "@/lib/catalog-client-cache";
+import { cachedCatalogCompanies, catalogAccessKey, loadCatalogCompanies, loadCatalogItems, type CatalogCompany } from "@/lib/catalog-client-cache";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 import { CompanyCatalogIcon } from "@/components/brand/CompanyCatalogIcon";
 
 function MasterAdminResourcesView() {
-  const { user, isMasterAdmin, userData } = useAuth();
-  const accessKey = JSON.stringify([user?.uid, isMasterAdmin, userData?.role, userData?.companyId, userData?.authorized, userData?.permissions]);
+  const { user, userData } = useAuth();
+  const accessKey = catalogAccessKey(user?.uid, userData);
   const [companies, setCompanies] = useState<CatalogCompany[]>(() => cachedCatalogCompanies("resource", accessKey) ?? []);
   const [loadedKey, setLoadedKey] = useState(accessKey);
   const [loading, setLoading] = useState(() => !cachedCatalogCompanies("resource", accessKey));
@@ -78,6 +78,8 @@ function MasterAdminResourcesView() {
                 key={company.id}
                 href={`/resources/${company.id}`}
                 className="block"
+                onPointerEnter={() => { void loadCatalogItems("resource", company.id, accessKey).catch(() => {}); }}
+                onFocus={() => { void loadCatalogItems("resource", company.id, accessKey).catch(() => {}); }}
               >
                 <Card className="brand-catalog-card">
                   <CardHeader className="flex flex-row items-center gap-4">

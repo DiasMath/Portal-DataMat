@@ -10,6 +10,7 @@ import { BarChart3, ArrowLeft, ArrowUpRight } from "lucide-react";
 import { BrandCardListSkeleton } from "@/components/brand/BrandCardListSkeleton";
 import Link from "next/link";
 import { useCompanyCatalog } from "@/hooks/useCompanyCatalog";
+import { catalogAccessKey } from "@/lib/catalog-client-cache";
 
 interface Dashboard {
   id: string;
@@ -30,7 +31,7 @@ function CompanyDashboardsPage() {
   
   const router = useRouter();
   const hasAccess = Boolean(userData && companyId && catalogScope(userData, "dashboard", companyId));
-  const accessKey = JSON.stringify([user?.uid, userData?.role, userData?.companyId, userData?.authorized, userData?.permissions]);
+  const accessKey = catalogAccessKey(user?.uid, userData);
   const { data, loading, error } = useCompanyCatalog<Dashboard>("dashboard", companyId, accessKey, hasAccess);
   const company = data?.company;
   const dashboards = data?.items ?? [];

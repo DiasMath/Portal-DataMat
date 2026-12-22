@@ -16,14 +16,16 @@ export async function GET(request: NextRequest, context: { params: Promise<{ com
   const scope = catalogScope(profile, kind, companyId);
   if (!scope) return NextResponse.json({ error: "Acesso negado" }, { status: 403 });
   try {
-    const company = await adminDb.collection("companies").doc(companyId).get();
+    const collection = kind === "dashboard" ? "dashboards" : "resources";
+    const [company, docs] = await Promise.all([
+      adminDb.collection("companies").doc(companyId).get(),
+      scope === "all"
+        ? adminDb.collection(collection).where("companyId", "==", companyId).get().then((snapshot) => snapshot.docs)
+        : Promise.all(scope.map((id) => adminDb!.collection(collection).doc(id).get())).then((snapshots) => snapshots.filter((doc) => doc.exists)),
+    ]);
     if (!company.exists || (company.data()?.active === false && profile.role !== "master_admin" && profile.role !== "admin")) {
       return NextResponse.json({ error: "Empresa não encontrada" }, { status: 404 });
     }
-    const collection = kind === "dashboard" ? "dashboards" : "resources";
-    const docs = scope === "all"
-      ? (await adminDb.collection(collection).where("companyId", "==", companyId).get()).docs
-      : (await Promise.all(scope.map((id) => adminDb!.collection(collection).doc(id).get()))).filter((doc) => doc.exists);
     const items = docs.filter((doc) => doc.data()?.companyId === companyId && (kind === "dashboard" || doc.data()?.active === true))
       .filter((doc) => kind !== "dashboard" || resolvePowerBiRlsAccess(
         doc.data()?.rlsMode, doc.data()?.rlsRoles, profile.permissions?.powerBiRlsRoles,
