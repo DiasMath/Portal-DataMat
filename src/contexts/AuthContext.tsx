@@ -7,6 +7,7 @@ import {
   useState,
   useRef,
   useCallback,
+  useMemo,
   ReactNode,
 } from "react";
 import {
@@ -254,7 +255,7 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
     };
   }, []); 
 
-  const signInWithEmailPassword = async (email: string, password: string) => {
+  const signInWithEmailPassword = useCallback(async (email: string, password: string) => {
     setSessionError(null);
     try {
       await signInWithEmailAndPassword(auth, email, password);
@@ -294,7 +295,7 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
       const customError = new Error(errorMessage);
       throw customError;
     }
-  };
+  }, []);
 
   const signOut = useCallback(async () => {
     try {
@@ -341,7 +342,7 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
   const isMasterAdmin = userData?.role === "master_admin";
   const isAuthorized = userData?.authorized === true;
 
-  const value: AuthContextType = {
+  const value = useMemo<AuthContextType>(() => ({
     user,
     userData,
     setUserData,
@@ -354,7 +355,7 @@ export const AuthProvider = ({ children }: AuthProviderProps) => {
     isMasterAdmin,
     isAuthorized,
     companyId: userData?.companyId,
-  };
+  }), [user, userData, loading, sessionReady, sessionError, signInWithEmailPassword, signOut, isAdmin, isMasterAdmin, isAuthorized]);
 
   return (
     <AuthContext.Provider value={value}>

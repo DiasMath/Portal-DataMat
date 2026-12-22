@@ -68,6 +68,7 @@ function ResponsiveReport() {
   useEffect(() => {
     if (!permitted) return;
     let cancelled = false;
+    const controller = new AbortController();
     setError(undefined);
     setReady(false);
     setFirstRendered(false);
@@ -76,7 +77,11 @@ function ResponsiveReport() {
         timingsRef.current = { started: performance.now(), embedInfo: 0, loaded: 0, rendered: false };
         const measurePerformance = new URLSearchParams(window.location.search).get("perf") === "1";
         const endpoint = `/api/powerbi/get-embed-info/${encodeURIComponent(companyId)}/${encodeURIComponent(dashboardId)}`;
-        const response = await fetch(`${endpoint}${measurePerformance ? "?perf=1" : ""}`, { cache: "no-store" });
+        const response = await fetch(`${endpoint}${measurePerformance ? "?perf=1" : ""}`, {
+          cache: "no-store",
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(55_000)]),
+        });
+        if (response.status === 504) throw new Error("O Power BI demorou demais para responder. Tente abrir o relatório novamente.");
         if (!response.ok) throw new Error(`Não foi possível abrir o relatório (HTTP ${response.status}).`);
         if (measurePerformance) {
           console.info("[Power BI server timing] " + response.headers.get("Server-Timing"));
@@ -101,10 +106,12 @@ function ResponsiveReport() {
           },
         });
       } catch (cause) {
-        if (!cancelled) setError(cause instanceof Error ? cause.message : "Falha ao carregar relatório.");
+        if (!cancelled) setError(cause instanceof Error && cause.name === "TimeoutError"
+          ? "O relatório demorou demais para abrir. Tente novamente."
+          : cause instanceof Error ? cause.message : "Falha ao carregar relatório.");
       }
     })();
-    return () => { cancelled = true; };
+    return () => { cancelled = true; controller.abort(); };
   }, [companyId, dashboardId, permitted]);
 
   useEffect(() => {

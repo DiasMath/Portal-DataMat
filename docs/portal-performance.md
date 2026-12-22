@@ -1,0 +1,25 @@
+# Desempenho do Portal
+
+Esta é a lista essencial para login, administração, catálogo de dashboards/recursos e incorporação Power BI. Ela usa como referência os 30 tópicos de desempenho levantados para o Portal. CRM e Studio têm perfis de carga próprios e não entram na medição de abertura dos relatórios.
+
+| Tópicos | Situação no Portal |
+| --- | --- |
+| 1 · Skeletons | Páginas de catálogo, tabelas administrativas e relatórios exibem carregamento no lugar do conteúdo. |
+| 3 · Chamadas duplicadas | Listas do catálogo são deduplicadas e reutilizadas por 15 s, com chave que inclui usuário e permissões; o cache é limpo no logout. |
+| 5 · Paginação | Listagens administrativas usam páginas de 20 registros. Filtros combinados ainda carregam a coleção inteira para busca local; rever caso o volume de cadastros cresça. |
+| 8 e 16 · N+1 e paralelismo | Atividade recente lê somente os registros referenciados. Catálogo e incorporação paralelizam consultas independentes quando a autorização permite. |
+| 11 · Dependências | `@tanstack/react-table` foi removida porque não era importada pelo código executável. |
+| 12 · Limites de tempo | Consultas do Power BI para detalhes e token têm prazo de 20 s por chamada; a interface cancela a requisição quando sai da tela e informa a demora após 55 s. A sincronização de RLS já tinha limites próprios. |
+| 15, 21 e 22 · Carregamento sob demanda | Imagens de logos usam `next/image`; o Power BI e os editores Monaco carregam em módulos específicos. |
+| 17 · Índices | As consultas atuais do Firestore usam filtros ou ordenações de um campo, atendidos pelos índices automáticos. Criar índice composto somente quando houver uma consulta que o exija. |
+| 23 · Listas longas | Grids extensos do Workbench, Studio e CRM usam virtualização. |
+| 26 · Renderizações | O contexto de autenticação mantém função de login e valor compartilhado estáveis entre alterações internas que não afetam consumidores. |
+| 29 · Fontes | `next/font` serve os arquivos pelo próprio Portal. O preload global das cinco famílias secundárias foi removido; DM Sans continua sendo a fonte principal da identidade visual. |
+| 6, 9 e 27 · CDN, compressão e estáticos | O deploy Next.js na Vercel entrega os arquivos estáticos; não há CDN ou compressão adicional para configurar no código desta etapa. |
+| 30 · Monitoramento | `?perf=1` fornece medição manual de incorporação; monitoramento agregado de usuários reais depende de escolher uma ferramenta e uma política de retenção. |
+
+Os tópicos 4, 7, 10, 13, 14, 18, 19, 20, 24, 25 e 28 não justificam uma mudança geral agora: a busca por texto é local, não há tarefa de IA no caminho do relatório, Redis/fila/balanceamento acrescentariam infraestrutura, e as leituras principais são Firestore ou Power BI. O Next.js já pré-renderiza páginas elegíveis. A região de hospedagem e a necessidade de observabilidade externa devem ser revistas com medições reais antes de alterar serviços.
+
+## Medição e limite atual
+
+Use `?perf=1` na URL do relatório para ver, no console, `Server-Timing` da API de incorporação e os tempos até `loaded` e `rendered` do Power BI. Nas medições da prévia anteriores a esta rodada, a primeira renderização levou aproximadamente 4,8–5,2 s com relatório frio e 3,5–3,8 s aquecido. Esses números incluem tempo da Microsoft e variam com rede, cache e relatório. Ainda não há evidência de ganho de 10× nem comparação controlada com a produção.

@@ -8,6 +8,7 @@ import { resolveFrameColor, resolveFrameWidth } from "@/lib/powerbi-frame";
 import { resolvePowerBiRlsAccess } from "@/lib/powerbi-dynamic-rls";
 
 const isDev = process.env.NODE_ENV !== "production";
+const POWER_BI_REQUEST_TIMEOUT_MS = 20_000;
 
 // Configuração MSAL / Power BI (mesma base da rota padrão)
 const API_BASE_URL = process.env.PBI_API_BASE_URL;
@@ -178,10 +179,15 @@ export async function GET(
 
     // 5) O token sem RLS não depende do datasetId e pode ser gerado
     // enquanto buscamos os detalhes do relatório.
+    const upstreamSignal = () => AbortSignal.any([
+      request.signal,
+      AbortSignal.timeout(POWER_BI_REQUEST_TIMEOUT_MS),
+    ]);
     const detailsUrl = `${API_BASE_URL}groups/${groupId}/reports/${reportId}`;
     const tokenUrl = `${API_BASE_URL}groups/${groupId}/reports/${reportId}/GenerateToken`;
     const requestEmbedToken = (identity?: { role: string; datasetId: string; customData?: string }) => timed(fetch(tokenUrl, {
       method: "POST",
+      signal: upstreamSignal(),
       headers: {
         Authorization: `Bearer ${accessToken}`,
         "Content-Type": "application/json",
@@ -202,6 +208,7 @@ export async function GET(
     const [[detailsResponse, detailsRequestMs], unrestrictedToken] = await Promise.all([
       timed(fetch(detailsUrl, {
         method: "GET",
+        signal: upstreamSignal(),
         headers: { Authorization: `Bearer ${accessToken}` },
       })),
       rlsAccess === null ? requestEmbedToken() : Promise.resolve(null),
@@ -275,6 +282,12 @@ export async function GET(
     } });
   } catch (error) {
     console.error("Erro geral no handler da API por dashboard:", error);
+    if (error instanceof Error && error.name === "TimeoutError") {
+      return NextResponse.json(
+        { error: "O Power BI demorou demais para responder. Tente abrir o relatório novamente." },
+        { status: 504, headers: { "Cache-Control": "private, no-store" } }
+      );
+    }
     const errorMessage =
       error instanceof Error ? error.message : "Erro interno desconhecido";
     return NextResponse.json({ error: errorMessage }, { status: 500 });
