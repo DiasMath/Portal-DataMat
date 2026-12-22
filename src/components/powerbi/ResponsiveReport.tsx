@@ -44,6 +44,7 @@ function ResponsiveReport() {
   const [frameColor, setFrameColor] = useState(DEFAULT_FRAME_COLOR);
   const [frameWidth, setFrameWidth] = useState(DEFAULT_FRAME_WIDTH);
   const [reportArea, setReportArea] = useState({ width: 0, height: 0 });
+  const [diagnostics, setDiagnostics] = useState<{ serverTiming?: string; firstRenderedMs?: number }>({});
   const reportAreaRef = useRef<HTMLDivElement>(null);
   const reportRef = useRef<Report | null>(null);
   const timingsRef = useRef({ started: 0, embedInfo: 0, loaded: 0, rendered: false });
@@ -72,6 +73,7 @@ function ResponsiveReport() {
     setError(undefined);
     setReady(false);
     setFirstRendered(false);
+    setDiagnostics({});
     (async () => {
       try {
         timingsRef.current = { started: performance.now(), embedInfo: 0, loaded: 0, rendered: false };
@@ -83,8 +85,11 @@ function ResponsiveReport() {
         });
         if (response.status === 504) throw new Error("O Power BI demorou demais para responder. Tente abrir o relatório novamente.");
         if (!response.ok) throw new Error(`Não foi possível abrir o relatório (HTTP ${response.status}).`);
+        if (cancelled) return;
         if (measurePerformance) {
-          console.info("[Power BI server timing] " + response.headers.get("Server-Timing"));
+          const serverTiming = response.headers.get("Server-Timing") ?? undefined;
+          console.info("[Power BI server timing] " + serverTiming);
+          setDiagnostics({ serverTiming });
         }
         const data = await response.json() as EmbedInfo;
         if (cancelled) return;
@@ -152,6 +157,7 @@ function ResponsiveReport() {
       timings.rendered = true;
       setFirstRendered(true);
       if (new URLSearchParams(window.location.search).get("perf") === "1") {
+        setDiagnostics((current) => ({ ...current, firstRenderedMs: Math.round(performance.now() - timings.started) }));
         console.info("[Power BI performance] " + JSON.stringify({
           embedInfoMs: Math.round(timings.embedInfo - timings.started),
           loadedMs: timings.loaded ? Math.round(timings.loaded - timings.started) : null,
@@ -165,7 +171,11 @@ function ResponsiveReport() {
   if (!permitted) return <main className="px-6 pt-24 text-sm text-muted-foreground">Você não tem permissão para acessar este relatório.</main>;
 
   return (
-    <main className="relative h-dvh w-full overflow-hidden bg-[#171719] text-[#f1e8d9]">
+    <main
+      className="relative h-dvh w-full overflow-hidden bg-[#171719] text-[#f1e8d9]"
+      data-perf-server-timing={diagnostics.serverTiming}
+      data-perf-first-rendered-ms={diagnostics.firstRenderedMs}
+    >
       <div className="absolute inset-0 flex overflow-hidden" style={{ backgroundColor: frameColor }}>
         <div aria-hidden="true" className="shrink-0" style={{ width: frameWidth }} />
         <div ref={reportAreaRef} className="relative min-w-0 flex-1">
