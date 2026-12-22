@@ -176,12 +176,36 @@ export async function GET(
       );
     }
 
-    // 5) Obter detalhes do relatório
+    // 5) O token sem RLS não depende do datasetId e pode ser gerado
+    // enquanto buscamos os detalhes do relatório.
     const detailsUrl = `${API_BASE_URL}groups/${groupId}/reports/${reportId}`;
-    const [detailsResponse, detailsRequestMs] = await timed(fetch(detailsUrl, {
-      method: "GET",
-      headers: { Authorization: `Bearer ${accessToken}` },
+    const tokenUrl = `${API_BASE_URL}groups/${groupId}/reports/${reportId}/GenerateToken`;
+    const requestEmbedToken = (identity?: { role: string; datasetId: string; customData?: string }) => timed(fetch(tokenUrl, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        accessLevel: "View",
+        ...(identity ? {
+          identities: [{
+            username: user.uid,
+            roles: [identity.role],
+            datasets: [identity.datasetId],
+            ...(identity.customData ? { customData: identity.customData } : {}),
+          }],
+        } : {}),
+      }),
     }));
+
+    const [[detailsResponse, detailsRequestMs], unrestrictedToken] = await Promise.all([
+      timed(fetch(detailsUrl, {
+        method: "GET",
+        headers: { Authorization: `Bearer ${accessToken}` },
+      })),
+      rlsAccess === null ? requestEmbedToken() : Promise.resolve(null),
+    ]);
 
     if (!detailsResponse.ok) {
       const errorBody = await detailsResponse.text();
@@ -204,24 +228,17 @@ export async function GET(
       return NextResponse.json({ error: "Modelo semântico do relatório não identificado." }, { status: 502 });
     }
 
-    // 6) Gerar embed token
-    const tokenUrl = `${API_BASE_URL}groups/${groupId}/reports/${reportId}/GenerateToken`;
-
-    const [tokenResponse, tokenRequestMs] = await timed(fetch(tokenUrl, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        "Content-Type": "application/json",
-      },
-      // Restringe o acesso ao Embed Token apenas para Leitura (View)
-      body: JSON.stringify({
-        accessLevel: "View",
-        ...(rlsAccess !== null ? {
-          identities: [{ username: user.uid, roles: [rlsAccess.role], datasets: [datasetId],
-            ...(rlsAccess.customData ? { customData: rlsAccess.customData } : {}) }],
-        } : {}),
-      }),
-    }));
+    // 6) Com RLS, o datasetId dos detalhes é obrigatório no token.
+    let tokenResult = unrestrictedToken;
+    if (!tokenResult) {
+      if (rlsAccess === null) throw new Error("Token de incorporação indisponível.");
+      tokenResult = await requestEmbedToken({
+        role: rlsAccess.role,
+        datasetId,
+        customData: rlsAccess.customData,
+      });
+    }
+    const [tokenResponse, tokenRequestMs] = tokenResult;
 
     if (!tokenResponse.ok) {
       const errorBody = await tokenResponse.text();
