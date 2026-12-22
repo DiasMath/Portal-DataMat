@@ -284,6 +284,13 @@ a:focus-visible .brand-catalog-arrow {
 .brand-loading-level-2 { animation: brand-loading-second 2.4s ease-in-out infinite; }
 .brand-loading-level-3 { animation: brand-loading-third 2.4s ease-in-out infinite; }
 
+.brand-loading-short-cycle .brand-loading-symbol,
+.brand-loading-short-cycle .brand-loading-level-1,
+.brand-loading-short-cycle .brand-loading-level-2,
+.brand-loading-short-cycle .brand-loading-level-3 {
+  animation-duration: 1.2s;
+}
+
 .brand-skeleton {
   background: linear-gradient(100deg, #353236 20%, #4a4240 50%, #353236 80%);
   background-size: 200% 100%;

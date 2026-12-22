@@ -77,7 +77,7 @@ export const ProtectedRoute = ({
   };
 
   return (
-    <BrandLoadingGate pending={loading || Boolean(redirectPath)} label="Verificando seu acesso" onFilled={handleLoadingFilled}>
+    <BrandLoadingGate pending={loading || Boolean(redirectPath)} label="Verificando seu acesso" onFilled={handleLoadingFilled} shortCycle>
       {children}
     </BrandLoadingGate>
   );
