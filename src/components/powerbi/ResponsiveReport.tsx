@@ -74,8 +74,13 @@ function ResponsiveReport() {
     (async () => {
       try {
         timingsRef.current = { started: performance.now(), embedInfo: 0, loaded: 0, rendered: false };
-        const response = await fetch(`/api/powerbi/get-embed-info/${encodeURIComponent(companyId)}/${encodeURIComponent(dashboardId)}`, { cache: "no-store" });
+        const measurePerformance = new URLSearchParams(window.location.search).get("perf") === "1";
+        const endpoint = `/api/powerbi/get-embed-info/${encodeURIComponent(companyId)}/${encodeURIComponent(dashboardId)}`;
+        const response = await fetch(`${endpoint}${measurePerformance ? "?perf=1" : ""}`, { cache: "no-store" });
         if (!response.ok) throw new Error(`Não foi possível abrir o relatório (HTTP ${response.status}).`);
+        if (measurePerformance) {
+          console.info("[Power BI server timing] " + response.headers.get("Server-Timing"));
+        }
         const data = await response.json() as EmbedInfo;
         if (cancelled) return;
         timingsRef.current.embedInfo = performance.now();

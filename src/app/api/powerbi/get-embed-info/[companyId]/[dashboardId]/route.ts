@@ -13,6 +13,12 @@ const isDev = process.env.NODE_ENV !== "production";
 const API_BASE_URL = process.env.PBI_API_BASE_URL;
 let credentialClient: msal.ConfidentialClientApplication | undefined;
 
+async function timed<T>(operation: Promise<T>): Promise<[T, number]> {
+  const started = performance.now();
+  const result = await operation;
+  return [result, Math.round(performance.now() - started)];
+}
+
 async function getAccessToken() {
   try {
     const tenantId = process.env.PBI_TENANT_ID;
@@ -41,11 +47,14 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ companyId: string; dashboardId: string }> }
 ) {
+  const started = performance.now();
+  const measurePerformance = request.nextUrl.searchParams.get("perf") === "1";
   // Em rotas dinâmicas do App Router, params é uma Promise em APIs.
   const { companyId, dashboardId } = await params;
 
   // Garante usuário autenticado/authorized
   const user = await validateAuthorized(request);
+  const authorizationMs = Math.round(performance.now() - started);
   if (!user) {
     return NextResponse.json(
       { error: "Não autenticado ou não autorizado." },
@@ -86,10 +95,10 @@ export async function GET(
     const dashboardRef = adminDb.collection("dashboards").doc(dashboardId);
     // These requests are independent after catalog access has been checked.
     // Fetching the Azure token alongside Firestore avoids another network round trip.
-    const [companySnap, dashboardSnap, accessToken] = await Promise.all([
-      companyRef.get(),
-      dashboardRef.get(),
-      getAccessToken(),
+    const [[companySnap, companyMs], [dashboardSnap, dashboardMs], [accessToken, azureMs]] = await Promise.all([
+      timed(companyRef.get()),
+      timed(dashboardRef.get()),
+      timed(getAccessToken()),
     ]);
 
     if (!companySnap.exists || (companySnap.data()?.active === false && userData.role !== "master_admin" && userData.role !== "admin")) {
@@ -169,10 +178,10 @@ export async function GET(
 
     // 5) Obter detalhes do relatório
     const detailsUrl = `${API_BASE_URL}groups/${groupId}/reports/${reportId}`;
-    const detailsResponse = await fetch(detailsUrl, {
+    const [detailsResponse, detailsRequestMs] = await timed(fetch(detailsUrl, {
       method: "GET",
       headers: { Authorization: `Bearer ${accessToken}` },
-    });
+    }));
 
     if (!detailsResponse.ok) {
       const errorBody = await detailsResponse.text();
@@ -198,7 +207,7 @@ export async function GET(
     // 6) Gerar embed token
     const tokenUrl = `${API_BASE_URL}groups/${groupId}/reports/${reportId}/GenerateToken`;
 
-    const tokenResponse = await fetch(tokenUrl, {
+    const [tokenResponse, tokenRequestMs] = await timed(fetch(tokenUrl, {
       method: "POST",
       headers: {
         Authorization: `Bearer ${accessToken}`,
@@ -212,7 +221,7 @@ export async function GET(
             ...(rlsAccess.customData ? { customData: rlsAccess.customData } : {}) }],
         } : {}),
       }),
-    });
+    }));
 
     if (!tokenResponse.ok) {
       const errorBody = await tokenResponse.text();
@@ -235,7 +244,18 @@ export async function GET(
       displayMode: resolveDashboardDisplayMode(dashboardData.displayMode),
       frameColor: resolveFrameColor(dashboardData.frameColor),
       frameWidth: resolveFrameWidth(dashboardData.frameWidth),
-    }, { headers: { "Cache-Control": "private, no-store" } });
+    }, { headers: {
+      "Cache-Control": "private, no-store",
+      ...(measurePerformance ? { "Server-Timing": [
+        `authorization;dur=${authorizationMs}`,
+        `company;dur=${companyMs}`,
+        `dashboard;dur=${dashboardMs}`,
+        `azure;dur=${azureMs}`,
+        `report;dur=${detailsRequestMs}`,
+        `embedToken;dur=${tokenRequestMs}`,
+        `total;dur=${Math.round(performance.now() - started)}`,
+      ].join(", ") } : {}),
+    } });
   } catch (error) {
     console.error("Erro geral no handler da API por dashboard:", error);
     const errorMessage =
