@@ -10,6 +10,7 @@ export function PipelinesOverview() {
   const [data, setData] = useState<OverviewView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [selectedTenantId, setSelectedTenantId] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -31,7 +32,7 @@ export function PipelinesOverview() {
     return () => controller.abort();
   }, []);
 
-  const tenant = data?.tenants[0];
+  const tenant = data?.tenants.find((item) => item.id === selectedTenantId) ?? data?.tenants[0];
   const run = tenant?.lastRun;
   const jobs = run?.jobs ?? [];
   const stats = {
@@ -56,8 +57,27 @@ export function PipelinesOverview() {
           <span className="brand-admin-hero-mark" aria-hidden="true" />
         </header>
 
-        {!loading && !error && data?.mode === "unavailable" && (
-          <div role="status" className="brand-admin-panel border border-[#ffb03f]/30 p-5"><p className="font-semibold text-[#ffb03f]">Ponte local indisponível</p><p className="mt-2 text-sm text-[#b9b6b1]">Os dados abaixo são o último snapshot recebido e podem estar desatualizados. Nenhuma carga pode ser iniciada por esta tela.</p></div>
+        {!loading && !error && data && data.tenants.length > 1 && (
+          <section className="brand-admin-panel p-4" aria-label="Selecionar cliente">
+            <p className="brand-admin-section-kicker mb-3">CLIENTES</p>
+            <div className="flex gap-2 overflow-x-auto pb-1">
+              {data.tenants.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-pressed={item.id === tenant?.id}
+                  onClick={() => setSelectedTenantId(item.id)}
+                  className={`inline-flex shrink-0 items-center gap-2 rounded-lg border px-3 py-2 text-sm transition ${item.id === tenant?.id ? "border-[#ffb03f] bg-[#ffb03f]/10 text-[#f5f0e7]" : "border-white/15 text-[#b9b6b1] hover:border-[#ffb03f]/50 hover:text-[#f5f0e7]"}`}
+                >
+                  <span className={`size-2 rounded-full ${item.agentStatus === "online" ? "bg-[#6cc997]" : item.agentStatus === "offline" ? "bg-[#ff9186]" : "bg-[#ffb03f]"}`} aria-hidden="true" />
+                  {item.name}
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
+        {!loading && !error && tenant?.agentStatus === "offline" && (
+          <div role="status" className="brand-admin-panel border border-[#ffb03f]/30 p-5"><p className="font-semibold text-[#ffb03f]">Ponte local indisponível para {tenant.name}</p><p className="mt-2 text-sm text-[#b9b6b1]">Os dados abaixo são o último snapshot recebido e podem estar desatualizados. Nenhuma carga pode ser iniciada por esta tela.</p></div>
         )}
         {loading ? (
           <div className="space-y-4" role="status" aria-label="Carregando Pipelines">
@@ -67,7 +87,7 @@ export function PipelinesOverview() {
         ) : error ? (
           <div role="alert" className="brand-admin-panel p-6"><p className="font-semibold text-[#ff9186]">Falha ao carregar Pipelines</p><p className="mt-2 text-sm text-[#b9b6b1]">{error}</p><button onClick={() => window.location.reload()} className="mt-4 rounded-lg border border-white/20 px-3 py-2 text-sm hover:border-[#ffb03f]">Tentar novamente</button></div>
         ) : !tenant || !run ? (
-          <div className="brand-admin-panel p-6"><p className="font-semibold">Nenhuma execução disponível</p><p className="mt-2 text-sm text-[#b9b6b1]">{data?.simulated ? "O laboratório ainda não tem uma execução para mostrar." : "A ponte ainda não enviou uma execução confirmada."}</p></div>
+          <div className="brand-admin-panel p-6"><p className="font-semibold">Nenhuma execução disponível</p><p className="mt-2 text-sm text-[#b9b6b1]">{data?.simulated ? "O laboratório ainda não tem uma execução para mostrar." : "A ponte ainda não enviou uma execução observada para este cliente."}</p></div>
         ) : (
           <>
             <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
