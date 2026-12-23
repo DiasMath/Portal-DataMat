@@ -39,6 +39,7 @@ export interface PipelineTenantOverview {
   agentStatus: "online" | "offline" | "simulated";
   nextScheduledAt: string | null;
   lastRun: PipelineRun | null;
+  ambiguousRunCount?: number;
 }
 
 export interface PipelineOverviewResponse {

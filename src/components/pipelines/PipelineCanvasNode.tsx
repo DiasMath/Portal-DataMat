@@ -7,6 +7,7 @@ import type { DraftNodeData } from "./PipelineNodeInspector";
 export type PipelineDraftNode = Node<DraftNodeData, "pipeline">;
 
 const accent: Record<DraftNodeData["kind"], { icon: string; handle: string }> = {
+  schedule: { icon: "bg-[#ffcb79]/15 text-[#ffcb79]", handle: "#ffcb79" },
   source: { icon: "bg-[#87bedb]/15 text-[#87bedb]", handle: "#87bedb" },
   job: { icon: "bg-[#ffb03f]/15 text-[#ffb03f]", handle: "#ffb03f" },
   mapping: { icon: "bg-[#bda8f2]/15 text-[#bda8f2]", handle: "#bda8f2" },

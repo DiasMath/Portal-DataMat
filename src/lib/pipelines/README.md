@@ -6,7 +6,9 @@
 | --- | --- |
 | `runs[].status = observed` | `unknown`: um limite de run observado não confirma sucesso do ETL. |
 | `runs[].status = unconfirmed` | `unknown`, com evidência ambígua: término/resultado não confirmado. |
-| `runs[].status = failed/running` | `failed/running`. |
+| `runs[].status = failed` | `failed`, conforme falha registrada no log. |
+| `runs[].status = running` | `unknown`: linha de início sem evidência independente não comprova processo ainda ativo. |
+| `jobs[].status = running` | `unknown`, com evidência ambígua até a ponte confirmar o processo. |
 | `jobs[].status = succeeded` + `confidence = log_observed` | `success`, com evidência `log_observed`; ainda não é confirmação pelo banco. |
 | `jobs[].status = succeeded` + `confidence = ambiguous` | `unknown`; associação incerta não vira sucesso. |
 | `durationSeconds` + `durationBasis = measured/failure_logged` | `totalSeconds` com `confidence = measured`. |
@@ -22,6 +24,30 @@ O normalizador rejeita schema, tenant, datas, durações, contagens e estados in
 
 `POST /api/pipelines/agent/snapshot` está desabilitado sem `PIPELINE_AGENT_KEY` (mínimo 32 caracteres) e `PIPELINE_AGENT_TENANTS` (lista separada por vírgula). A ponte envia `Authorization: Bearer <chave>` e `Content-Type: application/json`, por HTTPS. O endpoint limita o corpo a 512 KiB, valida o JSON pelo normalizador e permite apenas tenants configurados. Guarda em `pipelineAgentSnapshots/<tenantId>` somente o último run normalizado, métricas e horário de recebimento; nenhum log bruto, URL de API, payload de linha ou credencial.
 
-`GET /api/pipelines/overview` exige sessão `master_admin`. Sem ponte configurada, retorna `mode: demo, simulated: true`; com snapshot recente (menos de cinco minutos), `mode: live`; caso contrário, `mode: unavailable` e ponte offline. O estado `observed` do log permanece `unknown` na UI até haver reconciliação com resultado agregado. O observer externo é one-shot nesta fase; agendamento, rotação de chave e operação contínua ainda precisam de validação antes do uso em produção.
+`GET /api/pipelines/overview` exige sessão `master_admin`. Sem ponte configurada, retorna `mode: demo, simulated: true`; com snapshot recente (menos de cinco minutos), `mode: live`; caso contrário, `mode: unavailable` e ponte offline. O estado `observed` do log permanece `unknown` na UI até haver reconciliação com resultado agregado. `observer.py` faz uma leitura única; `monitor.py` já implementa observação contínua com cursor persistido, recuperação de rotação e heartbeat, mas ainda não foi instalado como serviço na máquina da carga.
 
 A gravação usa transação: se o POST chegar com run mais antiga, ou com o mesmo início e menos linhas lidas, mantém o último run armazenado e atualiza apenas o heartbeat. `linesRead` não é contador global entre rotações; essa regra é apenas uma proteção contra snapshots atrasados da mesma execução.
+
+## Rascunhos de flows (sem execução)
+
+`GET /api/pipelines/flows?tenantId=DEMO_ISOLADA` lista até 50 rascunhos do tenant. `POST /api/pipelines/flows` cria um rascunho e devolve `{flow}` com `ETag: "rev-1"`. `GET /api/pipelines/flows/[flowId]?tenantId=...` devolve `{flow}` e a ETag atual. `PUT` no mesmo caminho exige `If-Match: "rev-N"`; a transação compara a revisão e devolve 409 + `currentRevision` se outro editor salvou primeiro, ou 428 quando o cabeçalho está ausente. Todas as rotas exigem sessão `master_admin`, têm `Cache-Control: private, no-store` e usam Firestore Admin. As regras do cliente terminam em negação geral para `pipelineFlowDrafts`.
+
+Os documentos ficam em `pipelineFlowDrafts/<tenantId>/flows/<flowId>`, com `schemaVersion: 1`, revisão, horários ISO e autoria. Um audit log registra criação e atualização sem copiar a configuração. O tenant `DEMO_ISOLADA` é o único aceito por padrão; `PIPELINE_DRAFT_TENANTS` pode acrescentar tenants de ensaio de modo explícito, sem alterar `PIPELINE_AGENT_TENANTS`. Este armazenamento **não** altera arquivos do `_PY`, agenda jobs nem executa cargas.
+
+O corpo HTTP é limitado a 256 KiB; o schema aceita até 100 nós, 200 ligações e 80 pares por mapping. Configuração aceita apenas campos conhecidos de agenda, fonte, job, mapping, STG, DW, gateway e aviso; valores são referências internas curtas, sem URL, query string ou campos de segredo. O grafo rejeita IDs duplicados, ligações órfãs e ciclos. Agenda aceita apenas `manual` ou `daily`, horário `HH:mm` e fuso IANA válido. Testes: `node --experimental-strip-types --test scripts/test-pipeline-flow-draft.mjs` e `node scripts/test-proxy.mjs`.
+
+## Histórico observado
+
+Cada snapshot aceito pode atualizar até 50 runs recentes, já normalizadas, em `pipelineAgentSnapshots/<tenantId>/runs/<runId>`. O documento pai mantém um digest da projeção: um heartbeat com o mesmo conteúdo atualiza apenas o pai, sem ler as 50 runs nem executar a consulta de retenção. O histórico retém as 200 runs mais recentes por tenant; documentos excedentes são excluídos após ingestão de conteúdo novo. Uma limpeza que falhar fica pendente para a próxima chamada. O ID `log-<sha256>` deriva de tenant e instante de início e serve **somente para leitura**; não identifica uma execução comandável do `_PY`. Se duas runs tiverem o mesmo instante de início, ambas ficam fora do histórico porque a origem ainda não fornece uma identidade confiável. O overview devolve `ambiguousRunCount` para a interface avisar que houve inícios não identificados, inclusive quando o histórico está vazio. A última run no documento pai usa o mesmo ID; evidência nova não regride `failed` ou uma run concluída para `unknown`.
+
+`GET /api/pipelines/runs?tenantId=...&limit=20&cursor=...` devolve `{tenantId,runs,nextCursor}` com paginação de até 50 itens. `GET /api/pipelines/runs/[runId]?tenantId=...` devolve `{run}` com jobs e etapas saneadas. As duas rotas exigem `master_admin`, validam o tenant contra `PIPELINE_AGENT_TENANTS` e não usam cache. Uma linha de início no log não prova que a carga esteja em andamento; runs observadas ou não confirmadas continuam com estado `unknown` até uma confirmação independente. Testes: `node --experimental-strip-types --test scripts/test-pipeline-run-history.mjs`; `FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 node scripts/test-pipeline-run-history-emulator.mjs` valida paginação e retenção em ambiente local isolado.
+
+## Fila de comandos sintéticos
+
+A tela `/pipelines/manual` e `POST /api/pipelines/commands` ficam desabilitados sem `PIPELINE_COMMANDS_MODE=synthetic`. O acesso humano exige sessão `master_admin`; escrita exige mesma origem, JSON fechado, tenant em `PIPELINE_COMMAND_TENANTS`, `Idempotency-Key` e chave de agente por tenant em `PIPELINE_COMMAND_AGENT_KEYS`. `PIPELINE_COMMAND_ALLOWED_JOBS` limita jobs nomeados. O servidor não recebe caminho de script, comando de shell, URL ou credencial por formulário.
+
+A fila usa `pipelineCommandQueues/<tenantId>` com um comando ativo por tenant, lease do agente, auditoria e transições fechadas. `queued` expirado libera o slot; `claimed`/`started` com resultado incerto ficam bloqueados para revisão. `rejected` encerra somente uma recusa anterior à execução. `finished` com `synthetic_exit_0` indica que **um processo falso de teste** terminou; nunca confirma ETL, STG, DW ou refresh Power BI.
+
+O agente local `queue_bridge.py --once` aceita apenas projeto Python sintético marcado fora do `_PY`, com ledger SQLite local, allowlist e marcador de janela noturna. A execução real é bloqueada em código. A tela mostra impacto futuro de cada modo, histórico recente, estado incerto e confirmação personalizada antes do POST. Não há serviço de fila instalado, execução periódica ou publicação de configurações no `_PY`.
+
+Testes: `node --experimental-strip-types scripts/test-pipeline-command-protocol.mjs`, `node scripts/test-proxy.mjs` e, dentro de `tools/pipelines-agent`, `python -m unittest discover -s tests -v`. `scripts/test-pipeline-command-http-emulator.mjs` exercita autenticação por tenant, claim, lease, estados e expiração contra Next e Firestore Emulator locais nas portas 3499/8092. Para este último, defina `FIRESTORE_EMULATOR_HOST=127.0.0.1:8092`, `NEXT_PUBLIC_FIREBASE_PROJECT_ID` e as variáveis sintéticas acima, e inicie os dois serviços no mesmo ambiente isolado.

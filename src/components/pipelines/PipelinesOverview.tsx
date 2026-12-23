@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Clock3, FlaskConical, RefreshCcw } from "lucide-react";
 import { JobTimeline } from "./JobTimeline";
-import { formatDate, formatDuration, statusLabel, type OverviewView } from "./model";
+import { ambiguousRunNotice, formatDate, formatDuration, statusLabel, type OverviewView } from "./model";
 
 function stateTone(status: string) {
   if (status === "success" || status === "online") return "bg-[#7dcc9b]";
@@ -46,6 +46,7 @@ export function PipelinesOverview() {
 
   const tenant = data?.tenants.find((item) => item.id === selectedTenantId) ?? data?.tenants[0];
   const run = tenant?.lastRun;
+  const ambiguousNotice = ambiguousRunNotice(tenant?.ambiguousRunCount);
   const jobs = run?.jobs ?? [];
   const measuredJobs = jobs.filter((job) => job.totalSeconds != null);
   const stats = {
@@ -117,6 +118,8 @@ export function PipelinesOverview() {
           </section>
         )}
 
+        {!loading && !error && ambiguousNotice && <p role="status" className="rounded-lg border border-[#ffb03f]/20 bg-[#ffb03f]/[.04] px-3 py-2 text-xs text-[#d9c4a2]">{ambiguousNotice}</p>}
+
         <div className="min-w-0 space-y-4">
             {!loading && !error && tenant?.agentStatus === "offline" && (
               <div role="status" className="flex items-start gap-3 rounded-xl border border-[#ffb03f]/30 bg-[#ffb03f]/[.06] px-4 py-3 text-sm">
@@ -139,7 +142,7 @@ export function PipelinesOverview() {
             ) : !tenant || !run ? (
               <div className="brand-admin-panel p-6">
                 <h2 className="text-lg font-semibold text-[#f5f0e7]">Nenhuma execução disponível</h2>
-                <p className="mt-2 text-sm text-[#b9b6b1]">{data?.simulated ? "Não há execução de exemplo para mostrar." : "A ponte ainda não enviou uma execução observada para este cliente."}</p>
+                <p className="mt-2 text-sm text-[#b9b6b1]">{data?.simulated ? "Não há execução de exemplo para mostrar." : ambiguousNotice ? "Nenhuma execução com início confiável foi adicionada ao histórico deste cliente." : "A ponte ainda não enviou uma execução observada para este cliente."}</p>
               </div>
             ) : (
               <>
@@ -156,7 +159,7 @@ export function PipelinesOverview() {
                       </div>
                       <p className="mt-1 text-xs text-[#b9b6b1]">Início {formatDate(run.startedAt)} · {data?.simulated ? "dados de exemplo" : "snapshot observado"}</p>
                     </div>
-                    <Link href={"/pipelines/runs/" + encodeURIComponent(run.id)} className="inline-flex items-center gap-2 rounded-lg border border-[#ffb03f]/40 px-3 py-2 text-sm text-[#ffb03f] transition hover:bg-[#ffb03f]/10">Abrir execução<ArrowRight className="size-4" aria-hidden="true" /></Link>
+                    <Link href={`/pipelines/runs/${encodeURIComponent(run.id)}?tenantId=${encodeURIComponent(tenant.id)}`} className="inline-flex items-center gap-2 rounded-lg border border-[#ffb03f]/40 px-3 py-2 text-sm text-[#ffb03f] transition hover:bg-[#ffb03f]/10">Abrir execução<ArrowRight className="size-4" aria-hidden="true" /></Link>
                   </div>
                   <div className="grid border-t border-white/10 sm:grid-cols-2 xl:grid-cols-4">
                     <Metric label="Jobs observados" value={String(stats.count)} detail={stats.failed ? String(stats.failed) + " com falha" : "Nenhuma falha observada"} />

@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from log_parser import TenantLogParser, read_incremental
+from reconcile import reconcile_fixture
 
 
 MAX_PAYLOAD_BYTES = 512 * 1024
@@ -85,11 +86,18 @@ def main() -> None:
     cli.add_argument("--out", type=Path, default=DEFAULT_OUTPUT)
     cli.add_argument("--send", action="store_true", help="Explicitly POST sanitized snapshot via HTTPS")
     cli.add_argument("--allow-local-http", action="store_true", help="Allow HTTP only to loopback for local integration tests")
+    cli.add_argument("--reconcile-fixture-sqlite", type=Path, help="Explicit read-only SQLite fixture")
+    cli.add_argument("--reconcile-out", type=Path, help="Sanitized fixture result outside _PY")
     args = cli.parse_args()
+    if (args.reconcile_fixture_sqlite is None) != (args.reconcile_out is None):
+        cli.error("--reconcile-fixture-sqlite and --reconcile-out must be provided together")
 
     snapshot = build_snapshot(args.log, args.tenant)
     byte_count = write_snapshot(snapshot, args.out, args.log)
     print(f"Local snapshot saved: {len(snapshot['runs'])} run(s), {byte_count} bytes")
+    if args.reconcile_fixture_sqlite is not None:
+        result = reconcile_fixture(snapshot, args.reconcile_fixture_sqlite, args.reconcile_out)
+        print(f"Fixture reconciliation: ETL {result['etl']['status']}; gateway {result['gateway']['status']}")
     if args.send:
         url = os.environ.get("PIPELINE_AGENT_URL", "")
         key = os.environ.get("PIPELINE_AGENT_KEY", "")

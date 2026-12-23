@@ -40,6 +40,7 @@ export async function GET(request: NextRequest) {
         agentStatus: fresh ? "online" : "offline",
         nextScheduledAt: null,
         lastRun: data?.lastRun && typeof data.lastRun === "object" ? data.lastRun as PipelineRun : null,
+        ambiguousRunCount: typeof data?.ambiguousRunCount === "number" ? data.ambiguousRunCount : 0,
       };
     });
     const response: PipelineOverviewResponse = {

@@ -14,27 +14,50 @@ const stages = [
   { key: "load", label: "Carga" },
 ] as const;
 
-export function RunDetail({ runId }: { runId: string }) {
+export function RunDetail({ runId, initialTenantId }: { runId: string; initialTenantId?: string }) {
   const [run, setRun] = useState<RunView | null>(null);
   const [tenantName, setTenantName] = useState("");
   const [selected, setSelected] = useState<JobTimingView | null>(null);
   const [simulated, setSimulated] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [tenantId, setTenantId] = useState(initialTenantId ?? "");
+  const [reloadToken, setReloadToken] = useState(0);
+  const displayedRunStatus = run && !simulated && run.status === "success" && run.evidence !== "log_observed" ? "unknown" : run?.status;
 
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
+      setLoading(true);
+      setError(null);
+      setRun(null);
+      setSelected(null);
+      setTenantName("");
       try {
         const response = await fetch("/api/pipelines/overview", { cache: "no-store", signal: controller.signal });
         if (!response.ok) throw new Error(`Não foi possível carregar a execução (HTTP ${response.status}).`);
         const data: OverviewView = await response.json();
-        const tenant = data.tenants.find((item) => item.lastRun?.id === runId);
-        if (!tenant?.lastRun) throw new Error("Execução não encontrada.");
-        setSimulated(data.simulated);
+        const tenant = data.tenants.find((item) => item.id === initialTenantId)
+          ?? data.tenants.find((item) => item.lastRun?.id === runId);
+        if (!tenant) throw new Error("Cliente da execução não encontrado. Abra a execução pela lista de histórico.");
+        const demo = data.simulated || tenant.agentStatus === "simulated";
+        setSimulated(demo);
         setTenantName(tenant.name);
-        setRun(tenant.lastRun);
-        setSelected(tenant.lastRun.jobs[0] ?? null);
+        setTenantId(tenant.id);
+        let selectedRun: RunView;
+        if (demo) {
+          if (!tenant.lastRun || tenant.lastRun.id !== runId) throw new Error("Execução de exemplo não encontrada.");
+          selectedRun = tenant.lastRun;
+        } else {
+          const detail = await fetch(`/api/pipelines/runs/${encodeURIComponent(runId)}?tenantId=${encodeURIComponent(tenant.id)}`, { cache: "no-store", signal: controller.signal });
+          const payload: { run?: RunView; error?: string } = await detail.json();
+          if (!detail.ok) throw new Error(payload.error ?? `Não foi possível carregar a execução (HTTP ${detail.status}).`);
+          if (!payload.run || payload.run.id !== runId || payload.run.tenantId !== tenant.id) throw new Error("Resposta inválida da execução.");
+          selectedRun = payload.run;
+        }
+        if (controller.signal.aborted) return;
+        setRun(selectedRun);
+        setSelected(selectedRun.jobs[0] ?? null);
       } catch (cause) {
         if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Falha ao carregar execução.");
       } finally {
@@ -43,33 +66,34 @@ export function RunDetail({ runId }: { runId: string }) {
     }
     void load();
     return () => controller.abort();
-  }, [runId]);
+  }, [runId, initialTenantId, reloadToken]);
 
   return (
     <main className="brand-page min-h-[calc(100vh-4rem)] px-4 pb-8 pt-4 md:px-7 md:pt-5">
       <div className="space-y-4">
         <header className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#222327] px-4 py-3">
           <div className="flex min-w-0 items-center gap-3">
-            <Link href="/pipelines" aria-label="Voltar a Pipelines" className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-white/10 text-[#b9b6b1] transition hover:border-[#ffb03f]/50 hover:text-[#ffb03f]"><ArrowLeft className="size-4" /></Link>
+            <Link href={`/pipelines/runs${tenantId ? `?tenantId=${encodeURIComponent(tenantId)}` : ""}`} aria-label="Voltar às execuções" className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-white/10 text-[#b9b6b1] transition hover:border-[#ffb03f]/50 hover:text-[#ffb03f]"><ArrowLeft className="size-4" /></Link>
             <div className="min-w-0">
-              <p className="text-[.6875rem] font-semibold uppercase tracking-[.14em] text-[#ffb03f]">Execução · {simulated ? "dados de exemplo" : "dados observados"}</p>
+              <p className="text-[.6875rem] font-semibold uppercase tracking-[.14em] text-[#ffb03f]">Execução · {loading ? "carregando" : error ? "indisponível" : simulated ? "dados de exemplo" : "dados observados"}</p>
               <h1 className="truncate text-lg font-semibold text-[#f5f0e7] md:text-xl" title={runId}>{runId}</h1>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="rounded-md border border-white/10 bg-[#1c1d21] px-2.5 py-1.5 text-[#f5f0e7]">{tenantName || "Cliente"}</span>
-            <span className="rounded-md border border-[#ffb03f]/30 bg-[#ffb03f]/10 px-2.5 py-1.5 font-medium text-[#ffb03f]">{run ? statusLabel(run.status) : loading ? "Carregando" : "Indisponível"}</span>
+            <span className="rounded-md border border-[#ffb03f]/30 bg-[#ffb03f]/10 px-2.5 py-1.5 font-medium text-[#ffb03f]">{displayedRunStatus ? statusLabel(displayedRunStatus) : loading ? "Carregando" : "Indisponível"}</span>
           </div>
         </header>
         {loading ? <div className="brand-admin-panel p-6" role="status"><div className="brand-skeleton h-6 w-40 rounded" /><div className="brand-skeleton mt-5 h-48 w-full rounded" /></div>
-          : error ? <div role="alert" className="brand-admin-panel p-6 text-sm text-[#ff9186]">{error}</div>
+          : error ? <div role="alert" className="brand-admin-panel p-6 text-sm text-[#ff9186]">{error}<button type="button" onClick={() => setReloadToken((value) => value + 1)} className="ml-3 rounded border border-white/20 px-2 py-1 text-[#f5f0e7]">Tentar novamente</button></div>
           : run ? (
             <>
               <div className="grid gap-2 sm:grid-cols-3">
-                <DetailMetric icon={FlaskConical} label="Estado" value={statusLabel(run.status)} />
+                <DetailMetric icon={FlaskConical} label="Estado" value={statusLabel(displayedRunStatus ?? "unknown")} />
                 <DetailMetric icon={Clock3} label="Início" value={formatDate(run.startedAt)} />
                 <DetailMetric icon={Database} label="Fim" value={formatDate(run.endedAt)} />
               </div>
+              {!simulated && <p className="text-xs text-[#b9b6b1]">{run.evidence === "log_observed" ? "Estado baseado em log observado." : "Evidência incompleta: confirme o resultado nos logs antes de considerar a carga concluída."}</p>}
               <section className="brand-admin-panel p-4" aria-label="Linha do tempo da execução">
                 <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2"><h2 className="text-base font-semibold">Linha do tempo</h2><p className="text-xs text-[#b9b6b1]">{run.jobs.length} jobs · início {formatDate(run.startedAt)}</p></div>
                 <div className="max-h-[min(58vh,42rem)] overflow-y-auto pr-1"><JobTimeline jobs={run.jobs} /></div>

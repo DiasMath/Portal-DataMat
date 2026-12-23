@@ -2,6 +2,8 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebase-admin";
 import { normalizePipelineSnapshot } from "@/lib/pipelines/normalize-snapshot";
+import { ambiguousRunCount, historicalRuns, historyDigest, MAX_HISTORY_PER_TENANT, shouldKeepLastRun, shouldReplaceHistoricalRun } from "@/lib/pipelines/run-history";
+import type { PipelineRun } from "@/lib/pipelines/types";
 
 export const runtime = "nodejs";
 const MAX_BYTES = 512 * 1024;
@@ -72,21 +74,28 @@ export async function POST(request: NextRequest) {
   if (!adminDb) {
     return NextResponse.json({ error: "Armazenamento indisponível" }, { status: 503 });
   }
-  // O documento guarda apenas o run mais recente, evitando histórico sem limite.
-  const latestRun = snapshot.runs.at(-1) ?? null;
+  // Última run e histórico saneado são guardados juntos, sem log bruto.
+  const histories = historicalRuns(snapshot.tenantId, snapshot.runs);
+  const latestObservedStart = Math.max(...snapshot.runs.map((run) => Date.parse(run.startedAt)));
+  const latestCandidate = histories.at(-1)?.run ?? null;
+  const latestRun = latestCandidate && Date.parse(latestCandidate.startedAt) === latestObservedStart ? latestCandidate : null;
+  const digest = historyDigest(histories);
   const receivedAt = new Date().toISOString();
   try {
     const ref = adminDb.collection("pipelineAgentSnapshots").doc(snapshot.tenantId);
-    await adminDb.runTransaction(async (transaction) => {
+    const history = ref.collection("runs");
+    const historyRefs = histories.map((item) => history.doc(item.id));
+    const historyState = await adminDb.runTransaction(async (transaction) => {
       const previous = await transaction.get(ref);
-      const previousRun = previous.data()?.lastRun as { startedAt?: unknown } | null | undefined;
+      const previousRun = previous.data()?.lastRun as PipelineRun | null | undefined;
       const previousLines = previous.data()?.linesRead;
-      const previousStart = typeof previousRun?.startedAt === "string" ? Date.parse(previousRun.startedAt) : NaN;
-      const nextStart = latestRun ? Date.parse(latestRun.startedAt) : NaN;
-      const keepPrevious = Number.isFinite(previousStart)
-        && (!Number.isFinite(nextStart) || nextStart < previousStart
-          || (nextStart === previousStart && typeof previousLines === "number"
-            && snapshot.linesRead < previousLines));
+      const keepPrevious = shouldKeepLastRun(previousRun, previousLines, latestRun, snapshot.linesRead);
+      const updateHistory = !keepPrevious && previous.data()?.historyDigest !== digest;
+      const needsPrune = updateHistory || previous.data()?.historyPrunePending === true;
+      const effectiveDigest = updateHistory ? digest : previous.data()?.historyDigest ?? null;
+      const existingHistory = updateHistory
+        ? await Promise.all(historyRefs.map((item) => transaction.get(item)))
+        : [];
       transaction.set(ref, {
         schemaVersion: 1,
         tenantId: snapshot.tenantId,
@@ -94,8 +103,37 @@ export async function POST(request: NextRequest) {
         linesRead: keepPrevious && typeof previousLines === "number" ? previousLines : snapshot.linesRead,
         receivedAt,
         lastRun: keepPrevious ? previousRun : latestRun,
+        historyDigest: effectiveDigest,
+        historyPrunePending: needsPrune,
+        ambiguousRunCount: ambiguousRunCount(snapshot.runs),
       });
+      if (updateHistory) {
+        histories.forEach((item, index) => {
+          const existing = existingHistory[index].data()?.run as PipelineRun | undefined;
+          if (!shouldReplaceHistoricalRun(existing ?? null, item.run) || (existing && JSON.stringify(existing) === JSON.stringify(item.run))) return;
+          transaction.set(historyRefs[index], {
+            schemaVersion: 1,
+            tenantId: snapshot.tenantId,
+            startedAtMillis: item.startedAtMillis,
+            receivedAt,
+            run: item.run,
+          });
+        });
+      }
+      return { needsPrune, effectiveDigest };
     });
+    if (historyState.needsPrune) {
+      const overflow = await history.orderBy("startedAtMillis", "desc").offset(MAX_HISTORY_PER_TENANT).limit(100).get();
+      if (!overflow.empty) {
+        const batch = adminDb.batch();
+        overflow.docs.forEach((doc) => batch.delete(doc.ref));
+        await batch.commit();
+      }
+      await adminDb.runTransaction(async (transaction) => {
+        const current = await transaction.get(ref);
+        if (current.data()?.historyDigest === historyState.effectiveDigest) transaction.update(ref, { historyPrunePending: false });
+      });
+    }
   } catch {
     return NextResponse.json({ error: "Não foi possível guardar o snapshot" }, { status: 503 });
   }

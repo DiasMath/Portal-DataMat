@@ -4,6 +4,7 @@ import { useState } from "react";
 import {
   ArrowLeftRight,
   Bell,
+  CalendarClock,
   Cable,
   Database,
   Play,
@@ -18,11 +19,12 @@ type CatalogItem = {
   kind: DraftKind;
   label: string;
   description: string;
-  category: "Entrada" | "Processamento" | "Destino" | "Automação";
+  category: "Gatilho" | "Entrada" | "Processamento" | "Destino" | "Automação";
   icon: LucideIcon;
 };
 
 export const nodeCatalog: CatalogItem[] = [
+  { kind: "schedule", label: "Agendamento", description: "Manual ou horário diário", category: "Gatilho", icon: CalendarClock },
   { kind: "source", label: "Fonte de dados", description: "API, arquivo ou banco", category: "Entrada", icon: Cable },
   { kind: "job", label: "Job", description: "Extrair ou transformar dados", category: "Processamento", icon: Play },
   { kind: "mapping", label: "Mapping", description: "Relacionar campos", category: "Processamento", icon: ArrowLeftRight },
@@ -32,7 +34,7 @@ export const nodeCatalog: CatalogItem[] = [
   { kind: "alert", label: "Aviso", description: "Notificar o resultado", category: "Automação", icon: Bell },
 ];
 
-const categories: CatalogItem["category"][] = ["Entrada", "Processamento", "Destino", "Automação"];
+const categories: CatalogItem["category"][] = ["Gatilho", "Entrada", "Processamento", "Destino", "Automação"];
 
 export function PipelineNodeCatalog({ onAdd }: { onAdd: (kind: DraftKind) => void }) {
   const [query, setQuery] = useState("");

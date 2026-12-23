@@ -88,7 +88,6 @@ function job(value: unknown, runId: string, position: number): JobTiming {
   const extractSeconds = number(item.extractionSeconds, true);
   let status: PipelineStatus = "unknown";
   if (item.status === "failed") status = "failed";
-  else if (item.status === "running") status = "running";
   else if (item.status === "succeeded" && item.confidence === "log_observed") status = "success";
   let confidence: TimingConfidence = "unknown";
   if (item.confidence === "log_observed" && totalSeconds !== null) {
@@ -104,7 +103,8 @@ function job(value: unknown, runId: string, position: number): JobTiming {
     totalSeconds,
     extractSeconds,
     confidence,
-    evidence: item.confidence as JobTiming["evidence"],
+    // A linha de início não prova que o processo ainda esteja ativo.
+    evidence: item.status === "running" ? "ambiguous" : item.confidence as JobTiming["evidence"],
     stages: array(item.stages, 10).map(stage),
   };
 }
@@ -119,7 +119,8 @@ function run(value: unknown, tenantId: string, position: number): PipelineRun {
   const jobs = array(item.jobs, 500).map((value, index) => job(value, id, index));
   if (integer(item.jobCount) !== jobs.length) invalid();
   // "observed" means the parser saw a run boundary, not that the ETL succeeded.
-  const status: PipelineStatus = item.status === "failed" ? "failed" : item.status === "running" ? "running" : "unknown";
+  // Só um sinal independente do processo/ponte poderá confirmar estado ativo.
+  const status: PipelineStatus = item.status === "failed" ? "failed" : "unknown";
   return {
     id,
     tenantId,
@@ -128,7 +129,7 @@ function run(value: unknown, tenantId: string, position: number): PipelineRun {
     startedAt,
     endedAt,
     jobs,
-    evidence: item.status === "unconfirmed" || jobs.some((value) => value.evidence === "ambiguous")
+    evidence: item.status === "unconfirmed" || item.status === "running" || jobs.some((value) => value.evidence === "ambiguous")
       ? "ambiguous" : "log_observed",
   };
 }

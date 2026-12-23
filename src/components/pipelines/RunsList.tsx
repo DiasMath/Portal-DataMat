@@ -2,81 +2,107 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Search } from "lucide-react";
-import { formatDate, statusLabel, type OverviewView } from "./model";
+import { ArrowRight, ChevronLeft, ChevronRight, RefreshCcw, Search } from "lucide-react";
+import { ambiguousRunNotice, formatDate, statusLabel, type OverviewView } from "./model";
 
-export function RunsList() {
-  const [data, setData] = useState<OverviewView | null>(null);
+type RunSummary = {
+  id: string; tenantId: string; status: string; startedAt: string; endedAt: string | null;
+  jobCount: number; evidence?: "log_observed" | "ambiguous"; source: string;
+};
+type HistoryPage = { tenantId: string; runs: RunSummary[]; nextCursor: string | null };
+
+function runStatus(run: RunSummary, isDemo: boolean): string {
+  return statusLabel(!isDemo && run.status === "success" && run.evidence !== "log_observed" ? "unknown" : run.status);
+}
+
+export function RunsList({ initialTenantId }: { initialTenantId?: string }) {
+  const [overview, setOverview] = useState<OverviewView | null>(null);
+  const [overviewError, setOverviewError] = useState<string | null>(null);
+  const [overviewLoading, setOverviewLoading] = useState(true);
+  const [selectedTenantId, setSelectedTenantId] = useState(initialTenantId ?? "");
+  const [cursors, setCursors] = useState<(string | null)[]>([null]);
+  const [pageIndex, setPageIndex] = useState(0);
+  const [page, setPage] = useState<HistoryPage | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(true);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
   const [query, setQuery] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     const controller = new AbortController();
-    async function load() {
+    async function loadOverview() {
+      setOverviewLoading(true);
+      setOverviewError(null);
       try {
         const response = await fetch("/api/pipelines/overview", { cache: "no-store", signal: controller.signal });
-        if (!response.ok) throw new Error(`Não foi possível carregar as execuções (HTTP ${response.status}).`);
+        if (!response.ok) throw new Error(`Não foi possível carregar os clientes (HTTP ${response.status}).`);
         const result: OverviewView = await response.json();
-        if (!Array.isArray(result.tenants)) throw new Error("Resposta inválida das execuções.");
-        setData(result);
+        if (!Array.isArray(result.tenants)) throw new Error("Resposta inválida dos clientes.");
+        setOverview(result);
       } catch (cause) {
-        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Falha ao carregar as execuções.");
+        if (!controller.signal.aborted) setOverviewError(cause instanceof Error ? cause.message : "Falha ao carregar clientes.");
       } finally {
-        if (!controller.signal.aborted) setLoading(false);
+        if (!controller.signal.aborted) setOverviewLoading(false);
       }
     }
-    void load();
+    void loadOverview();
     return () => controller.abort();
-  }, []);
+  }, [reloadToken]);
 
-  const rows = (data?.tenants ?? []).filter((tenant) =>
-    !query || `${tenant.name} ${tenant.lastRun?.id ?? ""}`.toLocaleLowerCase("pt-BR").includes(query.toLocaleLowerCase("pt-BR")),
-  );
+  const tenant = overview?.tenants.find((item) => item.id === selectedTenantId) ?? overview?.tenants[0];
+  const tenantId = tenant?.id;
+  const isDemo = Boolean(overview?.simulated || tenant?.agentStatus === "simulated");
+  const ambiguousNotice = ambiguousRunNotice(tenant?.ambiguousRunCount);
+  const cursor = cursors[pageIndex] ?? null;
 
-  return (
-    <main className="brand-page min-h-[calc(100vh-4rem)] min-w-0 px-4 pb-8 pt-4 md:px-7 md:pt-5">
-      <div className="space-y-4">
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
-          <div>
-            <p className="text-[.6875rem] font-semibold uppercase tracking-[.14em] text-[#ffb03f]">OPERAÇÃO</p>
-            <h1 className="mt-1 text-xl font-semibold text-[#f5f0e7]">Execuções</h1>
-            <p className="mt-1 text-xs text-[#b9b6b1]">Última execução disponível por cliente. O histórico completo será conectado em uma próxima etapa.</p>
-          </div>
-          {data && <span className="rounded-md border border-white/10 px-2.5 py-1.5 text-xs text-[#b9b6b1]">{data.simulated ? "Dados de exemplo" : "Dados observados"}</span>}
-        </header>
+  useEffect(() => {
+    if (!tenantId || isDemo) return;
+    const currentTenantId = tenantId;
+    const controller = new AbortController();
+    async function loadHistory() {
+      setHistoryLoading(true);
+      setHistoryError(null);
+      try {
+        const parameters = new URLSearchParams({ tenantId: currentTenantId, limit: "20" });
+        if (cursor) parameters.set("cursor", cursor);
+        const response = await fetch(`/api/pipelines/runs?${parameters}`, { cache: "no-store", signal: controller.signal });
+        const result: HistoryPage & { error?: string } = await response.json();
+        if (!response.ok) throw new Error(result.error ?? `Não foi possível carregar o histórico (HTTP ${response.status}).`);
+        if (!Array.isArray(result.runs) || result.tenantId !== currentTenantId) throw new Error("Resposta inválida do histórico.");
+        setPage(result);
+      } catch (cause) {
+        if (!controller.signal.aborted) { setPage(null); setHistoryError(cause instanceof Error ? cause.message : "Falha ao carregar histórico."); }
+      } finally {
+        if (!controller.signal.aborted) setHistoryLoading(false);
+      }
+    }
+    void loadHistory();
+    return () => controller.abort();
+  }, [tenantId, isDemo, cursor, reloadToken]);
 
-        <div className="relative max-w-sm">
-          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[#92918f]" aria-hidden="true" />
-          <input value={query} onChange={(event) => setQuery(event.target.value)} aria-label="Buscar cliente ou execução" placeholder="Buscar cliente ou execução" className="h-10 w-full rounded-lg border border-white/15 bg-[#222327] pl-9 pr-3 text-sm text-[#f5f0e7] placeholder:text-[#92918f] focus:border-[#ffb03f]" />
-        </div>
+  const rows: RunSummary[] = isDemo && tenant?.lastRun
+    ? [{ id: tenant.lastRun.id, tenantId: tenant.id, status: tenant.lastRun.status, startedAt: tenant.lastRun.startedAt, endedAt: tenant.lastRun.endedAt, jobCount: tenant.lastRun.jobs.length, evidence: tenant.lastRun.evidence, source: tenant.lastRun.source }]
+    : page?.runs ?? [];
+  const visible = rows.filter((run) => !query || run.id.toLocaleLowerCase("pt-BR").includes(query.toLocaleLowerCase("pt-BR")));
+  const loading = overviewLoading || (Boolean(tenantId) && !isDemo && (historyLoading || (!historyError && page?.tenantId !== tenantId)));
+  const error = overviewError ?? (!isDemo ? historyError : null);
+  const chooseTenant = (id: string) => { setSelectedTenantId(id); setCursors([null]); setPageIndex(0); setPage(null); setHistoryLoading(true); setHistoryError(null); setQuery(""); };
 
-        {loading ? <div className="brand-admin-panel space-y-3 p-4" role="status" aria-label="Carregando execuções"><div className="brand-skeleton h-8 w-full rounded" /><div className="brand-skeleton h-12 w-full rounded" /></div>
-          : error ? <div className="brand-admin-panel p-4 text-sm text-[#ff9186]" role="alert">{error}</div>
-          : rows.length === 0 ? <div className="brand-admin-panel p-5 text-sm text-[#b9b6b1]">{query ? "Nenhuma execução corresponde à busca." : "Nenhuma execução disponível."}</div>
-          : (
-            <section className="brand-admin-panel overflow-x-auto" aria-label="Últimas execuções">
-              <table className="w-full min-w-[46rem] border-collapse text-left text-sm">
-                <thead className="border-b border-white/10 bg-[#202126] text-xs text-[#a8a7a5]">
-                  <tr><th className="px-4 py-3 font-medium">Cliente</th><th className="px-4 py-3 font-medium">Execução</th><th className="px-4 py-3 font-medium">Estado</th><th className="px-4 py-3 font-medium">Início</th><th className="px-4 py-3 font-medium">Jobs</th><th className="px-4 py-3 font-medium">Ponte</th><th className="px-4 py-3 font-medium">Detalhe</th></tr>
-                </thead>
-                <tbody>
-                  {rows.map((tenant) => (
-                    <tr key={tenant.id} className="border-b border-white/[.07] last:border-0 hover:bg-white/[.03]">
-                      <td className="px-4 py-3 font-medium text-[#f5f0e7]">{tenant.name}</td>
-                      <td className="px-4 py-3 text-[#b9b6b1]">{tenant.lastRun?.id ?? "Sem execução"}</td>
-                      <td className="px-4 py-3">{tenant.lastRun ? statusLabel(tenant.lastRun.status) : "Não disponível"}</td>
-                      <td className="px-4 py-3 text-[#b9b6b1]">{formatDate(tenant.lastRun?.startedAt)}</td>
-                      <td className="px-4 py-3">{tenant.lastRun?.jobs.length ?? 0}</td>
-                      <td className="px-4 py-3 text-[#b9b6b1]">{tenant.agentStatus === "simulated" ? "Sem ponte" : statusLabel(tenant.agentStatus)}</td>
-                      <td className="px-4 py-3">{tenant.lastRun && <Link href={`/pipelines/runs/${encodeURIComponent(tenant.lastRun.id)}`} className="inline-flex items-center gap-1 font-medium text-[#ffb03f] hover:underline">Abrir <ArrowRight className="size-3.5" /></Link>}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </section>
-          )}
-      </div>
-    </main>
-  );
+  return <main className="brand-page min-h-[calc(100vh-4rem)] min-w-0 px-4 pb-8 pt-4 md:px-7 md:pt-5">
+    <div className="space-y-4">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
+        <div><p className="text-[.6875rem] font-semibold uppercase tracking-[.14em] text-[#ffb03f]">OPERAÇÃO</p><h1 className="mt-1 text-xl font-semibold text-[#f5f0e7]">Execuções</h1><p className="mt-1 text-xs text-[#b9b6b1]">Histórico observado do cliente selecionado.</p></div>
+        <button type="button" disabled={loading} onClick={() => setReloadToken((value) => value + 1)} className="inline-flex items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-xs text-[#d2cec7] hover:border-[#ffb03f]/50 disabled:opacity-50"><RefreshCcw className={"size-3.5 " + (loading ? "animate-spin" : "")} />Atualizar</button>
+      </header>
+      {overview && overview.tenants.length > 0 && <div className="flex flex-wrap items-center gap-2"><label htmlFor="pipeline-run-tenant" className="text-xs font-semibold text-[#b9b6b1]">Cliente</label><select id="pipeline-run-tenant" value={tenant?.id ?? ""} onChange={(event) => chooseTenant(event.target.value)} className="max-w-full rounded-lg border border-white/15 bg-[#222327] px-3 py-2 text-sm text-[#f5f0e7] focus:border-[#ffb03f]">{overview.tenants.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select><span className="rounded-md border border-white/10 px-2.5 py-1.5 text-xs text-[#b9b6b1]">{isDemo ? "Dados de exemplo" : "Histórico observado"}</span></div>}
+      {!loading && !error && ambiguousNotice && <p role="status" className="rounded-lg border border-[#ffb03f]/20 bg-[#ffb03f]/[.04] px-3 py-2 text-xs text-[#d9c4a2]">{ambiguousNotice}</p>}
+      <div className="relative max-w-sm"><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-[#92918f]" aria-hidden="true" /><input value={query} onChange={(event) => setQuery(event.target.value)} aria-label="Buscar execução nesta página" placeholder="Buscar execução nesta página" className="h-10 w-full rounded-lg border border-white/15 bg-[#222327] pl-9 pr-3 text-sm text-[#f5f0e7] placeholder:text-[#92918f] focus:border-[#ffb03f]" /></div>
+      {loading ? <div className="brand-admin-panel space-y-3 p-4" role="status" aria-label="Carregando execuções"><div className="brand-skeleton h-8 w-full rounded" /><div className="brand-skeleton h-12 w-full rounded" /></div>
+        : error ? <div className="brand-admin-panel p-4 text-sm text-[#ff9186]" role="alert">{error}<button type="button" onClick={() => setReloadToken((value) => value + 1)} className="ml-3 rounded border border-white/20 px-2 py-1 text-[#f5f0e7]">Tentar novamente</button></div>
+        : !tenant ? <div className="brand-admin-panel p-5 text-sm text-[#b9b6b1]">Nenhum cliente disponível.</div>
+        : visible.length === 0 ? <div className="brand-admin-panel p-5 text-sm text-[#b9b6b1]">{query ? "Nenhuma execução nesta página corresponde à busca." : isDemo ? "Nenhuma execução de exemplo disponível." : ambiguousNotice ? "Nenhuma execução com início confiável nesta página do histórico." : "Ainda não há execuções observadas no histórico deste cliente."}</div>
+        : <section className="brand-admin-panel overflow-x-auto" aria-label="Histórico de execuções"><table className="w-full min-w-[44rem] border-collapse text-left text-sm"><thead className="border-b border-white/10 bg-[#202126] text-xs text-[#a8a7a5]"><tr><th className="px-4 py-3 font-medium">Execução</th><th className="px-4 py-3 font-medium">Estado</th><th className="px-4 py-3 font-medium">Início</th><th className="px-4 py-3 font-medium">Fim</th><th className="px-4 py-3 font-medium">Jobs</th><th className="px-4 py-3 font-medium">Evidência</th><th className="px-4 py-3 font-medium">Detalhe</th></tr></thead><tbody>{visible.map((run) => <tr key={run.id} className="border-b border-white/[.07] last:border-0 hover:bg-white/[.03]"><td className="px-4 py-3 font-medium text-[#f5f0e7]">{run.id}</td><td className="px-4 py-3">{runStatus(run, isDemo)}</td><td className="px-4 py-3 text-[#b9b6b1]">{formatDate(run.startedAt)}</td><td className="px-4 py-3 text-[#b9b6b1]">{formatDate(run.endedAt)}</td><td className="px-4 py-3">{run.jobCount}</td><td className="px-4 py-3 text-[#b9b6b1]">{isDemo ? "Exemplo" : run.evidence === "log_observed" ? "Log observado" : "Não confirmada"}</td><td className="px-4 py-3"><Link href={`/pipelines/runs/${encodeURIComponent(run.id)}?tenantId=${encodeURIComponent(tenant.id)}`} className="inline-flex items-center gap-1 font-medium text-[#ffb03f] hover:underline">Abrir <ArrowRight className="size-3.5" /></Link></td></tr>)}</tbody></table></section>}
+      {!isDemo && tenant && !error && !loading && <div className="flex items-center justify-between gap-3 text-xs text-[#b9b6b1]"><span>Página {pageIndex + 1} · até 20 execuções por página</span><div className="flex gap-2"><button type="button" disabled={pageIndex === 0} onClick={() => { setPage(null); setHistoryLoading(true); setPageIndex((index) => index - 1); }} className="inline-flex items-center gap-1 rounded-lg border border-white/15 px-3 py-2 disabled:opacity-40"><ChevronLeft className="size-3.5" />Anterior</button><button type="button" disabled={!page?.nextCursor} onClick={() => { if (!page?.nextCursor) return; setCursors((current) => [...current.slice(0, pageIndex + 1), page.nextCursor]); setPage(null); setHistoryLoading(true); setPageIndex((index) => index + 1); }} className="inline-flex items-center gap-1 rounded-lg border border-white/15 px-3 py-2 disabled:opacity-40">Próxima<ChevronRight className="size-3.5" /></button></div></div>}
+    </div>
+  </main>;
 }

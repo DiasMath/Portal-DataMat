@@ -5,6 +5,11 @@ export type RunView = PipelineRun;
 export type OverviewView = PipelineOverviewResponse;
 export type DemoFlowView = DemoFlowResponse;
 
+export function ambiguousRunNotice(count?: number): string | null {
+  if (!count || count < 1) return null;
+  return `${count} ${count === 1 ? "execução com início ambíguo omitida" : "execuções com inícios ambíguos omitidas"} do histórico; consulte os logs de origem.`;
+}
+
 export function formatDate(value?: string | null): string {
   if (!value) return "Não disponível";
   const date = new Date(value);

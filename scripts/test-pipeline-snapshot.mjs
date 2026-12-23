@@ -72,6 +72,23 @@ test("run não confirmada preserva incerteza", () => {
   assert.equal(result.runs[0].evidence, "ambiguous");
 });
 
+test("linha de início sem evidência de processo não confirma execução ativa", () => {
+  const payload = sample();
+  payload.runs[0].status = "running";
+  payload.runs[0].finishedAt = null;
+  payload.runs[0].jobs[0].status = "running";
+  payload.runs[0].jobs[0].finishedAt = null;
+  payload.runs[0].jobs[0].durationSeconds = null;
+  payload.runs[0].jobs[0].durationBasis = null;
+  payload.runs[0].jobs[0].extractionSeconds = null;
+  payload.runs[0].jobs[0].stages = [];
+  const result = normalizePipelineSnapshot(payload);
+  assert.equal(result.runs[0].status, "unknown");
+  assert.equal(result.runs[0].evidence, "ambiguous");
+  assert.equal(result.runs[0].jobs[0].status, "unknown");
+  assert.equal(result.runs[0].jobs[0].evidence, "ambiguous");
+});
+
 test("rejeita snapshot malformado e métricas impossíveis", () => {
   const payload = sample();
   payload.runs[0].jobs[0].durationSeconds = -1;

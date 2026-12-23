@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Check, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { ArrowLeft, Check, Plus, RotateCcw, Save, Trash2 } from "lucide-react";
 import {
   addEdge,
   Background,
@@ -21,11 +21,32 @@ import "@xyflow/react/dist/style.css";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import type { DemoFlowView } from "./model";
 import { pipelineNodeTypes, type PipelineDraftNode } from "./PipelineCanvasNode";
-import { pipelineEdgeTypes } from "./PipelineCanvasEdge";
+import { PipelineEdgeInsertContext, pipelineEdgeTypes } from "./PipelineCanvasEdge";
 import { PipelineNodeCatalog } from "./PipelineNodeCatalog";
 import { PipelineNodeInspector, createDraftData, validateDraftData, type DraftKind, type DraftNodeData } from "./PipelineNodeInspector";
 
 const edgeStyle = { stroke: "#8b929d", strokeWidth: 2.3 };
+const tenantId = "DEMO_ISOLADA";
+
+type FlowSummary = { id: string; tenantId: string; name: string; revision: number; updatedAt: string };
+type StoredFlow = FlowSummary & {
+  nodes: Array<{ id: string; kind: DraftKind; label: string; position: { x: number; y: number }; config: Record<string, string>; mappings: DraftNodeData["mappings"] }>;
+  edges: Array<{ id: string; source: string; target: string }>;
+};
+
+function readError(value: unknown, fallback: string): string {
+  if (value && typeof value === "object" && "error" in value && typeof value.error === "string") return value.error;
+  return fallback;
+}
+
+function toStoredPayload(name: string, nodes: PipelineDraftNode[], edges: Edge[]) {
+  return {
+    tenantId,
+    name: name.trim(),
+    nodes: nodes.map((node) => ({ id: node.id, kind: node.data.kind, label: node.data.label.trim(), position: node.position, config: node.data.config, mappings: node.data.mappings })),
+    edges: edges.map((edge) => ({ id: edge.id, source: edge.source, target: edge.target })),
+  };
+}
 
 function createEdge(source: string, target: string, id: string): Edge {
   return {
@@ -99,51 +120,102 @@ function EditorCanvas() {
   const [nodes, setNodes, onNodesChange] = useNodesState<PipelineDraftNode>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
   const [flowName, setFlowName] = useState("Flow");
+  const [flowId, setFlowId] = useState<string | null>(null);
+  const [revision, setRevision] = useState<number | null>(null);
+  const [flowList, setFlowList] = useState<FlowSummary[]>([]);
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [conflict, setConflict] = useState(false);
+  const [pendingSwitch, setPendingSwitch] = useState<string | "new" | "reset" | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [panel, setPanel] = useState<"catalog" | "inspector" | null>(null);
   const [newDraft, setNewDraft] = useState<DraftNodeData | null>(null);
+  const [editDraft, setEditDraft] = useState<DraftNodeData | null>(null);
+  const [editIssue, setEditIssue] = useState<string | null>(null);
   const [modalIssue, setModalIssue] = useState<string | null>(null);
+  const [insertEdgeId, setInsertEdgeId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [listReloadToken, setListReloadToken] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
-  const [reloadToken, setReloadToken] = useState(0);
   const { getNodes, setViewport } = useReactFlow<PipelineDraftNode, Edge>();
   const nodesInitialized = useNodesInitialized();
   const canvasRef = useRef<HTMLDivElement>(null);
+  const loadSequence = useRef(0);
+  const editVersion = useRef(0);
+  const savingNow = useRef(false);
+  const blankFlow = useRef(false);
+  const markDirty = useCallback(() => { editVersion.current += 1; setDirty(true); }, []);
+
+  const openFlow = useCallback(async (targetId: string | null) => {
+    const sequence = ++loadSequence.current;
+    setLoading(true);
+    setError(null);
+    setFeedback(null);
+    try {
+      if (targetId) {
+        const response = await fetch(`/api/pipelines/flows/${encodeURIComponent(targetId)}?tenantId=${tenantId}`, { cache: "no-store" });
+        const payload: { flow?: StoredFlow; error?: string } = await response.json();
+        if (!response.ok) throw new Error(readError(payload, `Não foi possível abrir o flow (HTTP ${response.status}).`));
+        const flow = payload.flow;
+        if (!flow || !Array.isArray(flow.nodes) || !Array.isArray(flow.edges)) throw new Error("Resposta inválida do flow salvo.");
+        if (sequence !== loadSequence.current) return;
+        setFlowName(flow.name);
+        setNodes(flow.nodes.map((node) => ({ id: node.id, type: "pipeline", position: node.position, data: { label: node.label, kind: node.kind, config: node.config, mappings: node.mappings } })));
+        setEdges(flow.edges.map((edge) => createEdge(edge.source, edge.target, edge.id)));
+        setFlowId(flow.id);
+        setRevision(flow.revision);
+        setFlowList((current) => current.map((entry) => entry.id === flow.id
+          ? { id: flow.id, tenantId: flow.tenantId, name: flow.name, revision: flow.revision, updatedAt: flow.updatedAt }
+          : entry));
+        blankFlow.current = false;
+      } else {
+        const response = await fetch("/api/pipelines/demo", { cache: "no-store" });
+        if (!response.ok) throw new Error(`Não foi possível carregar o modelo inicial (HTTP ${response.status}).`);
+        const data: DemoFlowView = await response.json();
+        if (data.mode !== "demo" || !data.flow || !Array.isArray(data.flow.nodes) || !Array.isArray(data.flow.edges)) throw new Error("Resposta inválida do modelo inicial.");
+        if (sequence !== loadSequence.current) return;
+        setFlowName(data.flow.name);
+        setNodes(data.flow.nodes.map((item, index) => ({ id: item.id, type: "pipeline", position: { x: 85 + index * 170, y: 210 }, data: exampleData(item.kind, item.label) })));
+        setEdges(data.flow.edges.map((item, index) => createEdge(item.source, item.target, "flow-edge-" + index)));
+        setFlowId(null);
+        setRevision(null);
+        blankFlow.current = false;
+      }
+      editVersion.current = 0;
+      setDirty(false);
+      setSelectedId(null);
+      setSelectedEdgeId(null);
+      setPanel(null);
+      setNewDraft(null);
+      setEditDraft(null);
+      setConflict(false);
+    } catch (cause) {
+      if (sequence === loadSequence.current) setError(cause instanceof Error ? cause.message : "Falha ao carregar o flow.");
+    } finally {
+      if (sequence === loadSequence.current) setLoading(false);
+    }
+  }, [setNodes, setEdges]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    async function load() {
-      setLoading(true);
-      setError(null);
-      setFeedback(null);
+    let active = true;
+    async function initialize() {
       try {
-        const response = await fetch("/api/pipelines/demo", { cache: "no-store", signal: controller.signal });
-        if (!response.ok) throw new Error("Não foi possível carregar o flow (HTTP " + response.status + ").");
-        const data: DemoFlowView = await response.json();
-        if (data.mode !== "demo" || !data.flow || !Array.isArray(data.flow.nodes) || !Array.isArray(data.flow.edges)) {
-          throw new Error("Resposta inválida do flow.");
-        }
-        setFlowName(data.flow.name);
-        setNodes(data.flow.nodes.map((item, index) => ({
-          id: item.id,
-          type: "pipeline",
-          position: { x: 85 + index * 170, y: 210 },
-          data: exampleData(item.kind, item.label),
-        })));
-        setEdges(data.flow.edges.map((item, index) => createEdge(item.source, item.target, "flow-edge-" + index)));
-        setSelectedId(null);
-        setPanel(null);
-        setNewDraft(null);
+        const response = await fetch(`/api/pipelines/flows?tenantId=${tenantId}`, { cache: "no-store" });
+        const payload: { flows?: FlowSummary[]; error?: string } = await response.json();
+        if (!response.ok) throw new Error(readError(payload, `Não foi possível listar os flows (HTTP ${response.status}).`));
+        if (!active) return;
+        const summaries = Array.isArray(payload.flows) ? payload.flows : [];
+        setFlowList(summaries);
+        await openFlow(summaries[0]?.id ?? null);
       } catch (cause) {
-        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Falha ao carregar o flow.");
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
+        if (active) { setError(cause instanceof Error ? cause.message : "Falha ao listar flows."); setLoading(false); }
       }
     }
-    void load();
-    return () => controller.abort();
-  }, [reloadToken, setNodes, setEdges]);
+    void initialize();
+    return () => { active = false; loadSequence.current += 1; };
+  }, [openFlow, listReloadToken]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -173,9 +245,9 @@ function EditorCanvas() {
     return () => { cancelAnimationFrame(frame); observer.disconnect(); };
   }, [getNodes, setViewport, nodesInitialized, nodes.length]);
 
-  const selected = useMemo(() => nodes.find((node) => node.id === selectedId) ?? null, [nodes, selectedId]);
   const onConnect = useCallback((connection: Connection) => {
     if (!connection.source || !connection.target) return;
+    if (edges.length >= 200) { setFeedback({ ok: false, text: "Limite de 200 ligações por flow." }); return; }
     if (createsCycle(edges, connection.source, connection.target)) {
       setFeedback({ ok: false, text: "Ligação recusada: o flow não pode conter ciclos." });
       return;
@@ -187,24 +259,36 @@ function EditorCanvas() {
     const edge = createEdge(connection.source, connection.target, "edge-" + crypto.randomUUID());
     setEdges((current) => addEdge({ ...edge, ...connection }, current));
     setFeedback(null);
-  }, [edges, setEdges]);
+    markDirty();
+  }, [edges, setEdges, markDirty]);
+
+  const selectedNode = nodes.find((node) => node.id === selectedId);
+  const editDirty = Boolean(editDraft && selectedNode && JSON.stringify(editDraft) !== JSON.stringify(selectedNode.data));
 
   const addNode = (data: DraftNodeData) => {
+    if (nodes.length >= 100) { setModalIssue("Limite de 100 etapas por flow."); return; }
+    if (nodes.length > 0 && edges.length >= 200) { setModalIssue("Limite de 200 ligações por flow."); return; }
     const id = "node-" + crypto.randomUUID();
-    const anchor = nodes.reduce<PipelineDraftNode | null>((rightmost, node) => !rightmost || node.position.x > rightmost.position.x ? node : rightmost, null);
-    const lastX = nodes.reduce((largest, node) => Math.max(largest, node.position.x), 0);
-    const node: PipelineDraftNode = {
-      id,
-      type: "pipeline",
-      position: { x: lastX + 170, y: anchor?.position.y ?? 210 },
-      data,
-    };
-    setNodes((current) => [...current, node]);
-    if (anchor) setEdges((current) => [...current, createEdge(anchor.id, id, "edge-" + crypto.randomUUID())]);
+    const insertion = edges.find((edge) => edge.id === insertEdgeId);
+    const target = insertion && nodes.find((node) => node.id === insertion.target);
+    if (insertion && target) {
+      const position = { ...target.position };
+      setNodes((current) => [...current.map((node) => node.position.x >= position.x ? { ...node, position: { ...node.position, x: node.position.x + 170 } } : node), { id, type: "pipeline", position, data }]);
+      setEdges((current) => [...current.filter((edge) => edge.id !== insertion.id), createEdge(insertion.source, id, "edge-" + crypto.randomUUID()), createEdge(id, insertion.target, "edge-" + crypto.randomUUID())]);
+    } else {
+      const anchor = nodes.reduce<PipelineDraftNode | null>((rightmost, node) => !rightmost || node.position.x > rightmost.position.x ? node : rightmost, null);
+      const lastX = nodes.reduce((largest, node) => Math.max(largest, node.position.x), 0);
+      setNodes((current) => [...current, { id, type: "pipeline", position: { x: lastX + 170, y: anchor?.position.y ?? 210 }, data }]);
+      if (anchor) setEdges((current) => [...current, createEdge(anchor.id, id, "edge-" + crypto.randomUUID())]);
+    }
     setSelectedId(id);
-    setPanel("inspector");
+    setSelectedEdgeId(null);
+    setPanel(null);
+    setEditDraft(null);
     setNewDraft(null);
+    setInsertEdgeId(null);
     setFeedback(null);
+    markDirty();
   };
 
   const startNewNode = (kind: DraftKind) => {
@@ -220,10 +304,16 @@ function EditorCanvas() {
     addNode(newDraft);
   };
 
-  const updateSelected = (data: DraftNodeData) => {
-    if (!selectedId) return;
-    setNodes((current) => current.map((node) => node.id === selectedId ? { ...node, data } : node));
+  const saveEdit = () => {
+    if (!selectedId || !editDraft) return;
+    const issue = validateDraftData(editDraft)[0];
+    if (issue) { setEditIssue(issue); return; }
+    setNodes((current) => current.map((node) => node.id === selectedId ? { ...node, data: editDraft } : node));
+    setPanel(null);
+    setEditDraft(null);
+    setEditIssue(null);
     setFeedback(null);
+    markDirty();
   };
 
   const deleteSelected = () => {
@@ -231,8 +321,10 @@ function EditorCanvas() {
     setNodes((current) => current.filter((node) => node.id !== selectedId));
     setEdges((current) => current.filter((edge) => edge.source !== selectedId && edge.target !== selectedId));
     setSelectedId(null);
+    setSelectedEdgeId(null);
     setPanel(null);
     setFeedback(null);
+    markDirty();
   };
 
   const validate = () => {
@@ -242,61 +334,157 @@ function EditorCanvas() {
     setFeedback({ ok: true, text: "Flow validado: " + nodes.length + " etapas e " + edges.length + " ligações. Rascunho local pronto para revisão." });
   };
 
+  const saveFlow = useCallback(async () => {
+    if (savingNow.current) return;
+    if (editDirty) { setFeedback({ ok: false, text: "Salve as alterações da etapa aberta antes de salvar o flow." }); return; }
+    if (flowName.trim().length < 2) { setFeedback({ ok: false, text: "Informe o nome do flow." }); return; }
+    const issue = nodes.length ? validateGraph(nodes, edges) : null;
+    if (issue) { setFeedback({ ok: false, text: issue }); return; }
+    if (flowId && revision == null) { setFeedback({ ok: false, text: "A revisão atual é desconhecida. Recarregue o flow antes de salvar." }); return; }
+    const savingVersion = editVersion.current;
+    savingNow.current = true;
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const response = await fetch(flowId ? `/api/pipelines/flows/${encodeURIComponent(flowId)}?tenantId=${tenantId}` : "/api/pipelines/flows", {
+        method: flowId ? "PUT" : "POST",
+        headers: { "Content-Type": "application/json", ...(flowId ? { "If-Match": `"rev-${revision}"` } : {}) },
+        body: JSON.stringify(toStoredPayload(flowName, nodes, edges)),
+      });
+      const payload: { flow?: StoredFlow; error?: string; currentRevision?: number } = await response.json();
+      if (response.status === 409) { setConflict(true); return; }
+      if (!response.ok || !payload.flow) throw new Error(readError(payload, `Não foi possível salvar (HTTP ${response.status}).`));
+      const flow = payload.flow;
+      setFlowId(flow.id);
+      setRevision(flow.revision);
+      blankFlow.current = false;
+      setFlowList((current) => [{ id: flow.id, tenantId: flow.tenantId, name: flow.name, revision: flow.revision, updatedAt: flow.updatedAt }, ...current.filter((entry) => entry.id !== flow.id)]);
+      if (editVersion.current === savingVersion) { setFlowName(flow.name); setDirty(false); }
+      setFeedback({ ok: true, text: editVersion.current === savingVersion ? `Flow salvo. Revisão ${flow.revision}.` : `Revisão ${flow.revision} salva; há alterações novas ainda não salvas.` });
+    } catch (cause) {
+      setFeedback({ ok: false, text: cause instanceof Error ? cause.message : "Falha ao salvar o flow." });
+    } finally {
+      savingNow.current = false;
+      setSaving(false);
+    }
+  }, [editDirty, flowName, nodes, edges, flowId, revision]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        if (!saving && !loading && !error) void saveFlow();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [saveFlow, saving, loading, error]);
+
+  const performSwitch = async (target: string | "new" | "reset") => {
+    setPendingSwitch(null);
+    if (target === "new" || (target === "reset" && !flowId && blankFlow.current)) {
+      loadSequence.current += 1;
+      blankFlow.current = true;
+      setFlowId(null); setRevision(null); setFlowName("Novo flow"); setNodes([]); setEdges([]);
+      setSelectedId(null); setSelectedEdgeId(null); setPanel(null); setNewDraft(null); setEditDraft(null);
+      editVersion.current = 0; setDirty(false); setError(null); setFeedback(null); setLoading(false);
+      return;
+    }
+    await openFlow(target === "reset" ? flowId : target);
+  };
+
+  const requestSwitch = (target: string | "new" | "reset") => {
+    if (savingNow.current) { setFeedback({ ok: false, text: "Aguarde o salvamento terminar antes de trocar de flow." }); return; }
+    if (dirty || editDirty) { setPendingSwitch(target); return; }
+    void performSwitch(target);
+  };
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-2 border-b border-white/10 bg-[#202126] px-3 py-2 md:px-4">
         <Link href="/pipelines" aria-label="Voltar a Pipelines" className="flex size-8 shrink-0 items-center justify-center rounded-lg text-[#b9b6b1] hover:bg-white/10 hover:text-[#f5f0e7]"><ArrowLeft className="size-4" /></Link>
         <div className="min-w-0">
           <p className="text-[.625rem] font-semibold uppercase tracking-[.13em] text-[#ffb03f]">EDITOR DE FLOWS</p>
-          <input aria-label="Nome do flow" value={flowName} onChange={(event) => setFlowName(event.target.value)} className="min-w-0 max-w-[15rem] border-0 bg-transparent p-0 text-sm font-semibold text-[#f5f0e7] outline-none focus:text-[#ffb03f]" />
+          <input aria-label="Nome do flow" value={flowName} onChange={(event) => { setFlowName(event.target.value); markDirty(); }} className="min-w-0 max-w-[15rem] border-0 bg-transparent p-0 text-sm font-semibold text-[#f5f0e7] outline-none focus:text-[#ffb03f]" />
         </div>
-        <span className="hidden rounded-full border border-white/10 px-2 py-0.5 text-[.6875rem] text-[#b9b6b1] sm:inline">Rascunho local</span>
+        <select aria-label="Abrir flow salvo" value={flowId ?? ""} onChange={(event) => { if (event.target.value) requestSwitch(event.target.value); }} className="max-w-[10rem] rounded-lg border border-white/15 bg-[#17181c] px-2 py-1.5 text-xs text-[#d2cec7] outline-none focus:border-[#ffb03f]">
+          <option value="">{flowId ? "Selecionar flow" : "Novo rascunho"}</option>
+          {flowList.map((flow) => <option key={flow.id} value={flow.id}>{flow.name}</option>)}
+        </select>
+        <button type="button" onClick={() => requestSwitch("new")} className="rounded-lg border border-white/15 px-2.5 py-1.5 text-xs text-[#d2cec7] hover:border-[#ffb03f]/50">Novo flow</button>
+        <span role="status" className="hidden rounded-full border border-white/10 px-2 py-0.5 text-[.6875rem] text-[#b9b6b1] sm:inline">{dirty || editDirty ? "Alterações não salvas" : flowId ? `Salvo · rev. ${revision}` : "Novo rascunho"}</span>
         <span className="hidden text-xs text-[#92918f] lg:inline">{nodes.length} etapas · {edges.length} ligações</span>
         <div className="ml-auto flex items-center gap-1.5">
           <button type="button" onClick={deleteSelected} disabled={!selectedId} aria-label="Excluir etapa selecionada" title="Excluir etapa selecionada" className="rounded-lg border border-white/15 p-1.5 text-[#b9b6b1] hover:text-[#ff9186] disabled:opacity-35"><Trash2 className="size-4" /></button>
           <button type="button" onClick={validate} disabled={loading || !!error} className="inline-flex items-center gap-1.5 rounded-lg bg-[#ffb03f] px-2.5 py-1.5 text-xs font-semibold text-[#242326] hover:bg-[#ffc16a] disabled:opacity-45"><Check className="size-4" />Validar</button>
-          <button type="button" onClick={() => setReloadToken((value) => value + 1)} aria-label="Recomeçar flow" title="Recomeçar flow" className="rounded-lg border border-white/15 p-1.5 text-[#b9b6b1] hover:text-[#f5f0e7]"><RotateCcw className="size-4" /></button>
+          <button type="button" onClick={() => void saveFlow()} disabled={saving || loading || !!error || (!dirty && !!flowId)} className="inline-flex items-center gap-1 rounded-lg border border-[#ffb03f]/50 px-2.5 py-1.5 text-xs font-semibold text-[#ffb03f] hover:bg-[#ffb03f]/10 disabled:opacity-40"><Save className="size-3.5" />{saving ? "Salvando..." : "Salvar flow"}</button>
+          <button type="button" onClick={() => requestSwitch("reset")} aria-label="Descartar alterações" title="Descartar alterações" className="rounded-lg border border-white/15 p-1.5 text-[#b9b6b1] hover:text-[#f5f0e7]"><RotateCcw className="size-4" /></button>
         </div>
       </header>
       <section className="relative min-h-0 flex-1 bg-[#18191d]" aria-label="Canvas do flow">
         <div ref={canvasRef} className="absolute inset-0">
           {loading ? <div className="h-full p-5" role="status" aria-label="Carregando flow"><div className="brand-skeleton h-full rounded-xl" /></div>
-            : error ? <div role="alert" className="p-5 text-sm text-[#ff9186]">{error}</div>
-            : <ReactFlow<PipelineDraftNode, Edge>
+            : error ? <div role="alert" className="m-5 max-w-md rounded-xl border border-[#ff9186]/30 bg-[#382321] p-4 text-sm text-[#ffd0ca]"><p>{error}</p><button type="button" onClick={() => setListReloadToken((value) => value + 1)} className="mt-3 rounded-lg border border-[#ff9186]/40 px-3 py-1.5 text-xs hover:bg-white/10">Tentar novamente</button></div>
+            : <PipelineEdgeInsertContext.Provider value={(edgeId) => { setInsertEdgeId(edgeId); setSelectedEdgeId(edgeId); setSelectedId(null); setEditDraft(null); setPanel("catalog"); }}><ReactFlow<PipelineDraftNode, Edge>
                 nodes={nodes}
                 edges={edges}
                 nodeTypes={pipelineNodeTypes}
                 edgeTypes={pipelineEdgeTypes}
                 onNodesChange={onNodesChange}
                 onEdgesChange={onEdgesChange}
+                onNodesDelete={markDirty}
+                onEdgesDelete={markDirty}
                 onConnect={onConnect}
-                onNodeClick={(_, node) => { setSelectedId(node.id); setPanel("inspector"); }}
-                onPaneClick={() => { setSelectedId(null); setPanel(null); }}
+                onNodeDragStop={markDirty}
+                onNodeClick={(_, node) => { setSelectedId(node.id); setSelectedEdgeId(null); setEditDraft({ ...node.data, config: { ...node.data.config }, mappings: node.data.mappings.map((row) => ({ ...row })) }); setEditIssue(null); setPanel("inspector"); }}
+                onEdgeClick={(_, edge) => { setSelectedEdgeId(edge.id); setSelectedId(null); setEditDraft(null); setPanel(null); }}
+                onPaneClick={() => { setSelectedId(null); setSelectedEdgeId(null); setEditDraft(null); setPanel(null); }}
                 connectionLineType={ConnectionLineType.Bezier}
                 connectionLineStyle={edgeStyle}
                 defaultEdgeOptions={{ type: "pipeline" }}
-              ><Background color="#393a43" gap={24} size={1} /><Controls showInteractive={false} /></ReactFlow>}
+              ><Background color="#393a43" gap={24} size={1} /><Controls showInteractive={false} /></ReactFlow></PipelineEdgeInsertContext.Provider>}
           {feedback && <div role={feedback.ok ? "status" : "alert"} className={"absolute bottom-4 left-4 z-20 max-w-md rounded-lg border px-3 py-2 text-xs shadow-xl " + (feedback.ok ? "border-[#8cd7ae]/40 bg-[#1d3028] text-[#b8e8cc]" : "border-[#ff9186]/40 bg-[#382321] text-[#ffd0ca]")}>{feedback.text}</div>}
         </div>
-        {panel && <button type="button" className="absolute inset-0 z-10 cursor-default" aria-label="Fechar painel lateral" onClick={() => setPanel(null)} />}
-        <button type="button" onClick={() => setPanel((current) => current === "catalog" ? null : "catalog")} aria-label="Adicionar etapa" title="Adicionar etapa" className="absolute right-4 top-4 z-30 flex size-11 items-center justify-center rounded-xl bg-[#ffb03f] text-[#242326] shadow-[0_7px_20px_rgba(0,0,0,0.32)] transition hover:bg-[#ffc16a]"><Plus className="size-5" /></button>
-        {panel && <aside className="absolute bottom-4 right-4 top-16 z-20 w-[min(20rem,calc(100vw-6rem))] overflow-hidden rounded-xl border border-white/15 bg-[#1f2025] shadow-[-14px_16px_45px_rgba(0,0,0,0.38)]" aria-label={panel === "catalog" ? "Adicionar elementos" : "Configurar etapa"}>
-          {panel === "catalog" ? <PipelineNodeCatalog onAdd={startNewNode} /> : <PipelineNodeInspector data={selected?.data ?? null} onChange={updateSelected} onClose={() => setPanel(null)} />}
+        {panel && <button type="button" className="absolute inset-0 z-10 cursor-default" aria-label="Fechar painel lateral" onClick={() => { setPanel(null); setEditDraft(null); setInsertEdgeId(null); }} />}
+        <button type="button" onClick={() => { if (editDirty) { setFeedback({ ok: false, text: "Salve ou cancele a edição da etapa antes de adicionar outra." }); return; } setEditDraft(null); setInsertEdgeId(selectedEdgeId); setPanel((current) => current === "catalog" ? null : "catalog"); }} aria-label="Adicionar etapa" title="Adicionar etapa" className="absolute right-4 top-4 z-30 flex size-11 items-center justify-center rounded-xl bg-[#ffb03f] text-[#242326] shadow-[0_7px_20px_rgba(0,0,0,0.32)] transition hover:bg-[#ffc16a]"><Plus className="size-5" /></button>
+        {panel && <aside className="absolute bottom-4 right-4 top-16 z-20 flex w-[min(20rem,calc(100vw-6rem))] flex-col overflow-hidden rounded-xl border border-white/15 bg-[#1f2025] shadow-[-14px_16px_45px_rgba(0,0,0,0.38)]" aria-label={panel === "catalog" ? "Adicionar elementos" : "Configurar etapa"}>
+          {panel === "catalog" ? <><div className="min-h-0 flex-1"><PipelineNodeCatalog onAdd={startNewNode} /></div>{insertEdgeId && <p className="border-t border-white/10 px-4 py-2 text-[.6875rem] text-[#ffb03f]">A nova etapa entrará nesta conexão.</p>}</> : <><div className="min-h-0 flex-1"><PipelineNodeInspector key={selectedId} data={editDraft} onChange={(data) => { setEditDraft(data); setEditIssue(null); }} onClose={() => { setPanel(null); setEditDraft(null); }} showVerify={false} /></div><div className="border-t border-white/10 p-3">{editIssue && <p role="alert" className="mb-2 text-xs text-[#ffb3aa]">{editIssue}</p>}<div className="flex gap-2"><button type="button" onClick={() => { setPanel(null); setEditDraft(null); }} className="rounded-lg border border-white/15 px-3 py-2 text-xs text-[#d2cec7]">Cancelar</button><button type="button" onClick={saveEdit} disabled={!editDirty} className="flex-1 rounded-lg bg-[#ffb03f] px-3 py-2 text-xs font-semibold text-[#242326] hover:bg-[#ffc16a] disabled:opacity-40">Salvar alterações</button></div></div></>}
         </aside>}
       </section>
-      <Dialog open={newDraft !== null} onOpenChange={(open) => { if (!open) { setNewDraft(null); setModalIssue(null); } }}>
+      <Dialog open={newDraft !== null} onOpenChange={(open) => { if (!open) { setNewDraft(null); setModalIssue(null); setInsertEdgeId(null); } }}>
         <DialogContent showCloseButton={false} className="flex h-[min(76vh,42rem)] w-[min(34rem,calc(100vw-2rem))] max-w-none flex-col gap-0 overflow-hidden border-white/15 bg-[#1e1f23] p-0 text-[#f5f0e7]">
           <DialogTitle className="sr-only">Configurar nova etapa</DialogTitle>
           <DialogDescription className="sr-only">Preencha os campos e salve para inserir a etapa no flow.</DialogDescription>
           <div className="min-h-0 flex-1">
-            <PipelineNodeInspector data={newDraft} onChange={(data) => { setNewDraft(data); setModalIssue(null); }} onClose={() => { setNewDraft(null); setModalIssue(null); }} />
+            <PipelineNodeInspector data={newDraft} onChange={(data) => { setNewDraft(data); setModalIssue(null); }} onClose={() => { setNewDraft(null); setModalIssue(null); setInsertEdgeId(null); }} showVerify={false} />
           </div>
           <div className="shrink-0 border-t border-white/10 bg-[#202126] px-4 py-3">
             {modalIssue && <p role="alert" className="mb-2 text-xs text-[#ffb3aa]">{modalIssue}</p>}
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => { setNewDraft(null); setModalIssue(null); }} className="rounded-lg border border-white/15 px-3 py-2 text-xs text-[#d2cec7] hover:bg-white/10">Cancelar</button>
+              <button type="button" onClick={() => { setNewDraft(null); setModalIssue(null); setInsertEdgeId(null); }} className="rounded-lg border border-white/15 px-3 py-2 text-xs text-[#d2cec7] hover:bg-white/10">Cancelar</button>
               <button type="button" onClick={saveNewNode} className="rounded-lg bg-[#ffb03f] px-3 py-2 text-xs font-semibold text-[#242326] hover:bg-[#ffc16a]">Salvar e adicionar</button>
             </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={pendingSwitch !== null} onOpenChange={(open) => { if (!open) setPendingSwitch(null); }}>
+        <DialogContent showCloseButton={false} className="max-w-md border-white/15 bg-[#202126] text-[#f5f0e7]">
+          <DialogTitle>Descartar alterações?</DialogTitle>
+          <DialogDescription className="text-sm text-[#b9b6b1]">As mudanças deste flow ainda não foram salvas. Você pode voltar para salvá-las antes de continuar.</DialogDescription>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setPendingSwitch(null)} className="rounded-lg border border-white/15 px-3 py-2 text-xs text-[#d2cec7]">Voltar ao editor</button>
+            <button type="button" onClick={() => { if (pendingSwitch) void performSwitch(pendingSwitch); }} className="rounded-lg bg-[#ffb03f] px-3 py-2 text-xs font-semibold text-[#242326]">Descartar e continuar</button>
+          </div>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={conflict} onOpenChange={setConflict}>
+        <DialogContent showCloseButton={false} className="max-w-md border-white/15 bg-[#202126] text-[#f5f0e7]">
+          <DialogTitle>Este flow mudou em outra sessão</DialogTitle>
+          <DialogDescription className="text-sm text-[#b9b6b1]">Sua edição foi mantida nesta tela, mas não substituiu a revisão mais recente. Recarregue o flow salvo para continuar a partir dela.</DialogDescription>
+          <div className="flex flex-wrap justify-end gap-2">
+            <button type="button" onClick={() => setConflict(false)} className="rounded-lg border border-white/15 px-3 py-2 text-xs text-[#d2cec7]">Continuar revisando</button>
+            <button type="button" onClick={() => { setConflict(false); setFlowId(null); setRevision(null); blankFlow.current = true; setFlowName((name) => `${name} (cópia)`); markDirty(); }} className="rounded-lg border border-[#ffb03f]/45 px-3 py-2 text-xs font-semibold text-[#ffb03f]">Criar cópia</button>
+            <button type="button" onClick={() => { setConflict(false); void openFlow(flowId); }} className="rounded-lg bg-[#ffb03f] px-3 py-2 text-xs font-semibold text-[#242326]">Recarregar revisão</button>
           </div>
         </DialogContent>
       </Dialog>

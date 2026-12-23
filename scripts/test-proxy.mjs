@@ -34,9 +34,25 @@ assert.equal(catalog.status, 401);
 const pipelineOverview = proxy(request("/api/pipelines/overview"));
 assert.equal(pipelineOverview.status, 401);
 
+const pipelineFlows = proxy(request("/api/pipelines/flows?tenantId=DEMO_ISOLADA"));
+assert.equal(pipelineFlows.status, 401);
+const pipelineFlowWrite = proxy(request("/api/pipelines/flows", {
+  method: "POST", headers: { origin: "https://example.org" },
+}));
+assert.equal(pipelineFlowWrite.status, 403);
+
 const pipelineAgent = proxy(request("/api/pipelines/agent/snapshot", { method: "POST" }));
 assert.equal(pipelineAgent.status, 200);
 assert.equal(pipelineAgent.headers.get("x-middleware-next"), "1");
+
+const queuePoll = proxy(request("/api/pipelines/agent/commands?tenantId=DEMO_ISOLADA"));
+assert.equal(queuePoll.status, 200);
+const commandId = `cmd-${"a".repeat(40)}`;
+assert.equal(proxy(request(`/api/pipelines/agent/commands/${commandId}/claim`, { method: "POST" })).status, 200);
+assert.equal(proxy(request(`/api/pipelines/agent/commands/${commandId}/events`, { method: "POST" })).status, 200);
+assert.equal(proxy(request("/api/pipelines/agent/commands/other/claim", { method: "POST" })).status, 401);
+assert.equal(proxy(request("/api/pipelines/commands", { method: "POST" })).status, 401);
+assert.equal(proxy(request(`/api/pipelines/agent/commands/${commandId}/events`, { method: "POST", headers: { origin: "https://evil.example" } })).status, 403);
 
 const pipelineAgentCrossOrigin = proxy(request("/api/pipelines/agent/snapshot", {
   method: "POST",
