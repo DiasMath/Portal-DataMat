@@ -45,6 +45,10 @@ SENSITIVE_VALUE = re.compile(
     r"(?:Bearer\s+\S+|eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{10,}|"
     r"[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|\b\d{11,14}\b)", re.I,
 )
+SENSITIVE_PARAM = re.compile(r"password|passwd|senha|secret|token|auth|credential|api.?key|private", re.I)
+SENSITIVE_INPUT_VALUE = re.compile(r"(?:Bearer\s+\S+|eyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{10,})", re.I)
+SAFE_FIELD = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]{0,79}\Z")
+SAFE_ENDPOINT = re.compile(r"[A-Za-z0-9_./~-]{1,200}\Z")
 
 
 class PreviewError(Exception):
@@ -146,8 +150,75 @@ def read_job_and_mapping(root: Path, tenant: str, job_name: str) -> tuple[Simple
     return job, mapping
 
 
+def _draft_job_and_mapping(root: Path, tenant: str, value: object, mode: str) -> tuple[SimpleNamespace, SimpleNamespace, dict[str, str], str]:
+    """Build a temporary API job from a closed, non-secret JSON contract."""
+    if not TENANT_ID.fullmatch(tenant) or not root.is_absolute() or root.is_symlink() or not (root / "core" / "datamat.py").is_file():
+        raise PreviewError("INVALID_ROOT")
+    if not isinstance(value, dict) or set(value) - {"jobName", "baseUrl", "endpointPath", "authKind", "paging", "dataPath", "params", "fields", "keyCols", "recordPath", "metaCols"}:
+        raise PreviewError("CONFIG_UNSUPPORTED")
+    name, base_url, endpoint, auth_kind = (value.get(key) for key in ("jobName", "baseUrl", "endpointPath", "authKind"))
+    if (not isinstance(name, str) or not 1 <= len(name) <= 100 or not isinstance(base_url, str)
+            or len(base_url) > 300 or not isinstance(endpoint, str) or not SAFE_ENDPOINT.fullmatch(endpoint)
+            or endpoint.startswith("/") or any(part in (".", "..") for part in endpoint.split("/"))
+            or auth_kind not in ("none", "oauth2_generic", "api_key")):
+        raise PreviewError("CONFIG_UNSUPPORTED")
+    paging = value.get("paging", {"mode": "none"})
+    if not isinstance(paging, dict) or set(paging) - {"mode", "pageParam", "sizeParam", "size", "startPage"} or paging.get("mode") not in ("page", "none"):
+        raise PreviewError("CONFIG_UNSUPPORTED")
+    if paging["mode"] == "page":
+        if (not isinstance(paging.get("pageParam"), str) or not SAFE_FIELD.fullmatch(paging["pageParam"])
+                or not isinstance(paging.get("sizeParam"), str) or not SAFE_FIELD.fullmatch(paging["sizeParam"])
+                or type(paging.get("size")) is not int or not 1 <= paging["size"] <= 100
+                or type(paging.get("startPage", 1)) is not int or not 0 <= paging.get("startPage", 1) <= 1000):
+            raise PreviewError("CONFIG_UNSUPPORTED")
+    data_path, record_path = value.get("dataPath"), value.get("recordPath")
+    if any(item is not None and (not isinstance(item, str) or not SAFE_FIELD.fullmatch(item)) for item in (data_path, record_path)):
+        raise PreviewError("CONFIG_UNSUPPORTED")
+    params = value.get("params", {})
+    if not isinstance(params, dict) or len(params) > 20:
+        raise PreviewError("CONFIG_UNSUPPORTED")
+    for key, param in params.items():
+        if (not isinstance(key, str) or not SAFE_FIELD.fullmatch(key) or SENSITIVE_PARAM.search(key)
+                or type(param) not in (str, int, float, bool)
+                or isinstance(param, float) and not math.isfinite(param)
+                or isinstance(param, str) and (len(param) > 100 or SENSITIVE_INPUT_VALUE.search(param))):
+            raise PreviewError("CONFIG_UNSUPPORTED")
+    fields, keys, meta = value.get("fields", []), value.get("keyCols", []), value.get("metaCols", [])
+    if not isinstance(fields, list) or len(fields) > MAX_COLUMNS or mode == "preview" and not fields:
+        raise PreviewError("MAPPING_UNAVAILABLE")
+    mapping_fields = {}
+    for field in fields:
+        if not isinstance(field, dict) or set(field) != {"source", "target"}:
+            raise PreviewError("CONFIG_UNSUPPORTED")
+        source, target = field["source"], field["target"]
+        if (not isinstance(source, str) or not SAFE_FIELD.fullmatch(source) or not isinstance(target, str)
+                or not SAFE_FIELD.fullmatch(target) or source in mapping_fields or target in mapping_fields.values()):
+            raise PreviewError("CONFIG_UNSUPPORTED")
+        mapping_fields[source] = target
+    if (not isinstance(keys, list) or len(keys) > 10 or any(not isinstance(key, str) or key not in mapping_fields.values() for key in keys)
+            or not isinstance(meta, list) or len(meta) > 20 or any(not isinstance(key, str) or not SAFE_FIELD.fullmatch(key) for key in meta)):
+        raise PreviewError("CONFIG_UNSUPPORTED")
+    job = SimpleNamespace(name=name, type="api", map_id="draft_preview", endpoint=endpoint,
+                          auth={"kind": auth_kind}, paging={"mode": paging["mode"],
+                          "page_param": paging.get("pageParam", "page"),
+                          "size_param": paging.get("sizeParam", "limit"),
+                          "size": paging.get("size", 20), "start_page": paging.get("startPage", 1)},
+                          data_path=data_path, params=params, enrich_by_id=False, min_rows=0)
+    mapping = SimpleNamespace(src_to_tgt=mapping_fields, key_cols=keys,
+                              record_path=record_path, meta_cols=meta,
+                              validation_rules={})
+    env = _load_env(root, tenant) if auth_kind != "none" else {}
+    if auth_kind != "none" and base_url.rstrip("/") != env.get("API_BASE_URL", "").rstrip("/"):
+        # Tenant credentials must never be sent to another allowlisted host.
+        raise PreviewError("AUTH_ORIGIN_DENIED")
+    return job, mapping, env, base_url
+
+
 def _load_env(root: Path, tenant: str) -> dict[str, str]:
     from dotenv import dotenv_values
+    tenant_dir = root / "tenants" / tenant
+    if any(path.is_symlink() for path in (root / "tenants", tenant_dir, tenant_dir / "config")):
+        raise PreviewError("ENV_UNAVAILABLE")
     env = {}
     for path in (root / ".env", root / "tenants" / tenant / "config" / ".env"):
         if path.is_symlink() or not path.is_file():
@@ -163,7 +234,9 @@ def _origin(base_url: str, allowed_hosts: str) -> tuple[str, str]:
     host = (parts.hostname or "").lower().rstrip(".")
     allowed = {item.strip().lower().rstrip(".") for item in allowed_hosts.split(",") if item.strip()}
     if (parts.scheme != "https" or not host or host not in allowed or parts.username or parts.password
-            or parts.query or parts.fragment or parts.port not in (None, 443)):
+            or parts.query or parts.fragment or parts.port not in (None, 443)
+            or "%" in base_url or "\\" in base_url
+            or any(segment in (".", "..") for segment in parts.path.split("/"))):
         raise PreviewError("ORIGIN_DENIED")
     try:
         ipaddress.ip_address(host)
@@ -447,14 +520,19 @@ def _sample(df, rows: int) -> tuple[list[dict], list[dict], bool]:
 
 
 def run_preview(root: Path, tenant: str, job_name: str, rows: int, mode: str, *,
-                transport=None, resolver=socket.getaddrinfo, clock=time.monotonic) -> dict:
+                transport=None, resolver=socket.getaddrinfo, clock=time.monotonic,
+                draft_config: dict | None = None) -> dict:
     if type(rows) is not int or not 1 <= rows <= 20 or mode not in ("probe", "preview"):
         raise PreviewError("INVALID_REQUEST")
     t0 = clock()
-    job, mapping = read_job_and_mapping(root, tenant, job_name)
-    _apply_runtime_params(job)
-    env = _load_env(root, tenant)
-    base_url = env.get("API_BASE_URL", "")
+    if draft_config is None:
+        job, mapping = read_job_and_mapping(root, tenant, job_name)
+        _apply_runtime_params(job)
+        env = _load_env(root, tenant)
+        base_url = env.get("API_BASE_URL", "")
+    else:
+        job, mapping, env, base_url = _draft_job_and_mapping(root, tenant, draft_config, mode)
+        job_name = job.name
     host, base_path = _origin(base_url, os.environ.get("PIPELINE_PREVIEW_ALLOWED_HOSTS", ""))
     endpoint = getattr(job, "endpoint", "")
     if not isinstance(endpoint, str) or not endpoint or endpoint.startswith("/") or "?" in endpoint or "#" in endpoint or "\\" in endpoint or any(part in (".", "..") for part in endpoint.split("/")):
@@ -532,13 +610,22 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Bounded local API preview")
     parser.add_argument("--root", required=True, type=Path)
     parser.add_argument("--tenant", required=True)
-    parser.add_argument("--job", required=True)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--job")
+    source.add_argument("--config-stdin", action="store_true")
     parser.add_argument("--rows", required=True, type=int)
     parser.add_argument("--mode", required=True, choices=("probe", "preview"))
     args = parser.parse_args()
     with open(os.devnull, "w", encoding="utf-8") as sink, contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
         try:
-            result = run_preview(args.root, args.tenant, args.job, args.rows, args.mode)
+            draft_config = None
+            if args.config_stdin:
+                payload = sys.stdin.buffer.read(16385)
+                if len(payload) > 16384:
+                    raise PreviewError("CONFIG_TOO_LARGE")
+                draft_config = json.loads(payload)
+            result = run_preview(args.root, args.tenant, args.job or "", args.rows, args.mode,
+                                 draft_config=draft_config)
         except PreviewError as exc:
             result = {"status": "error", "errorCode": exc.code}
         except Exception:

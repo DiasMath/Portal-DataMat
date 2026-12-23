@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import types
@@ -12,7 +13,8 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from local_api_preview import (PreviewError, SafeGet, _apply_runtime_params, _origin,
+from local_api_preview import (PreviewError, SafeGet, _apply_runtime_params,
+                               _draft_job_and_mapping, _origin,
                                _pinned_https_get, _sample,
                                read_job_and_mapping, run_preview)
 
@@ -89,6 +91,15 @@ class StaticConfigurationTests(unittest.TestCase):
             "date_param_end": "to", "date_format": "dd/mm/yyyy"})
         _apply_runtime_params(job, datetime(2026, 12, 20))
         self.assertEqual(job.params, {"fixed": 1, "from": "13/12/2026", "to": "20/12/2026"})
+
+    def test_tenant_auth_cannot_be_sent_to_another_allowed_host(self):
+        (self.root / "core").mkdir()
+        (self.root / "core" / "datamat.py").write_text("# fixture\n")
+        config = {"jobName": "New API", "baseUrl": "https://other.example.test/v3",
+                  "endpointPath": "items", "authKind": "api_key"}
+        with self.assertRaises(PreviewError) as context:
+            _draft_job_and_mapping(self.root, "TEST", config, "probe")
+        self.assertEqual(context.exception.code, "AUTH_ORIGIN_DENIED")
 
 
 class NetworkGuardTests(unittest.TestCase):
@@ -197,8 +208,13 @@ class WorkerTests(StaticConfigurationTests):
             def _make_request(self, url, params, _limiter):
                 return self._http_get(url, headers={}, params=params, timeout=3)
 
+            def extract_raw(self):
+                return self._make_request(self.full_endpoint_url, self.base_params, None).json()["data"]
+
         class FakeDataMat:
-            pass
+            def run_etl_job_extract_only(self, adapter, _job, mapping):
+                import pandas as pd
+                return pd.DataFrame(adapter.extract_raw()).rename(columns=mapping.src_to_tgt)
 
         api.APISourceAdapter = FakeAdapter
         datamat.DataMat = FakeDataMat
@@ -230,6 +246,52 @@ class WorkerTests(StaticConfigurationTests):
         self.assertEqual(rows[0], {"Id": 1, "Token": "[masked]", "Message": "[masked]"})
         self.assertTrue(truncated)
         self.assertEqual(len(columns), 3)
+
+    def test_new_api_draft_returns_mapped_dataframe_with_fake_http_only(self):
+        import importlib.util
+        if importlib.util.find_spec("dotenv") is None or importlib.util.find_spec("pandas") is None:
+            self.skipTest("Run integration test with the _PY virtualenv")
+        (self.root / "core").mkdir()
+        (self.root / "core" / "datamat.py").write_text("# fixture\n")
+        config = {"jobName": "New API", "baseUrl": "https://api.example.test/v3",
+                  "endpointPath": "items", "authKind": "none", "dataPath": "data",
+                  "fields": [{"source": "id", "target": "Id"}, {"source": "token", "target": "Token"}]}
+        payload = json.dumps({"data": [{"id": 1, "token": "private"}]}).encode()
+        transport = FakeSession(FakeResponse(payload))
+        with patch.dict("os.environ", {"PIPELINE_PREVIEW_ALLOWED_HOSTS": "api.example.test"}), \
+                patch.dict(sys.modules, self.fake_py_modules()):
+            result = run_preview(self.root, "TEST", "", 2, "preview", draft_config=config,
+                                 transport=transport, resolver=self.PUBLIC_DNS)
+        self.assertEqual(result["rows"], [{"Id": 1, "Token": "[masked]"}])
+        self.assertEqual(result["rowCount"], 1)
+        self.assertEqual(len(transport.calls), 1)
+
+    def test_new_api_draft_allows_name_and_email_query_filters_but_masks_cells(self):
+        import importlib.util
+        if importlib.util.find_spec("pandas") is None:
+            self.skipTest("Run integration test with the _PY virtualenv")
+        (self.root / "core").mkdir()
+        (self.root / "core" / "datamat.py").write_text("# fixture\n")
+        config = {"jobName": "New API", "baseUrl": "https://api.example.test/v3",
+                  "endpointPath": "items", "authKind": "none",
+                  "params": {"name": "Alice", "email": "alice@example.com"},
+                  "fields": [{"source": "name", "target": "Name"}, {"source": "email", "target": "Email"}]}
+        transport = FakeSession(FakeResponse(b'{"data":[{"name":"Alice","email":"alice@example.com"}]}'))
+        with patch.dict("os.environ", {"PIPELINE_PREVIEW_ALLOWED_HOSTS": "api.example.test"}), \
+                patch.dict(sys.modules, self.fake_py_modules()):
+            result = run_preview(self.root, "TEST", "", 1, "preview", draft_config=config,
+                                 transport=transport, resolver=self.PUBLIC_DNS)
+        self.assertEqual(result["rows"], [{"Name": "[masked]", "Email": "[masked]"}])
+        self.assertIn("name=Alice", transport.calls[0][2])
+        self.assertIn("email=alice%40example.com", transport.calls[0][2])
+
+    def test_oversized_stdin_returns_only_safe_error_code(self):
+        worker = Path(__file__).resolve().parents[1] / "local_api_preview.py"
+        result = subprocess.run([sys.executable, str(worker), "--root", str(self.root), "--tenant", "TEST",
+                                 "--config-stdin", "--rows", "1", "--mode", "probe"],
+                                input=b"x" * 16385, capture_output=True, timeout=10)
+        self.assertEqual(json.loads(result.stdout), {"status": "error", "errorCode": "CONFIG_TOO_LARGE"})
+        self.assertEqual(result.stderr, b"")
 
 
 class ActualMappingWithFakeHttpTests(unittest.TestCase):

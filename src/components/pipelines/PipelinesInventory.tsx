@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Database, Layers3, RefreshCcw, Search, Workflow } from "lucide-react";
 import { PipelinesCoverage, type CoverageView } from "./PipelinesCoverage";
 import { PipelinesDatabaseSchema } from "./PipelinesDatabaseSchema";
+import { PipelineJobPreview } from "./PipelineJobPreview";
 import { usePipelineTenant } from "./usePipelineTenant";
 
 type InventoryJob = {
@@ -71,6 +72,8 @@ export function PipelinesInventory() {
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<"jobs" | "mappings">("jobs");
   const [expandedMapping, setExpandedMapping] = useState<string | null>(null);
+  const [previewJobId, setPreviewJobId] = useState<string | null>(null);
+  const [localPreview, setLocalPreview] = useState<{ tenantId: string; enabled: boolean; allowedJobs: string[] } | null>(null);
   const [agentOnline, setAgentOnline] = useState<boolean | null>(null);
   const [storedCoverage, setCoverage] = useState<CoverageView | null>(null);
   const coverage = storedCoverage?.tenantId === tenantId ? storedCoverage : null;
@@ -132,6 +135,21 @@ export function PipelinesInventory() {
   }, [tenantId, inventoryEnabledIds, tenantsLoading, reload]);
 
   useEffect(() => {
+    if (!inventoryEnabledIds.includes(tenantId) || tenantsLoading) return;
+    const controller = new AbortController();
+    async function loadPreviewCapability() {
+      try {
+        const response = await fetch(`/api/pipelines/local-preview?tenantId=${encodeURIComponent(tenantId)}`, { cache: "no-store", signal: controller.signal });
+        const payload: { enabled?: boolean; allowedJobs?: string[] } = await response.json().catch(() => ({}));
+        if (!response.ok || !Array.isArray(payload.allowedJobs)) return;
+        if (!controller.signal.aborted) setLocalPreview({ tenantId, enabled: payload.enabled === true, allowedJobs: payload.allowedJobs });
+      } catch { /* A lista observada continua disponível sem a prévia local. */ }
+    }
+    void loadPreviewCapability();
+    return () => controller.abort();
+  }, [tenantId, inventoryEnabledIds, tenantsLoading]);
+
+  useEffect(() => {
     if (!inventoryEnabledIds.includes(tenantId) || tenantsLoading) { setCoverage(null); setCoverageLoading(false); setCoverageError(null); return; }
     const controller = new AbortController();
     async function loadCoverage() {
@@ -173,13 +191,14 @@ export function PipelinesInventory() {
   const normalizedQuery = query.trim().toLocaleLowerCase("pt-BR");
   const jobs = useMemo(() => (inventory?.jobs ?? []).filter((job) => matches([job.id, job.name, job.source, job.stgTable, job.mappingName], normalizedQuery)), [inventory, normalizedQuery]);
   const mappings = useMemo(() => (inventory?.mappings ?? []).filter((mapping) => matches([mapping.id, mapping.name, mapping.fieldCount, ...mapping.sourceFields, ...mapping.targetFields], normalizedQuery)), [inventory, normalizedQuery]);
+  const previewJobs = localPreview?.tenantId === tenantId && localPreview.enabled ? new Set(localPreview.allowedJobs) : new Set<string>();
   const visibleCount = tab === "jobs" ? jobs.length : mappings.length;
   const totalCount = tab === "jobs" ? inventory?.jobs.length ?? 0 : inventory?.mappings.length ?? 0;
 
   return <main className="brand-page min-h-[calc(100vh-4rem)] px-4 pb-6 pt-4 md:px-6">
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
       <div className="flex min-w-0 items-center gap-3"><span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-[#ffb03f]/10 text-[#ffb03f]"><Database className="size-4.5" aria-hidden="true" /></span><div><p className="text-[.625rem] font-semibold uppercase tracking-[.14em] text-[#ffb03f]">PIPELINES / INVENTÁRIO</p><h1 className="text-xl font-semibold tracking-tight text-[#f5f0e7]">Jobs e mappings</h1></div></div>
-      <div className="flex flex-wrap items-center gap-2"><label htmlFor="pipeline-inventory-tenant" className="text-xs text-[#b9b6b1]">Cliente</label><select id="pipeline-inventory-tenant" value={tenantId} disabled={tenantsLoading || !!tenantsError} onChange={(event) => { setTenantId(event.target.value); setQuery(""); setExpandedMapping(null); }} className="rounded-lg border border-white/15 bg-[#202126] px-3 py-2 text-xs text-[#f5f0e7] outline-none focus:border-[#ffb03f] disabled:opacity-50">{tenantsLoading && <option value="">Carregando clientes...</option>}{tenantIds.map((id) => <option key={id} value={id}>{id}</option>)}<option value={demoTenant}>Demonstração</option></select><button type="button" onClick={() => setReload((value) => value + 1)} disabled={loading || tenantsLoading || !inventoryEnabledIds.includes(tenantId)} aria-label="Atualizar inventário" title="Atualizar inventário" className="rounded-lg border border-white/15 p-2 text-[#b9b6b1] hover:border-[#ffb03f]/50 hover:text-[#ffb03f] disabled:opacity-40"><RefreshCcw className={`size-4 ${loading ? "animate-spin" : ""}`} /></button></div>
+      <div className="flex flex-wrap items-center gap-2"><label htmlFor="pipeline-inventory-tenant" className="text-xs text-[#b9b6b1]">Cliente</label><select id="pipeline-inventory-tenant" value={tenantId} disabled={tenantsLoading || !!tenantsError} onChange={(event) => { setTenantId(event.target.value); setQuery(""); setExpandedMapping(null); setPreviewJobId(null); }} className="rounded-lg border border-white/15 bg-[#202126] px-3 py-2 text-xs text-[#f5f0e7] outline-none focus:border-[#ffb03f] disabled:opacity-50">{tenantsLoading && <option value="">Carregando clientes...</option>}{tenantIds.map((id) => <option key={id} value={id}>{id}</option>)}<option value={demoTenant}>Demonstração</option></select><button type="button" onClick={() => setReload((value) => value + 1)} disabled={loading || tenantsLoading || !inventoryEnabledIds.includes(tenantId)} aria-label="Atualizar inventário" title="Atualizar inventário" className="rounded-lg border border-white/15 p-2 text-[#b9b6b1] hover:border-[#ffb03f]/50 hover:text-[#ffb03f] disabled:opacity-40"><RefreshCcw className={`size-4 ${loading ? "animate-spin" : ""}`} /></button></div>
     </div>
 
     {!tenantsLoading && !tenantsError && tenantId !== demoTenant && <div className="mt-4"><PipelinesDatabaseSchema tenantId={tenantId} /></div>}
@@ -198,7 +217,7 @@ export function PipelinesInventory() {
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[.6875rem] text-[#aaa8a3]"><span>{visibleCount} de {totalCount} {tab === "jobs" ? "jobs" : "mappings"}</span><span>Capturado {stamp(inventory.capturedAt)} · recebido {stamp(inventory.receivedAt)}</span></div>
               <section className="mt-2 overflow-hidden rounded-xl border border-white/10 bg-[#202126]" aria-label={tab === "jobs" ? "Lista de jobs" : "Lista de mappings"}>
                 {visibleCount === 0 ? <div className="p-8 text-center"><Layers3 className="mx-auto size-6 text-[#92918f]" /><p className="mt-2 text-sm font-medium">{normalizedQuery ? "Nenhum resultado para esta busca" : `Nenhum ${tab === "jobs" ? "job" : "mapping"} no inventário`}</p><p className="mt-1 text-xs text-[#aaa8a3]">{normalizedQuery ? "Tente outro nome, tabela ou campo." : "A lista será preenchida após a próxima captura do agente."}</p></div>
-                  : tab === "jobs" ? <div className="max-h-[calc(100vh-17rem)] min-h-0 overflow-auto"><table className="w-full min-w-[43rem] border-collapse text-left text-xs"><thead className="sticky top-0 z-10 bg-[#292a30] text-[#aaa8a3]"><tr><th className="px-4 py-3 font-semibold">Job</th><th className="px-4 py-3 font-semibold">Tipo</th><th className="px-4 py-3 font-semibold">Tabela STG</th><th className="px-4 py-3 font-semibold">Mapping</th></tr></thead><tbody>{jobs.map((job) => <tr key={job.id} className="border-t border-white/[.07] hover:bg-white/[.035]"><td className="max-w-[22rem] px-4 py-3"><span className="block truncate font-semibold text-[#f5f0e7]" title={job.name}>{job.name}</span><span className="block truncate text-[.625rem] text-[#92918f]" title={job.id}>{job.id}</span></td><td className="max-w-[14rem] truncate px-4 py-3 text-[#d2cec7]" title={job.source ?? undefined}>{job.source || "—"}</td><td className="max-w-[14rem] truncate px-4 py-3 font-mono text-[#d2cec7]" title={job.stgTable ?? undefined}>{job.stgTable || "—"}</td><td className="max-w-[14rem] truncate px-4 py-3 text-[#d2cec7]" title={job.mappingName ?? undefined}>{job.mappingName || "—"}</td></tr>)}</tbody></table></div>
+                  : tab === "jobs" ? <div className="max-h-[calc(100vh-17rem)] min-h-0 overflow-auto"><table className="w-full min-w-[43rem] border-collapse text-left text-xs"><thead className="sticky top-0 z-10 bg-[#292a30] text-[#aaa8a3]"><tr><th className="px-4 py-3 font-semibold">Job</th><th className="px-4 py-3 font-semibold">Tipo</th><th className="px-4 py-3 font-semibold">Tabela STG</th><th className="px-4 py-3 font-semibold">Mapping</th><th className="px-4 py-3 font-semibold">Teste local</th></tr></thead><tbody>{jobs.map((job) => <Fragment key={job.id}><tr className="border-t border-white/[.07] hover:bg-white/[.035]"><td className="max-w-[22rem] px-4 py-3"><span className="block truncate font-semibold text-[#f5f0e7]" title={job.name}>{job.name}</span><span className="block truncate text-[.625rem] text-[#92918f]" title={job.id}>{job.id}</span></td><td className="max-w-[14rem] truncate px-4 py-3 text-[#d2cec7]" title={job.source ?? undefined}>{job.source || "—"}</td><td className="max-w-[14rem] truncate px-4 py-3 font-mono text-[#d2cec7]" title={job.stgTable ?? undefined}>{job.stgTable || "—"}</td><td className="max-w-[14rem] truncate px-4 py-3 text-[#d2cec7]" title={job.mappingName ?? undefined}>{job.mappingName || "—"}</td><td className="px-4 py-3">{previewJobs.has(job.name) ? <button type="button" aria-expanded={previewJobId === job.id} onClick={() => setPreviewJobId((current) => current === job.id ? null : job.id)} className="whitespace-nowrap rounded-lg border border-[#ffb03f]/40 px-2.5 py-1.5 font-semibold text-[#ffcb7f] hover:bg-[#ffb03f]/10">{previewJobId === job.id ? "Fechar prévia" : "Testar API"}</button> : <span className="text-[#777672]" title="Prévia local não habilitada para este job">—</span>}</td></tr>{previewJobId === job.id && previewJobs.has(job.name) && <tr className="border-t border-white/10 bg-[#1a1b20]"><td colSpan={5} className="px-4 py-4"><div className="mx-auto max-w-5xl"><PipelineJobPreview key={`${tenantId}:${job.id}`} tenantId={tenantId} jobName={job.name} /></div></td></tr>}</Fragment>)}</tbody></table></div>
                     : <div className="max-h-[calc(100vh-17rem)] min-h-0 overflow-y-auto"><ul className="divide-y divide-white/[.07]">{mappings.map((mapping) => <li key={mapping.id}><button type="button" aria-expanded={expandedMapping === mapping.id} onClick={() => setExpandedMapping((current) => current === mapping.id ? null : mapping.id)} className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-white/[.035]"><span className="min-w-0"><span className="block truncate text-xs font-semibold text-[#f5f0e7]" title={mapping.name}>{mapping.name}</span><span className="block truncate text-[.625rem] text-[#92918f]" title={mapping.id}>{mapping.id}</span></span><span className="shrink-0 text-[.6875rem] text-[#b9b6b1]">{mapping.fieldCount} campos · {expandedMapping === mapping.id ? "Recolher" : "Ver campos"}</span></button>{expandedMapping === mapping.id && <div className="grid gap-3 border-t border-white/[.07] bg-[#1a1b20] px-4 py-4 sm:grid-cols-2"><div><p className="mb-2 text-[.625rem] font-semibold uppercase tracking-[.12em] text-[#ffb03f]">Origem</p><div className="flex max-h-40 flex-wrap gap-1.5 overflow-y-auto">{mapping.sourceFields.length ? mapping.sourceFields.map((field) => <code key={field} className="rounded border border-white/10 bg-white/[.04] px-2 py-1 text-[.6875rem] text-[#d2cec7]">{field}</code>) : <span className="text-xs text-[#92918f]">Nenhum campo informado</span>}</div></div><div><p className="mb-2 text-[.625rem] font-semibold uppercase tracking-[.12em] text-[#ffb03f]">Destino</p><div className="flex max-h-40 flex-wrap gap-1.5 overflow-y-auto">{mapping.targetFields.length ? mapping.targetFields.map((field) => <code key={field} className="rounded border border-white/10 bg-white/[.04] px-2 py-1 text-[.6875rem] text-[#d2cec7]">{field}</code>) : <span className="text-xs text-[#92918f]">Nenhum campo informado</span>}</div></div></div>}</li>)}</ul></div>}
               </section>
             </>}
