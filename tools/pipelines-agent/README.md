@@ -60,6 +60,16 @@ O heartbeat comprova apenas que a ponte está ativa, **não** que ETL, procedure
 
 No modo `monitor.py --once`, falha de leitura ou envio retorna código `2` ao Agendador. Código zero indica apenas que a rodada de observação terminou, não que o ETL foi bem-sucedido. No modo contínuo, falha transitória preserva cursor e tenta novamente no próximo poll.
 
+### Tarefa Agendada: plano sem instalação
+
+`scheduled_monitor.py` é um wrapper de uma única rodada para o `monitor.py --once`, sem executar o ETL. Ele exige log existente **dentro de `SourceRoot/logs` após resolver links**, tenant válido (até 64 caracteres, começando por letra ou número) e caminhos absolutos distintos para cursor, snapshot, trava e status **fora do checkout `_PY`**. Usa trava não bloqueante de arquivo para impedir duas instâncias; o planejador Windows também define `MultipleInstances=IgnoreNew`. O status local contém somente tenant, horário, categoria e código (`0` observação concluída, `2` falha/incerto, `3` ocupado), sem linhas de log, URL ou chave. Saídas do subprocesso são descartadas. Uma falha do wrapper não confirma falha da carga.
+
+`Plan-MonitorTask.ps1` somente valida caminhos e imprime um plano JSON; não chama `Register-ScheduledTask`, `schtasks` nem inicia processo. Exemplo em ambiente de teste, com caminhos próprios:
+
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Plan-MonitorTask.ps1 -PythonExe C:\Python313\python.exe -SourceRoot D:\DATAMAT\_PY -LogPath D:\DATAMAT\_PY\logs\LOJAJUNTOS.log -Tenant LOJAJUNTOS -StatePath C:\datamat-agent\cursor.json -OutputPath C:\datamat-agent\snapshot.json -LockPath C:\datamat-agent\monitor.lock -StatusPath C:\datamat-agent\status.json -EveryMinutes 5
+
+Para um envio futuro, `-Send` inclui apenas a flag `--send` no plano. `PIPELINE_AGENT_URL` e `PIPELINE_AGENT_KEY` devem estar previamente disponíveis no ambiente protegido da conta da tarefa; o planejador não grava credenciais em XML, linha de comando, arquivo ou variáveis persistentes. Sem esses valores, o wrapper bloqueia o envio. Antes de instalar uma tarefa real, revisar conta dedicada, ACL da pasta de estado, disponibilidade do ambiente secreto, intervalo e política de execução. **Nenhuma tarefa foi criada ou iniciada nesta etapa.** Testes usam log sintético temporário e exercitam o plano PowerShell sem registrar tarefa.
+
 Teste: `python -m unittest discover -s tests -v` cobre rotação atravessando arquivo, retomada por cursor persistido, heartbeat, tentativa de envio após falha e interrupção em truncamento sem segmento. Leitura real em 22/12/2026: dois segmentos, 99.928 linhas, 9,02 s para reconstrução inicial e 0,05–0,07 s por poll sem novas linhas; a run das 19h ainda aparecia em andamento no log às 21h06. Esses testes não enviaram dados a produção nem executaram carga.
 
 ### Diagnóstico local sem rede

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Database, Layers3, RefreshCcw, Search, Workflow } from "lucide-react";
+import { PipelinesCoverage, type CoverageView } from "./PipelinesCoverage";
 
 type InventoryJob = {
   id: string;
@@ -45,6 +46,13 @@ function inventoryValid(value: unknown, tenantId: string): value is Inventory {
   return item.tenantId === tenantId && ["available", "stale", "unavailable"].includes(item.status ?? "") && Array.isArray(item.jobs) && Array.isArray(item.mappings);
 }
 
+function coverageValid(value: unknown, tenantId: string): value is CoverageView {
+  if (!value || typeof value !== "object") return false;
+  const item = value as Partial<CoverageView>;
+  if (item.tenantId !== tenantId || !["unknown", "no_snapshot", "available", "ambiguous"].includes(item.status ?? "") || !item.counts || !Array.isArray(item.jobs)) return false;
+  return [item.counts.catalogJobs, item.counts.matched, item.counts.notObserved, item.counts.ambiguous, item.counts.unlistedObserved].every((count) => Number.isSafeInteger(count) && count >= 0);
+}
+
 export function PipelinesInventory() {
   const [tenantId, setTenantId] = useState("");
   const [tenantIds, setTenantIds] = useState<string[]>([]);
@@ -59,6 +67,10 @@ export function PipelinesInventory() {
   const [tab, setTab] = useState<"jobs" | "mappings">("jobs");
   const [expandedMapping, setExpandedMapping] = useState<string | null>(null);
   const [agentOnline, setAgentOnline] = useState<boolean | null>(null);
+  const [coverage, setCoverage] = useState<CoverageView | null>(null);
+  const [coverageLoading, setCoverageLoading] = useState(false);
+  const [coverageError, setCoverageError] = useState<string | null>(null);
+  const [coverageReload, setCoverageReload] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -107,6 +119,29 @@ export function PipelinesInventory() {
   }, [tenantId, tenantIds, tenantsLoading, reload]);
 
   useEffect(() => {
+    if (!tenantIds.includes(tenantId) || tenantsLoading) { setCoverage(null); setCoverageLoading(false); setCoverageError(null); return; }
+    const controller = new AbortController();
+    async function loadCoverage() {
+      setCoverage(null);
+      setCoverageLoading(true);
+      setCoverageError(null);
+      try {
+        const response = await fetch(`/api/pipelines/coverage?tenantId=${encodeURIComponent(tenantId)}`, { cache: "no-store", signal: controller.signal });
+        const payload: CoverageView | { error?: string } = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error("error" in payload && payload.error ? payload.error : `Não foi possível carregar a cobertura (HTTP ${response.status}).`);
+        if (!coverageValid(payload, tenantId)) throw new Error("Resposta inválida da cobertura.");
+        if (!controller.signal.aborted) setCoverage(payload);
+      } catch (cause) {
+        if (!controller.signal.aborted) setCoverageError(cause instanceof Error ? cause.message : "Falha ao carregar a cobertura.");
+      } finally {
+        if (!controller.signal.aborted) setCoverageLoading(false);
+      }
+    }
+    void loadCoverage();
+    return () => controller.abort();
+  }, [tenantId, tenantIds, tenantsLoading, reload, coverageReload]);
+
+  useEffect(() => {
     if (!tenantIds.includes(tenantId) || tenantsLoading) { setAgentOnline(null); return; }
     const controller = new AbortController();
     async function loadAgent() {
@@ -133,6 +168,8 @@ export function PipelinesInventory() {
       <div className="flex min-w-0 items-center gap-3"><span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-[#ffb03f]/10 text-[#ffb03f]"><Database className="size-4.5" aria-hidden="true" /></span><div><p className="text-[.625rem] font-semibold uppercase tracking-[.14em] text-[#ffb03f]">PIPELINES / INVENTÁRIO</p><h1 className="text-xl font-semibold tracking-tight text-[#f5f0e7]">Jobs e mappings</h1></div></div>
       <div className="flex flex-wrap items-center gap-2"><label htmlFor="pipeline-inventory-tenant" className="text-xs text-[#b9b6b1]">Cliente</label><select id="pipeline-inventory-tenant" value={tenantId} disabled={tenantsLoading || !!tenantsError} onChange={(event) => { setTenantId(event.target.value); setQuery(""); setExpandedMapping(null); }} className="rounded-lg border border-white/15 bg-[#202126] px-3 py-2 text-xs text-[#f5f0e7] outline-none focus:border-[#ffb03f] disabled:opacity-50">{tenantsLoading && <option value="">Carregando clientes...</option>}{tenantIds.map((id) => <option key={id} value={id}>{id}</option>)}<option value={demoTenant}>Demonstração</option></select><button type="button" onClick={() => setReload((value) => value + 1)} disabled={loading || tenantsLoading || !tenantIds.includes(tenantId)} aria-label="Atualizar inventário" title="Atualizar inventário" className="rounded-lg border border-white/15 p-2 text-[#b9b6b1] hover:border-[#ffb03f]/50 hover:text-[#ffb03f] disabled:opacity-40"><RefreshCcw className={`size-4 ${loading ? "animate-spin" : ""}`} /></button></div>
     </div>
+
+    {!tenantsLoading && !tenantsError && tenantIds.includes(tenantId) && <PipelinesCoverage coverage={coverage} loading={coverageLoading} error={coverageError} onRetry={() => setCoverageReload((value) => value + 1)} />}
 
     {tenantsLoading ? <div role="status" aria-label="Carregando clientes" className="mt-5 space-y-3"><div className="brand-skeleton h-14 rounded-xl" /><div className="brand-skeleton h-80 rounded-xl" /></div>
       : tenantsError ? <section role="alert" className="mt-5 max-w-xl rounded-xl border border-[#ff9186]/30 bg-[#382321] p-5"><h2 className="text-sm font-semibold text-[#ffd0ca]">Falha ao listar clientes</h2><p className="mt-2 text-sm text-[#ffd0ca]/80">{tenantsError}</p><button type="button" onClick={() => setTenantsReload((value) => value + 1)} className="mt-4 rounded-lg border border-[#ff9186]/40 px-3 py-2 text-xs text-[#ffd0ca] hover:bg-white/5">Tentar novamente</button></section>

@@ -13,6 +13,7 @@ const tenantId = "LOJAJUNTOS";
 const key = "i".repeat(32);
 const base = "http://localhost:3499";
 const ref = db.collection("pipelineInventories").doc(tenantId);
+const snapshotRef = db.collection("pipelineAgentSnapshots").doc(tenantId);
 const email = `inventory-${Date.now()}@example.test`;
 let uid = null;
 let cookie = null;
@@ -64,11 +65,26 @@ try {
   assert.equal(listed.data.status, "available");
   assert.equal(listed.data.jobs[0].source, "API");
   assert.equal((await call(view.replace(tenantId, "UNKNOWN"))).status, 403);
+  if ((process.env.PIPELINE_AGENT_TENANTS ?? "").split(",").includes(tenantId)) {
+    const coveragePath = `/api/pipelines/coverage?tenantId=${tenantId}`;
+    const noSnapshot = await call(coveragePath);
+    assert.equal(noSnapshot.status, 200);
+    assert.equal(noSnapshot.data.status, "no_snapshot");
+    await snapshotRef.set({ tenantId, receivedAt: new Date().toISOString(), lastRun: { tenantId, jobs: [{ name: "Pedidos" }, { name: "Nome externo sensível" }] } });
+    const coverage = await call(coveragePath);
+    assert.equal(coverage.status, 200);
+    assert.equal(coverage.data.status, "available");
+    assert.equal(coverage.data.counts.matched, 1);
+    assert.equal(coverage.data.counts.unlistedObserved, 1);
+    assert.equal(JSON.stringify(coverage.data).includes("Nome externo sensível"), false);
+  }
   await db.collection("users").doc(uid).update({ role: "user" });
   assert.equal((await call(view)).status, 403);
+  assert.ok([401, 403].includes((await call(`/api/pipelines/coverage?tenantId=${tenantId}`)).status));
   console.log("Inventário HTTP: chave/tenant, validação, replay, GET privado e revogação validados nos Emulators.");
 } finally {
   await ref.delete();
+  await snapshotRef.delete();
   if (uid) {
     await db.collection("users").doc(uid).delete();
     await auth.deleteUser(uid).catch(() => {});
