@@ -49,6 +49,8 @@ test("chave dedicada exige tenant permitido e comparação segura", () => {
   const key = "s".repeat(32);
   assert.equal(schemaAgentKey("LOJAJUNTOS", JSON.stringify({ LOJAJUNTOS: key })), key);
   assert.equal(schemaAgentKey("OTHER", JSON.stringify({ LOJAJUNTOS: key })), null);
+  assert.equal(schemaAgentKey("LOJAJUNTOS", JSON.stringify({ LOJAJUNTOS: key, OTHER: key })), null);
+  assert.equal(schemaAgentKey("OTHER", JSON.stringify({ LOJAJUNTOS: key, OTHER: key })), null);
   assert.equal(schemaAuthorized(`Bearer ${key}`, key), true);
   assert.equal(schemaAuthorized(`Bearer ${"x".repeat(32)}`, key), false);
 });

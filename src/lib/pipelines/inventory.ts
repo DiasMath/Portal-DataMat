@@ -40,7 +40,9 @@ export function inventoryKey(tenantId: string, configured = process.env.PIPELINE
     const parsed = JSON.parse(configured);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
     const key = (parsed as Record<string, unknown>)[tenantId];
-    return typeof key === "string" && key.length >= 32 ? key : null;
+    if (typeof key !== "string" || key.length < 32) return null;
+    if (Object.entries(parsed).some(([otherTenant, otherKey]) => otherTenant !== tenantId && otherKey === key)) return null;
+    return key;
   } catch { return null; }
 }
 export function inventoryAuthorized(received: string | null, expected: string): boolean {

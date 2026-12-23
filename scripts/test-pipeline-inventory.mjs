@@ -40,6 +40,9 @@ test("chave e allowlist são dedicadas por tenant", () => {
   const keys = JSON.stringify({ LOJAJUNTOS: "x".repeat(32), OTHER: "y".repeat(32) });
   assert.equal(inventoryKey("LOJAJUNTOS", keys), "x".repeat(32));
   assert.equal(inventoryKey("UNKNOWN", keys), null);
+  const duplicated = JSON.stringify({ LOJAJUNTOS: "x".repeat(32), OTHER: "x".repeat(32) });
+  assert.equal(inventoryKey("LOJAJUNTOS", duplicated), null);
+  assert.equal(inventoryKey("OTHER", duplicated), null);
   assert.equal(inventoryAuthorized(`Bearer ${"x".repeat(32)}`, "x".repeat(32)), true);
   assert.equal(inventoryAuthorized(`Bearer ${"y".repeat(32)}`, "x".repeat(32)), false);
   assert.deepEqual([...inventoryAllowedTenants("LOJAJUNTOS,OTHER")], ["LOJAJUNTOS", "OTHER"]);

@@ -70,7 +70,9 @@ export function schemaAgentKey(tenantId: string, configured = process.env.PIPELI
     const parsed = JSON.parse(configured);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
     const value = (parsed as Record<string, unknown>)[tenantId];
-    return typeof value === "string" && value.length >= 32 ? value : null;
+    if (typeof value !== "string" || value.length < 32) return null;
+    if (Object.entries(parsed).some(([otherTenant, otherKey]) => otherTenant !== tenantId && otherKey === value)) return null;
+    return value;
   } catch { return null; }
 }
 export function schemaAuthorized(received: string | null, expected: string): boolean {
