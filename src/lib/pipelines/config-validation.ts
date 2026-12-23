@@ -1,0 +1,80 @@
+import { normalizeFlowDraft } from "./flow-draft";
+import type { ConfigDraft, ConfigDraftKind } from "./config-draft";
+import type { PipelineInventory } from "./inventory";
+
+export type ValidationStatus = "valid_draft" | "unverified_database" | "missing_reference" | "invalid_draft";
+export type ValidationIssueCode = "duplicate_name" | "source_ref_missing" | "mapping_ref_missing" | "table_mismatch" | "mapping_fields_mismatch" | "flow_invalid";
+export type ValidationItem = { id: string; kind: ConfigDraftKind | "flow"; name: string; status: ValidationStatus; databaseVerified: false; issues: Array<{ code: ValidationIssueCode; message: string }> };
+export type ValidationView = { tenantId: string; summary: { validDraft: number; unverifiedDatabase: number; missingReference: number; invalidDraft: number }; items: ValidationItem[] };
+export type FlowCandidate = { id: string; tenantId: string; name: string; nodes: unknown; edges: unknown };
+
+function key(value: string): string { return value.trim().normalize("NFKC").toLocaleLowerCase("pt-BR"); }
+function issue(code: ValidationIssueCode): ValidationItem["issues"][number] {
+  const messages: Record<ValidationIssueCode, string> = {
+    duplicate_name: "Há outro rascunho deste tipo com o mesmo nome.",
+    source_ref_missing: "A fonte referenciada pelo job não foi encontrada nos rascunhos.",
+    mapping_ref_missing: "O mapping referenciado pelo job não foi encontrado nos rascunhos ou inventário.",
+    table_mismatch: "A tabela STG do rascunho difere do inventário observado; confirme antes de usar.",
+    mapping_fields_mismatch: "Os campos de destino diferem do inventário observado; confirme antes de usar.",
+    flow_invalid: "O grafo salvo não passou na validação de etapas e ligações.",
+  };
+  return { code, message: messages[code] };
+}
+function countByName(items: Array<{ name: string }>): Map<string, number> {
+  const counts = new Map<string, number>();
+  items.forEach((item) => counts.set(key(item.name), (counts.get(key(item.name)) ?? 0) + 1));
+  return counts;
+}
+
+export function validateConfigDrafts(tenantId: string, drafts: ConfigDraft[], flows: FlowCandidate[], inventory: PipelineInventory | null): ValidationView {
+  const scoped = drafts.filter((item) => item.tenantId === tenantId);
+  const observed = inventory?.tenantId === tenantId ? inventory : null;
+  const sourceNames = countByName(scoped.filter((item) => item.kind === "source"));
+  const mappingNames = countByName(scoped.filter((item) => item.kind === "mapping"));
+  const inventoryMappings = countByName(observed?.mappings ?? []);
+  const inventoryJobs = countByName(observed?.jobs ?? []);
+  const namesByKind = new Map<ConfigDraftKind, Map<string, number>>();
+  for (const kind of ["tenant", "source", "job", "mapping"] as const) namesByKind.set(kind, countByName(scoped.filter((item) => item.kind === kind)));
+  const items: ValidationItem[] = scoped.map((draft) => {
+    const issues: ValidationItem["issues"] = [];
+    if ((namesByKind.get(draft.kind)?.get(key(draft.name)) ?? 0) > 1) issues.push(issue("duplicate_name"));
+    if (draft.kind === "job") {
+      const sourceRef = String(draft.config.sourceRef ?? "");
+      const mappingRef = String(draft.config.mappingRef ?? "");
+      if (sourceNames.get(key(sourceRef)) !== 1) issues.push(issue("source_ref_missing"));
+      const draftMappingCount = mappingNames.get(key(mappingRef)) ?? 0;
+      if (!(draftMappingCount === 1 || draftMappingCount === 0 && inventoryMappings.get(key(mappingRef)) === 1)) issues.push(issue("mapping_ref_missing"));
+      if (observed && inventoryJobs.get(key(draft.name)) === 1) {
+        const catalog = observed.jobs.find((job) => key(job.name) === key(draft.name));
+        const table = String(draft.config.stgTable ?? "");
+        if (catalog?.stgTable && key(catalog.stgTable) !== key(table)) issues.push(issue("table_mismatch"));
+      }
+    }
+    if (draft.kind === "mapping" && observed && inventoryMappings.get(key(draft.name)) === 1) {
+      const catalog = observed.mappings.find((mapping) => key(mapping.name) === key(draft.name));
+      const fields = draft.config.fields;
+      if (catalog && Array.isArray(fields) && catalog.targetFields.length) {
+        const targets = fields.map((field) => key(String((field as { target?: unknown }).target ?? ""))).sort();
+        const observedTargets = catalog.targetFields.map(key).sort();
+        if (JSON.stringify(targets) !== JSON.stringify(observedTargets)) issues.push(issue("mapping_fields_mismatch"));
+      }
+    }
+    const status: ValidationStatus = issues.some((entry) => entry.code === "duplicate_name") ? "invalid_draft"
+      : issues.some((entry) => entry.code.endsWith("_missing")) ? "missing_reference"
+      : draft.kind === "tenant" || draft.kind === "mapping" && issues.length === 0 ? "valid_draft" : "unverified_database";
+    return { id: draft.id, kind: draft.kind, name: draft.name, status, databaseVerified: false, issues };
+  });
+  for (const flow of flows) {
+    if (flow.tenantId !== tenantId) continue;
+    const issues: ValidationItem["issues"] = [];
+    try { normalizeFlowDraft({ tenantId: flow.tenantId, name: flow.name, nodes: flow.nodes, edges: flow.edges }); }
+    catch { issues.push(issue("flow_invalid")); }
+    items.push({ id: flow.id, kind: "flow", name: flow.name, status: issues.length ? "invalid_draft" : "unverified_database", databaseVerified: false, issues });
+  }
+  return { tenantId, summary: {
+    validDraft: items.filter((item) => item.status === "valid_draft").length,
+    unverifiedDatabase: items.filter((item) => item.status === "unverified_database").length,
+    missingReference: items.filter((item) => item.status === "missing_reference").length,
+    invalidDraft: items.filter((item) => item.status === "invalid_draft").length,
+  }, items };
+}

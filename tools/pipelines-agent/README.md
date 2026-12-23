@@ -84,6 +84,19 @@ A saída é uma única linha JSON saneada, sem URL, chave, caminho ou conteúdo 
 
 `command_plan.py` monta apenas um vetor de argumentos para o `core/main.py` já existente: `validate`, `preview`, `export_excel`, `job_stg`, `procedures_only` e `flow_full`. Ele exige tenant e job vindos de allowlists confiáveis, rejeita combinações de flags e limita preview/export a 1–100.000 linhas. Não recebe caminho de script, interpretador, shell nem flags livres. `writes_database` indica gravação de tabelas de negócio; preview/export não devem gravar STG/DW, mas `may_write_operational_log` explicita que podem escrever erros ou estado no DW/ExecutionLogger. Isso permite testar os formulários e a aprovação de cada modo antes de criar qualquer mecanismo que execute o `_PY`. O executor futuro ainda terá de validar versão publicada, permissões, máquina local, concorrência e confirmação de resultado via ExecutionLogger; código de saída zero não basta. `--update-pbi` fica fora do plano porque altera `Model.bim` e não é refresh do gateway.
 
+### Modos reais encontrados no executor (leitura estática, sem rodar `_PY`)
+
+| Modo do formulário | Argumentos fixos após tenant | Efeito observado no código | Validação necessária antes de habilitar execução real |
+| --- | --- | --- | --- |
+| Validar | `--validate` | `TenantValidator.run_all()` verifica configuração, auth, banco e alcance de API; encerra sem chamar carga. | Não tratar como simulação offline: pode abrir conexões e chamar API. Exigir tenant explícito. |
+| Prévia de um job | `-j <job> -p -l <linhas>` | Extração/transformação e impressão de amostra; sem INSERT de negócio. | Job da allowlist; 1–100.000 linhas no plano; saída pode conter dados e não deve ir a log/Portal bruto. |
+| Exportar Excel | `-j <job> -e -l <linhas>` | Extrai e salva `.xlsx` em `tenants/<tenant>/data` dentro do checkout do executor; sem INSERT de negócio. | Exige política de arquivo e retenção; **escreve no `_PY`**, portanto bloqueado nesta fase. |
+| Job isolado STG | `-j <job>` | Executa extract/transform/load para o job; omite procedures e refresh automático. | Job da allowlist, validação e reconciliação; não inferir sucesso de código de saída zero. |
+| Apenas procedures DW | `-po` | Pula jobs STG e executa os grupos de procedures configurados. | Confirmação de escopo e gates de escrita/concorrência. |
+| Fluxo completo | sem flag adicional | Executa jobs STG e depois procedures DW; carga manual completa registra ExecutionLogger e pede refresh Power BI se status `OK`. | Exige exclusão forte do agendamento noturno e reconciliação ETL/gateway antes de habilitar. |
+
+Fonte: `D:\DATAMAT\_PY\core\main.py` linhas 1097–1104 (CLI), 425–435 (prévia/export), 989–1005 (procedures), 1030–1088 (refresh só no manual completo); `core/datamat.py` linhas 684–692 (arquivo Excel); `core/master_nightly.py` linhas 78–199 (validação, ExecutionLogger e refresh noturno). A flag `-l` tem padrão 10 no argparse; o executor não valida teto por si, então o limite 100.000 é uma guarda do plano do agente, não uma garantia universal de paginação/volume. Não há flag geral `--dry-run` no `core/main.py`; `--update-pbi` edita artefato Power BI e não representa refresh do gateway. Todas as modalidades reais continuam bloqueadas pelo runner sintético atual.
+
 ## Runner sintético fechado
 
 `local_runner.py` exercita o ciclo de comando com um `core/main.py` falso em uma pasta de teste marcada por `.datamat-synthetic-runner` contendo `DATAMAT_SYNTHETIC_ONLY`. O runner **recusa o checkout `_PY` real e qualquer chamada com `synthetic=False`**. Ele fixa o executável Python, o diretório de trabalho e o script; usa `subprocess` sem shell, ambiente mínimo e descarta stdout/stderr integralmente. Assim nenhuma linha de dados, credencial ou traceback do subprocesso entra no ledger ou em resposta da aplicação.

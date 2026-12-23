@@ -26,7 +26,9 @@ async function call(path, { method = "GET", body: data, headers = {} } = {}) {
 try {
   const collection = "/api/pipelines/config-drafts";
   const listPath = `${collection}?tenantId=${tenantId}&kind=source`;
+  const validationPath = `${collection}/validation?tenantId=${tenantId}`;
   assert.ok([401, 403].includes((await call(listPath)).status));
+  assert.ok([401, 403].includes((await call(validationPath)).status));
   const signup = await fetch("http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=fake", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password: "synthetic-test-only-123456", returnSecureToken: true }), signal: AbortSignal.timeout(10_000),
   });
@@ -51,11 +53,23 @@ try {
   const updated = await call(detailPath, { method: "PUT", body: { ...body, name: "Pedidos Atualizados" }, headers: { Origin: base, "Sec-Fetch-Site": "same-origin", "If-Match": '"rev-1"' } });
   assert.equal(updated.status, 200);
   assert.equal(updated.response.headers.get("etag"), '"rev-2"');
+  const validation = await call(validationPath);
+  assert.equal(validation.status, 200);
+  assert.equal(validation.response.headers.get("cache-control"), "private, no-store");
+  assert.equal(validation.data.items.find((item) => item.id === itemId).status, "unverified_database");
+  assert.equal((await call(validationPath.replace(tenantId, "NOT_ALLOWED"))).status, 403);
+  const badJobBody = { tenantId, kind: "job", name: "Job Orfao", config: { mode: "full", sourceRef: "Inexistente", mappingRef: "Inexistente", stgTable: "stg_orfa" } };
+  const badJob = await call(collection, { method: "POST", body: badJobBody, headers: { Origin: base, "Sec-Fetch-Site": "same-origin" } });
+  assert.equal(badJob.status, 201);
+  const missing = await call(validationPath);
+  assert.equal(missing.data.items.find((item) => item.id === badJob.data.item.id).status, "missing_reference");
+  assert.equal((await call(`${collection}/${badJob.data.item.id}?tenantId=${tenantId}`, { method: "DELETE", headers: { Origin: base, "Sec-Fetch-Site": "same-origin", "If-Match": '"rev-1"' } })).status, 200);
   const itemRef = root.collection("items").doc(itemId);
   const stored = (await itemRef.get()).data();
   await itemRef.set({ ...stored, tenantId: "OUTRO_TENANT" });
   assert.equal((await call(detailPath)).status, 503);
   assert.equal((await call(listPath)).status, 503);
+  assert.equal((await call(validationPath)).status, 503);
   await itemRef.set(stored);
   assert.equal((await call(detailPath, { method: "PUT", body, headers: { Origin: base, "Sec-Fetch-Site": "same-origin", "If-Match": '"rev-1"' } })).status, 409);
   assert.equal((await call(detailPath, { method: "DELETE", headers: { Origin: base, "Sec-Fetch-Site": "same-origin", "If-Match": '"rev-1"' } })).status, 409);
@@ -64,6 +78,7 @@ try {
   assert.equal((await root.get()).data().itemCount, 0);
   await db.collection("users").doc(uid).update({ role: "user" });
   assert.ok([401, 403].includes((await call(listPath)).status));
+  assert.ok([401, 403].includes((await call(validationPath)).status));
   console.log("Config drafts HTTP: auth, tenant, origem, CRUD, ETag, conflito e revogação validados nos Emulators.");
 } finally {
   if (itemId) await root.collection("items").doc(itemId).delete();

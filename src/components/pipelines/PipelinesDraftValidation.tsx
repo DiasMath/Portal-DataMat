@@ -1,0 +1,73 @@
+"use client";
+
+import { useEffect, useState } from "react";
+
+export type DraftValidationItem = {
+  id: string;
+  kind: "tenant" | "source" | "job" | "mapping" | "flow";
+  name: string;
+  status: "valid_draft" | "unverified_database" | "missing_reference" | "invalid_draft";
+  databaseVerified: false;
+  issues: Array<{ code: string; message: string }>;
+};
+
+type DraftValidation = {
+  tenantId: string;
+  summary: { validDraft: number; unverifiedDatabase: number; missingReference: number; invalidDraft: number };
+  items: DraftValidationItem[];
+};
+
+function readError(payload: unknown, fallback: string) {
+  return payload && typeof payload === "object" && "error" in payload && typeof payload.error === "string" ? payload.error : fallback;
+}
+
+export function useDraftValidation(tenantId: string, reload: number) {
+  const [response, setResponse] = useState<DraftValidation | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setResponse(null);
+    setError(null);
+    if (!tenantId) { setLoading(false); return; }
+    const controller = new AbortController();
+    async function load() {
+      setLoading(true);
+      try {
+        const request = await fetch(`/api/pipelines/config-drafts/validation?tenantId=${encodeURIComponent(tenantId)}`, { cache: "no-store", signal: controller.signal });
+        const payload: DraftValidation & { error?: string } = await request.json().catch(() => ({} as DraftValidation));
+        if (!request.ok || payload.tenantId !== tenantId || !Array.isArray(payload.items) || !payload.summary) {
+          throw new Error(readError(payload, "Não foi possível validar as referências."));
+        }
+        if (!controller.signal.aborted) setResponse(payload);
+      } catch (cause) {
+        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Falha ao validar referências.");
+      } finally { if (!controller.signal.aborted) setLoading(false); }
+    }
+    void load();
+    return () => controller.abort();
+  }, [tenantId, reload]);
+
+  return { result: response?.tenantId === tenantId ? response : null, loading, error };
+}
+
+export function DraftValidationSummary({ result, loading, error, onRetry }: {
+  result: DraftValidation | null;
+  loading: boolean;
+  error: string | null;
+  onRetry: () => void;
+}) {
+  return <section aria-label="Validação dos rascunhos" className="rounded-xl border border-white/10 bg-[#202126] px-4 py-3 text-xs">
+    <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-semibold text-[#f5f0e7]">Referências dos rascunhos</p><span className="text-[#92918f]">Análise de metadados · não publica nem executa</span></div>
+    {error ? <p role="alert" className="mt-2 text-[#ffb3aa]">{error} <button type="button" onClick={onRetry} className="font-semibold underline">Tentar novamente</button></p>
+      : loading || !result ? <p role="status" className="mt-2 text-[#b9b6b1]">Verificando referências...</p>
+      : <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[#b9b6b1]"><span><strong className="text-[#a7dbb9]">{result.summary.validDraft}</strong> coerentes</span><span><strong className="text-[#ffcb7f]">{result.summary.unverifiedDatabase}</strong> banco não verificado</span><span><strong className="text-[#ffb3aa]">{result.summary.missingReference}</strong> referências ausentes</span><span><strong className="text-[#ffb3aa]">{result.summary.invalidDraft}</strong> precisam correção</span><span className="text-[#92918f]">Inclui flows salvos neste cliente.</span></div>}
+  </section>;
+}
+
+export function DraftValidationDetails({ item }: { item: DraftValidationItem | null | undefined }) {
+  if (!item) return <span className="block text-[.6875rem] text-[#92918f]">Validação pendente · rascunho não publicado</span>;
+  const label = item.status === "valid_draft" ? "Referências coerentes" : item.status === "unverified_database" ? "Banco não verificado" : item.status === "missing_reference" ? "Referência ausente" : "Precisa de correção";
+  const tone = item.status === "valid_draft" ? "text-[#a7dbb9]" : item.status === "unverified_database" ? "text-[#ffcb7f]" : "text-[#ffb3aa]";
+  return <span className="block space-y-0.5 text-[.6875rem]"><span className={`block font-medium ${tone}`}>{label} · rascunho não publicado</span>{item.issues.slice(0, 2).map((issue, index) => <span key={`${issue.code}-${index}`} className="block text-[#b9b6b1]">{issue.message}</span>)}{item.issues.length > 2 && <span className="block text-[#92918f]">+{item.issues.length - 2} pendências. Abra para revisar.</span>}{item.issues.length > 0 && <span className="block text-[#ffb03f]">Abra o item para corrigir.</span>}</span>;
+}
