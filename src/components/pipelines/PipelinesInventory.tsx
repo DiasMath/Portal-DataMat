@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Database, Layers3, RefreshCcw, Search, Workflow } from "lucide-react";
 import { PipelinesCoverage, type CoverageView } from "./PipelinesCoverage";
+import { PipelinesDatabaseSchema } from "./PipelinesDatabaseSchema";
 import { usePipelineTenant } from "./usePipelineTenant";
 
 type InventoryJob = {
@@ -181,6 +182,7 @@ export function PipelinesInventory() {
       <div className="flex flex-wrap items-center gap-2"><label htmlFor="pipeline-inventory-tenant" className="text-xs text-[#b9b6b1]">Cliente</label><select id="pipeline-inventory-tenant" value={tenantId} disabled={tenantsLoading || !!tenantsError} onChange={(event) => { setTenantId(event.target.value); setQuery(""); setExpandedMapping(null); }} className="rounded-lg border border-white/15 bg-[#202126] px-3 py-2 text-xs text-[#f5f0e7] outline-none focus:border-[#ffb03f] disabled:opacity-50">{tenantsLoading && <option value="">Carregando clientes...</option>}{tenantIds.map((id) => <option key={id} value={id}>{id}</option>)}<option value={demoTenant}>Demonstração</option></select><button type="button" onClick={() => setReload((value) => value + 1)} disabled={loading || tenantsLoading || !inventoryEnabledIds.includes(tenantId)} aria-label="Atualizar inventário" title="Atualizar inventário" className="rounded-lg border border-white/15 p-2 text-[#b9b6b1] hover:border-[#ffb03f]/50 hover:text-[#ffb03f] disabled:opacity-40"><RefreshCcw className={`size-4 ${loading ? "animate-spin" : ""}`} /></button></div>
     </div>
 
+    {!tenantsLoading && !tenantsError && tenantId !== demoTenant && <div className="mt-4"><PipelinesDatabaseSchema tenantId={tenantId} /></div>}
     {!tenantsLoading && !tenantsError && inventoryEnabledIds.includes(tenantId) && <PipelinesCoverage coverage={coverage} loading={coverageLoading} error={coverageError} onRetry={() => setCoverageReload((value) => value + 1)} />}
 
     {tenantsLoading ? <div role="status" aria-label="Carregando clientes" className="mt-5 space-y-3"><div className="brand-skeleton h-14 rounded-xl" /><div className="brand-skeleton h-80 rounded-xl" /></div>

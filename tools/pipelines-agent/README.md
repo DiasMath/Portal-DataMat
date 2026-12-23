@@ -160,6 +160,26 @@ O adaptador usa somente a tabela padrão `tbInfra_LogCargaExecucao` no banco DW 
 
 Para enviar um resultado **já pareado** ao Portal, acrescente `--send --endpoint https://<portal>/api/pipelines/agent/reconciliation` e configure `PIPELINE_RECONCILE_AGENT_KEY` no ambiente da máquina, com a chave dedicada àquele tenant. O Portal requer allowlist de tenant, chave própria e o mesmo fuso em `PIPELINE_RECONCILE_TIMEZONES`. O envio é opt-in, só para `source: execution_logger_readonly` e `match: matched`; `sqlite_fixture` e `unknown` são recusados antes da rede. HTTP exige `--allow-local-http` e loopback explícito; redirecionamentos são bloqueados. A resposta HTTP não é registrada, e a chave não aparece na CLI ou no arquivo de resultado. Se o envio falhar, o resultado saneado já foi salvo em `--out` para revisão local; não há retry automático nesta etapa.
 
+## Leitura somente de esquema MySQL
+
+`mysql_schema.py` é uma ferramenta local separada. Ela consulta exclusivamente `information_schema.COLUMNS` e `information_schema.TABLES` para **tabelas base explicitamente permitidas**; não faz `SELECT` nas tabelas de negócio, não lê linhas, comentários, credenciais do `_PY` nem executa qualquer código dele. A conexão exige `--connect`, transação `READ ONLY`, rollback e uma conta MySQL dedicada somente à leitura. Por padrão, o JSON sai somente no stdout local; nenhum envio ocorre sem `--send`.
+
+Configure `PIPELINE_RO_MYSQL_HOST`, `PIPELINE_RO_MYSQL_USER` e `PIPELINE_RO_MYSQL_PASSWORD` apenas no ambiente local; `PIPELINE_RO_MYSQL_PORT` usa 3306 se ausente. Em host remoto, `PIPELINE_RO_MYSQL_SSL_CA` é obrigatório e o driver verifica certificado e identidade. Use `PyMySQL==1.1.1` no ambiente do agente. Nunca coloque senha ou chave na linha de comando nem no inventário JSON. Exemplos de tabelas permitidas:
+
+    python mysql_schema.py --tenant LOJAJUNTOS --allow stg_lojajuntos.Pedidos --allow stg_lojajuntos.Produtos --connect
+
+Para derivar os nomes das tabelas STG do inventário estático já gerado por `inventory.py`, indique o schema explicitamente. O leitor usa apenas `jobs[].table`, exige tenant correspondente e rejeita jobs indisponíveis; não interpreta `jobs.py` outra vez:
+
+    python mysql_schema.py --tenant LOJAJUNTOS --inventory C:\temp\inventory.json --inventory-schema stg_lojajuntos --connect
+
+O payload é `schemaVersion:1`, `source:mysql_information_schema_readonly`, `tenantId`, `capturedAt` e `tables[{schema,name,columns[{name,type,nullable,ordinal}]}]`. `type` vem de `DATA_TYPE`, sem valores de `ENUM`, comentários ou dados. Há limites de 20 schemas, 200 tabelas, 200 colunas por tabela, 3.000 colunas no total, inventário de 256 KiB e JSON de 128 KiB; tabela permitida ausente ou acima do limite causa erro, sem resultado parcial. Tipos de coluna fora da lista aceita pelo Portal e ordinais com lacunas também são rejeitados. Os testes usam driver falso e nunca conectam o MySQL real.
+
+O envio opcional fica em `schema_sender.py`. Configure a chave dedicada `PIPELINE_SCHEMA_AGENT_KEY` somente no ambiente local e use `--send --endpoint https://<portal>/api/pipelines/agent/schema`; no Portal, o tenant precisa estar em `PIPELINE_SCHEMA_TENANTS` e sua chave em `PIPELINE_SCHEMA_AGENT_KEYS`. O endpoint deve ser exato, HTTPS é obrigatório e redirecionamentos são bloqueados. HTTP só é aceito para `localhost`, `127.0.0.1` ou `::1` com `--allow-local-http` explícito. A resposta é limitada a 16 KiB e precisa confirmar tenant e contagens. O console mostra apenas confirmação e contagens, nunca a chave nem o payload completo no modo de envio. Exemplo para uma futura ativação, após validar a conta MySQL de leitura e as permissões do Portal:
+
+    python mysql_schema.py --tenant LOJAJUNTOS --inventory C:\temp\inventory.json --inventory-schema stg_lojajuntos --connect --send --endpoint https://<portal>/api/pipelines/agent/schema
+
+Os testes de transporte usam servidor falso em loopback; nenhum teste envia metadados ao Portal real ou conecta MySQL real.
+
 ## Ponte sintética de comandos
 
 `queue_bridge.py` contém `QueueClient` e `poll_once(client, runner)`. Ele usa chave Bearer **por tenant**, `GET /api/pipelines/agent/commands?tenantId=...`, `POST /[id]/claim` e `POST /[id]/events` com lease obrigatório. O Portal deve habilitar a fila somente em `PIPELINE_COMMANDS_MODE=synthetic` e conferir a allowlist de tenant. O cliente aceita HTTPS com validação padrão de certificado; HTTP só em loopback com autorização explícita de teste. Redirecionamentos não são seguidos, respostas são limitadas a 32 KiB e nenhuma resposta bruta é registrada.
