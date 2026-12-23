@@ -153,10 +153,12 @@ function EditorCanvas() {
   const [pendingSwitch, setPendingSwitch] = useState<string | "new" | "reset" | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
-  const [panel, setPanel] = useState<"catalog" | "inspector" | null>(null);
+  const [panel, setPanel] = useState<"catalog" | null>(null);
   const [newDraft, setNewDraft] = useState<DraftNodeData | null>(null);
   const [editDraft, setEditDraft] = useState<DraftNodeData | null>(null);
   const [editIssue, setEditIssue] = useState<string | null>(null);
+  const [editDiscardOpen, setEditDiscardOpen] = useState(false);
+  const [editDeleteOpen, setEditDeleteOpen] = useState(false);
   const [modalIssue, setModalIssue] = useState<string | null>(null);
   const [insertEdgeId, setInsertEdgeId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -392,6 +394,11 @@ function EditorCanvas() {
 
   const selectedNode = nodes.find((node) => node.id === selectedId);
   const editDirty = Boolean(editDraft && selectedNode && JSON.stringify(editDraft) !== JSON.stringify(selectedNode.data));
+  const closeEdit = () => {
+    if (editDirty) { setEditDiscardOpen(true); return; }
+    setEditDraft(null);
+    setEditIssue(null);
+  };
 
   const addNode = (data: DraftNodeData) => {
     if (nodes.length >= 100) { setModalIssue("Limite de 100 etapas por flow."); return; }
@@ -452,6 +459,8 @@ function EditorCanvas() {
     setSelectedId(null);
     setSelectedEdgeId(null);
     setPanel(null);
+    setEditDraft(null);
+    setEditIssue(null);
     setFeedback(null);
     markDirty();
   };
@@ -657,7 +666,7 @@ function EditorCanvas() {
         <span role="status" className="hidden rounded-full border border-white/10 px-2 py-0.5 text-[.6875rem] text-[#b9b6b1] sm:inline">{dirty || editDirty ? "Alterações não salvas" : flowId ? `Salvo · rev. ${revision}` : "Novo rascunho"}</span>
         <span className="hidden text-xs text-[#92918f] lg:inline">{nodes.length} etapas · {edges.length} ligações</span>
         <div className="ml-auto flex items-center gap-1.5">
-          <button type="button" onClick={deleteSelected} disabled={!selectedId} aria-label="Excluir etapa selecionada" title="Excluir etapa selecionada" className="rounded-lg border border-white/15 p-1.5 text-[#b9b6b1] hover:text-[#ff9186] disabled:opacity-35"><Trash2 className="size-4" /></button>
+          <button type="button" onClick={() => setEditDeleteOpen(true)} disabled={!selectedId} aria-label="Excluir etapa selecionada" title="Excluir etapa selecionada" className="rounded-lg border border-white/15 p-1.5 text-[#b9b6b1] hover:text-[#ff9186] disabled:opacity-35"><Trash2 className="size-4" /></button>
           <button type="button" onClick={validate} disabled={loading || !!error} className="inline-flex items-center gap-1.5 rounded-lg bg-[#ffb03f] px-2.5 py-1.5 text-xs font-semibold text-[#242326] hover:bg-[#ffc16a] disabled:opacity-45"><Check className="size-4" />Validar</button>
           <button type="button" onClick={() => void saveFlow()} disabled={saving || loading || !!error || (!dirty && !!flowId)} className="inline-flex items-center gap-1 rounded-lg border border-[#ffb03f]/50 px-2.5 py-1.5 text-xs font-semibold text-[#ffb03f] hover:bg-[#ffb03f]/10 disabled:opacity-40"><Save className="size-3.5" />{saving ? "Salvando..." : "Salvar flow"}</button>
           {tenantId === demoTenantId && <><button type="button" onClick={openSimulationHistory} disabled={!flowId || loading || dirty || editDirty} title="Ver simulações recentes deste flow" aria-label="Histórico de simulações" className="rounded-lg border border-white/15 p-1.5 text-[#b9b6b1] hover:border-[#ffb03f]/50 hover:text-[#ffb03f] disabled:opacity-35"><History className="size-4" /></button>
@@ -680,7 +689,7 @@ function EditorCanvas() {
                 onEdgesDelete={markDirty}
                 onConnect={onConnect}
                 onNodeDragStop={markDirty}
-                onNodeClick={(_, node) => { setSelectedId(node.id); setSelectedEdgeId(null); setEditDraft({ ...node.data, config: { ...node.data.config }, mappings: node.data.mappings.map((row) => ({ ...row })) }); setEditIssue(null); setPanel("inspector"); }}
+                onNodeClick={(_, node) => { setSelectedId(node.id); setSelectedEdgeId(null); setPanel(null); setEditDraft({ ...node.data, config: { ...node.data.config }, mappings: node.data.mappings.map((row) => ({ ...row })) }); setEditIssue(null); }}
                 onEdgeClick={(_, edge) => { setSelectedEdgeId(edge.id); setSelectedId(null); setEditDraft(null); setPanel(null); }}
                 onPaneClick={() => { setSelectedId(null); setSelectedEdgeId(null); setEditDraft(null); setPanel(null); }}
                 connectionLineType={ConnectionLineType.Bezier}
@@ -692,16 +701,39 @@ function EditorCanvas() {
         {simulationRun && <SimulationResultPanel run={simulationRun} currentRevision={revision} playbackTimeMs={playbackTimeMs} playing={playing} onClose={() => { setSimulationRun(null); setPlaying(false); }} onReplay={() => { setPlaybackTimeMs(0); setPlaying(true); }} />}
         {panel && <button type="button" className="absolute inset-0 z-10 cursor-default" aria-label="Fechar painel lateral" onClick={() => { setPanel(null); setEditDraft(null); setInsertEdgeId(null); }} />}
         <button type="button" onClick={() => { if (editDirty) { setFeedback({ ok: false, text: "Salve ou cancele a edição da etapa antes de adicionar outra." }); return; } setEditDraft(null); setInsertEdgeId(selectedEdgeId); setPanel((current) => current === "catalog" ? null : "catalog"); }} aria-label="Adicionar etapa" title="Adicionar etapa" className="absolute right-4 top-4 z-30 flex size-11 items-center justify-center rounded-xl bg-[#ffb03f] text-[#242326] shadow-[0_7px_20px_rgba(0,0,0,0.32)] transition hover:bg-[#ffc16a]"><Plus className="size-5" /></button>
-        {panel && <aside className="absolute bottom-4 right-4 top-16 z-20 flex w-[min(20rem,calc(100vw-6rem))] flex-col overflow-hidden rounded-xl border border-white/15 bg-[#1f2025] shadow-[-14px_16px_45px_rgba(0,0,0,0.38)]" aria-label={panel === "catalog" ? "Adicionar elementos" : "Configurar etapa"}>
-          {panel === "catalog" ? <><div className="min-h-0 flex-1"><PipelineNodeCatalog onAdd={startNewNode} /></div>{insertEdgeId && <p className="border-t border-white/10 px-4 py-2 text-[.6875rem] text-[#ffb03f]">A nova etapa entrará nesta conexão.</p>}</> : <><div className="min-h-0 flex-1"><PipelineNodeInspector key={selectedId} data={editDraft} inventory={inventoryHints} onChange={(data) => { setEditDraft(data); setEditIssue(null); }} onClose={() => { setPanel(null); setEditDraft(null); }} showVerify={false} /></div><div className="border-t border-white/10 p-3">{editIssue && <p role="alert" className="mb-2 text-xs text-[#ffb3aa]">{editIssue}</p>}<div className="flex gap-2"><button type="button" onClick={() => { setPanel(null); setEditDraft(null); }} className="rounded-lg border border-white/15 px-3 py-2 text-xs text-[#d2cec7]">Cancelar</button><button type="button" onClick={saveEdit} disabled={!editDirty} className="flex-1 rounded-lg bg-[#ffb03f] px-3 py-2 text-xs font-semibold text-[#242326] hover:bg-[#ffc16a] disabled:opacity-40">Salvar alterações</button></div></div></>}
-        </aside>}
+        {panel === "catalog" && <aside className="absolute bottom-4 right-4 top-16 z-20 flex w-[min(20rem,calc(100vw-6rem))] flex-col overflow-hidden rounded-xl border border-white/15 bg-[#1f2025] shadow-[-14px_16px_45px_rgba(0,0,0,0.38)]" aria-label="Adicionar elementos"><div className="min-h-0 flex-1"><PipelineNodeCatalog onAdd={startNewNode} /></div>{insertEdgeId && <p className="border-t border-white/10 px-4 py-2 text-[.6875rem] text-[#ffb03f]">A nova etapa entrará nesta conexão.</p>}</aside>}
       </section>
+      <Dialog open={editDraft !== null && selectedId !== null} onOpenChange={(open) => { if (!open) closeEdit(); }}>
+        <DialogContent showCloseButton={false} className="flex h-[min(76vh,42rem)] w-[min(34rem,calc(100vw-2rem))] max-w-none flex-col gap-0 overflow-hidden border-white/15 bg-[#1e1f23] p-0 text-[#f5f0e7]">
+          <DialogTitle className="sr-only">Configurar etapa</DialogTitle>
+          <DialogDescription className="sr-only">Revise os campos da etapa selecionada e salve as alterações.</DialogDescription>
+          <div className="min-h-0 flex-1"><PipelineNodeInspector key={selectedId} data={editDraft} inventory={inventoryHints} onChange={(data) => { setEditDraft(data); setEditIssue(null); }} onClose={closeEdit} /></div>
+          <div className="shrink-0 border-t border-white/10 bg-[#202126] px-4 py-3">
+            {editIssue && <p role="alert" className="mb-2 text-xs text-[#ffb3aa]">{editIssue}</p>}
+            <div className="flex flex-wrap justify-end gap-2"><button type="button" onClick={closeEdit} className="rounded-lg border border-white/15 px-3 py-2 text-xs text-[#d2cec7] hover:bg-white/10">Cancelar</button><button type="button" onClick={() => setEditDeleteOpen(true)} className="rounded-lg border border-[#ff9186]/35 px-3 py-2 text-xs text-[#ffb3aa] hover:bg-[#ff9186]/10">Excluir etapa</button><button type="button" onClick={saveEdit} disabled={!editDirty} className="rounded-lg bg-[#ffb03f] px-3 py-2 text-xs font-semibold text-[#242326] hover:bg-[#ffc16a] disabled:opacity-40">Salvar alterações</button></div>
+          </div>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={editDiscardOpen} onOpenChange={setEditDiscardOpen}>
+        <DialogContent showCloseButton={false} className="max-w-md border-white/15 bg-[#202126] text-[#f5f0e7]">
+          <DialogTitle>Descartar mudanças da etapa?</DialogTitle>
+          <DialogDescription className="text-sm text-[#b9b6b1]">Os campos alterados nesta etapa ainda não foram salvos no canvas.</DialogDescription>
+          <div className="flex justify-end gap-2"><button type="button" onClick={() => setEditDiscardOpen(false)} className="rounded-lg border border-white/15 px-3 py-2 text-xs text-[#d2cec7]">Voltar</button><button type="button" onClick={() => { setEditDiscardOpen(false); setEditDraft(null); setEditIssue(null); }} className="rounded-lg bg-[#ffb03f] px-3 py-2 text-xs font-semibold text-[#242326]">Descartar mudanças</button></div>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={editDeleteOpen} onOpenChange={setEditDeleteOpen}>
+        <DialogContent showCloseButton={false} className="max-w-md border-white/15 bg-[#202126] text-[#f5f0e7]">
+          <DialogTitle>Excluir etapa?</DialogTitle>
+          <DialogDescription className="text-sm text-[#b9b6b1]">{selectedNode?.data.label} e suas ligações serão removidas do rascunho do flow.</DialogDescription>
+          <div className="flex justify-end gap-2"><button type="button" onClick={() => setEditDeleteOpen(false)} className="rounded-lg border border-white/15 px-3 py-2 text-xs text-[#d2cec7]">Cancelar</button><button type="button" onClick={() => { setEditDeleteOpen(false); deleteSelected(); }} className="rounded-lg bg-[#ff9186] px-3 py-2 text-xs font-semibold text-[#2a1d1d]">Excluir etapa</button></div>
+        </DialogContent>
+      </Dialog>
       <Dialog open={newDraft !== null} onOpenChange={(open) => { if (!open) { setNewDraft(null); setModalIssue(null); setInsertEdgeId(null); } }}>
         <DialogContent showCloseButton={false} className="flex h-[min(76vh,42rem)] w-[min(34rem,calc(100vw-2rem))] max-w-none flex-col gap-0 overflow-hidden border-white/15 bg-[#1e1f23] p-0 text-[#f5f0e7]">
           <DialogTitle className="sr-only">Configurar nova etapa</DialogTitle>
           <DialogDescription className="sr-only">Preencha os campos e salve para inserir a etapa no flow.</DialogDescription>
           <div className="min-h-0 flex-1">
-            <PipelineNodeInspector data={newDraft} inventory={inventoryHints} onChange={(data) => { setNewDraft(data); setModalIssue(null); }} onClose={() => { setNewDraft(null); setModalIssue(null); setInsertEdgeId(null); }} showVerify={false} />
+            <PipelineNodeInspector data={newDraft} inventory={inventoryHints} onChange={(data) => { setNewDraft(data); setModalIssue(null); }} onClose={() => { setNewDraft(null); setModalIssue(null); setInsertEdgeId(null); }} />
           </div>
           <div className="shrink-0 border-t border-white/10 bg-[#202126] px-4 py-3">
             {modalIssue && <p role="alert" className="mb-2 text-xs text-[#ffb3aa]">{modalIssue}</p>}

@@ -78,6 +78,13 @@ try {
     assert.equal(coverage.data.counts.unlistedObserved, 1);
     assert.equal(JSON.stringify(coverage.data).includes("Nome externo sensível"), false);
   }
+  const originalInventory = (await ref.get()).data();
+  await ref.set({ ...originalInventory, tenantId: "OUTRO_TENANT" });
+  const mismatched = await call(view);
+  assert.equal(mismatched.status, 200);
+  assert.equal(mismatched.data.status, "unavailable");
+  assert.deepEqual(mismatched.data.jobs, []);
+  await ref.set(originalInventory);
   await db.collection("users").doc(uid).update({ role: "user" });
   assert.equal((await call(view)).status, 403);
   assert.ok([401, 403].includes((await call(`/api/pipelines/coverage?tenantId=${tenantId}`)).status));

@@ -1,0 +1,76 @@
+import assert from "node:assert/strict";
+import { initializeApp, deleteApp } from "firebase-admin/app";
+import { getAuth } from "firebase-admin/auth";
+import { getFirestore } from "firebase-admin/firestore";
+
+if (process.env.FIRESTORE_EMULATOR_HOST !== "127.0.0.1:8080" || process.env.FIREBASE_AUTH_EMULATOR_HOST !== "127.0.0.1:9099") throw new Error("Auth/Firestore Emulators locais obrigatórios.");
+const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
+if (!projectId) throw new Error("Projeto de teste obrigatório.");
+const app = initializeApp({ projectId }, "pipeline-config-draft-http-test");
+const db = getFirestore(app), auth = getAuth(app);
+const base = "http://localhost:3499";
+const tenantId = "DEMO_ISOLADA";
+const root = db.collection("pipelineConfigDrafts").doc(tenantId);
+const email = `config-draft-${Date.now()}@example.test`;
+let uid = null, itemId = null, cookie = null;
+const body = { tenantId, kind: "source", name: "Pedidos", config: { type: "api", connectionRef: "Conexao Demo", objectRef: "Pedidos" } };
+
+async function call(path, { method = "GET", body: data, headers = {} } = {}) {
+  const response = await fetch(base + path, { method, headers: {
+    ...(cookie ? { Cookie: cookie } : {}),
+    ...(data ? { "Content-Type": "application/json" } : {}), ...headers,
+  }, body: data ? JSON.stringify(data) : undefined, signal: AbortSignal.timeout(20_000) });
+  return { status: response.status, data: await response.json(), response };
+}
+
+try {
+  const collection = "/api/pipelines/config-drafts";
+  const listPath = `${collection}?tenantId=${tenantId}&kind=source`;
+  assert.ok([401, 403].includes((await call(listPath)).status));
+  const signup = await fetch("http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=fake", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password: "synthetic-test-only-123456", returnSecureToken: true }), signal: AbortSignal.timeout(10_000),
+  });
+  const account = await signup.json();
+  assert.equal(signup.status, 200);
+  uid = account.localId;
+  await db.collection("users").doc(uid).set({ role: "master_admin", authorized: true });
+  const session = await call("/api/auth/session", { method: "POST", body: { idToken: account.idToken } });
+  assert.equal(session.status, 200);
+  cookie = session.response.headers.get("set-cookie")?.split(";")[0];
+  assert.ok(cookie?.startsWith("session="));
+  assert.equal((await call(collection, { method: "POST", body, headers: { Origin: "https://other.example", "Sec-Fetch-Site": "cross-site" } })).status, 403);
+  assert.equal((await call(collection, { method: "POST", body: { ...body, tenantId: "NOT_ALLOWED" }, headers: { Origin: base, "Sec-Fetch-Site": "same-origin" } })).status, 403);
+  const created = await call(collection, { method: "POST", body, headers: { Origin: base, "Sec-Fetch-Site": "same-origin" } });
+  assert.equal(created.status, 201, JSON.stringify(created.data));
+  itemId = created.data.item.id;
+  assert.equal(created.response.headers.get("etag"), '"rev-1"');
+  const detailPath = `${collection}/${itemId}?tenantId=${tenantId}`;
+  assert.equal((await call(listPath)).data.items.length, 1);
+  assert.equal((await call(detailPath)).data.item.config.connectionRef, "Conexao Demo");
+  assert.equal((await call(detailPath, { method: "PUT", body, headers: { Origin: base, "Sec-Fetch-Site": "same-origin" } })).status, 428);
+  const updated = await call(detailPath, { method: "PUT", body: { ...body, name: "Pedidos Atualizados" }, headers: { Origin: base, "Sec-Fetch-Site": "same-origin", "If-Match": '"rev-1"' } });
+  assert.equal(updated.status, 200);
+  assert.equal(updated.response.headers.get("etag"), '"rev-2"');
+  const itemRef = root.collection("items").doc(itemId);
+  const stored = (await itemRef.get()).data();
+  await itemRef.set({ ...stored, tenantId: "OUTRO_TENANT" });
+  assert.equal((await call(detailPath)).status, 503);
+  assert.equal((await call(listPath)).status, 503);
+  await itemRef.set(stored);
+  assert.equal((await call(detailPath, { method: "PUT", body, headers: { Origin: base, "Sec-Fetch-Site": "same-origin", "If-Match": '"rev-1"' } })).status, 409);
+  assert.equal((await call(detailPath, { method: "DELETE", headers: { Origin: base, "Sec-Fetch-Site": "same-origin", "If-Match": '"rev-1"' } })).status, 409);
+  assert.equal((await call(detailPath, { method: "DELETE", headers: { Origin: base, "Sec-Fetch-Site": "same-origin", "If-Match": '"rev-2"' } })).status, 200);
+  assert.equal((await call(detailPath)).status, 404);
+  assert.equal((await root.get()).data().itemCount, 0);
+  await db.collection("users").doc(uid).update({ role: "user" });
+  assert.ok([401, 403].includes((await call(listPath)).status));
+  console.log("Config drafts HTTP: auth, tenant, origem, CRUD, ETag, conflito e revogação validados nos Emulators.");
+} finally {
+  if (itemId) await root.collection("items").doc(itemId).delete();
+  await root.delete();
+  if (uid) {
+    await db.collection("users").doc(uid).delete();
+    await auth.deleteUser(uid).catch(() => {});
+  }
+  await deleteApp(app);
+}

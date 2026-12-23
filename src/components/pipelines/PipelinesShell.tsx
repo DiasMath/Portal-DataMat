@@ -3,12 +3,13 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Activity, Database, LayoutDashboard, PanelLeftClose, PanelLeftOpen, PlayCircle, Workflow } from "lucide-react";
+import { Activity, Database, LayoutDashboard, ListTree, PanelLeftClose, PanelLeftOpen, PlayCircle, Workflow } from "lucide-react";
 
 const navigation = [
   { href: "/pipelines", label: "Painel", icon: LayoutDashboard },
   { href: "/pipelines/runs", label: "Execuções", icon: Activity },
   { href: "/pipelines/jobs", label: "Jobs e mappings", icon: Database },
+  { href: "/pipelines/catalog", label: "Rascunhos", icon: ListTree },
   { href: "/pipelines/manual", label: "Comandos manuais", icon: PlayCircle },
   { href: "/pipelines/flows", label: "Editor de flows", icon: Workflow },
 ] as const;

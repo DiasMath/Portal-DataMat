@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
     if (!adminDb) throw new InventoryError(503, "Armazenamento indisponível.");
     const doc = await adminDb.collection("pipelineInventories").doc(tenantId).get();
     const data = doc.data() as (PipelineInventory & { receivedAt: string }) | undefined;
-    if (!data) return NextResponse.json({ tenantId, status: "unavailable", capturedAt: null, receivedAt: null, jobs: [], mappings: [] }, { headers: noStore });
+    if (!data || data.tenantId !== tenantId) return NextResponse.json({ tenantId, status: "unavailable", capturedAt: null, receivedAt: null, jobs: [], mappings: [] }, { headers: noStore });
     return NextResponse.json({ tenantId, status: inventoryStatus(data.capturedAt), capturedAt: data.capturedAt, receivedAt: data.receivedAt, jobs: data.jobs, mappings: data.mappings }, { headers: noStore });
   } catch (error) {
     if (error instanceof InventoryError) return NextResponse.json({ error: error.message }, { status: error.status, headers: noStore });
