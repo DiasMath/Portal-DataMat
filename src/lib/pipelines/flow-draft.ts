@@ -40,7 +40,7 @@ export const flowSuccessors: Record<FlowNodeKind, readonly FlowNodeKind[]> = {
 const configFields: Record<FlowNodeKind, readonly string[]> = {
   schedule: ["mode", "time", "timezone"],
   source: ["type", "connection", "object"],
-  job: ["mode", "source"],
+  job: ["mode", "source", "jobRef"],
   mapping: [],
   stg: ["table", "writeMode"],
   dw: ["table", "procedure"],
@@ -105,10 +105,14 @@ function normalizeConfig(kind: FlowNodeKind, value: unknown): Record<string, str
       connection: reference(input.connection, "Conexão"),
       object: reference(input.object, "Objeto da fonte"),
     };
-    case "job": return {
-      mode: oneOf(input.mode, "Modo do job", ["extract_load", "extract_only", "procedure_only", "export_excel"]),
-      source: reference(input.source, "Origem do job"),
-    };
+    case "job": {
+      const jobRef = input.jobRef === undefined ? "" : reference(input.jobRef, "Job local", false);
+      return {
+        mode: oneOf(input.mode, "Modo do job", ["extract_load", "extract_only", "procedure_only", "export_excel"]),
+        source: reference(input.source, "Origem do job"),
+        ...(jobRef ? { jobRef } : {}),
+      };
+    }
     case "mapping": return {};
     case "stg": return {
       table: reference(input.table, "Tabela STG"),

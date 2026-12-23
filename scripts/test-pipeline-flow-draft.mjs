@@ -27,6 +27,16 @@ test("normaliza um flow agendado e isola o tenant de rascunho", () => {
   assert.equal(isFlowDraftTenantAllowed("CLIENTE_REAL", "CLIENTE_REAL"), true);
 });
 
+test("referência do job local permanece estável quando o título do nó muda", () => {
+  const flow = sample();
+  flow.nodes[2].label = "Pedidos · monitoramento";
+  flow.nodes[2].config.jobRef = "Carga STG Pedidos";
+  assert.equal(normalizeFlowDraft(flow).nodes[2].config.jobRef, "Carga STG Pedidos");
+  const invalid = sample();
+  invalid.nodes[2].config.jobRef = "https://api.example.com";
+  assert.throws(() => normalizeFlowDraft(invalid), /referência interna/);
+});
+
 test("aceita Google Sheets como fonte observada sem credenciais no flow", () => {
   const flow = sample();
   flow.nodes[1].config = { type: "google_sheets", connection: "GOOGLE_AUTH_CONFIG", object: "Metas Vendedor" };
