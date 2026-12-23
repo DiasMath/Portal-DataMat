@@ -55,6 +55,7 @@ try {
   await flowRef.set({ ...input, schemaVersion: 1, id: flowId, revision: 1, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
   const url = "/api/pipelines/demo/runs?tenantId=DEMO_ISOLADA&limit=50";
   assert.equal((await api(url)).status, 401);
+  assert.ok([401, 403].includes((await api("/api/pipelines/flows/tenants")).status));
   const signUp = await fetch(`http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=fake`, {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password, returnSecureToken: true }), signal: AbortSignal.timeout(10_000),
   });
@@ -66,6 +67,11 @@ try {
   assert.equal(session.status, 200);
   const cookie = session.response.headers.get("set-cookie")?.split(";")[0];
   assert.ok(cookie?.startsWith("session="));
+  const tenants = await api("/api/pipelines/flows/tenants", { cookie });
+  assert.equal(tenants.status, 200);
+  assert.ok(tenants.data.tenants.includes("DEMO_ISOLADA"));
+  if (process.env.PIPELINE_DRAFT_TENANTS?.includes("LOJAJUNTOS")) assert.ok(tenants.data.tenants.includes("LOJAJUNTOS"));
+  assert.equal(tenants.response.headers.get("cache-control"), "private, no-store");
   const body = { tenantId, flowId, scenario: "success" };
   const key = "babb1000-7c0a-4c0a-8c0a-123456789abc";
   assert.equal((await api("/api/pipelines/demo/runs", { method: "POST", cookie, origin: "https://other.example", key, body })).status, 403);
@@ -112,6 +118,7 @@ try {
   assert.equal((await runsRef.get()).size, 200);
   await db.collection("users").doc(uid).update({ role: "user" });
   assert.equal((await api(url, { cookie })).status, 403);
+  assert.ok([401, 403].includes((await api("/api/pipelines/flows/tenants", { cookie })).status));
   console.log("Simulação HTTP: sessão, tenant demo, origem, idempotência, histórico, retenção e revogação validados nos Emulators.");
 } finally {
   const docs = await runsRef.get();

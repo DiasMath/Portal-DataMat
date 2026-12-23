@@ -10,10 +10,11 @@ const navigation = [
   { href: "/pipelines/runs", label: "Execuções", icon: Activity },
   { href: "/pipelines/jobs", label: "Jobs e mappings", icon: Database },
   { href: "/pipelines/manual", label: "Comandos manuais", icon: PlayCircle },
-  { href: "/pipelines/demo", label: "Editor de flows", icon: Workflow },
+  { href: "/pipelines/flows", label: "Editor de flows", icon: Workflow },
 ] as const;
 
 function activePath(pathname: string, href: string): boolean {
+  if (href === "/pipelines/flows" && (pathname === "/pipelines/demo" || pathname.startsWith("/pipelines/demo/"))) return true;
   return href === "/pipelines" ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
 }
 

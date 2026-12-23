@@ -12,6 +12,13 @@ export type DraftNodeData = {
   mappings: Array<{ source: string; target: string }>;
 } & Record<string, unknown>;
 
+export type InspectorInventory = {
+  tenantId: string;
+  status: "available" | "stale" | "unavailable";
+  jobs: Array<{ id: string; name: string; source: string | null; stgTable: string | null; mappingName: string | null }>;
+  mappings: Array<{ id: string; name: string; fieldCount: number; sourceFields: string[]; targetFields: string[] }>;
+};
+
 const labels: Record<DraftKind, string> = {
   schedule: "Agendamento",
   source: "Fonte de dados",
@@ -131,8 +138,9 @@ function SelectField({ label, value, options, onChange }: {
   );
 }
 
-export function PipelineNodeInspector({ data, onChange, onClose, showVerify = true }: {
+export function PipelineNodeInspector({ data, inventory, onChange, onClose, showVerify = true }: {
   data: DraftNodeData | null;
+  inventory?: InspectorInventory | null;
   onChange: (next: DraftNodeData) => void;
   onClose: () => void;
   showVerify?: boolean;
@@ -159,6 +167,13 @@ export function PipelineNodeInspector({ data, onChange, onClose, showVerify = tr
     ...data,
     mappings: data.mappings.map((row, rowIndex) => rowIndex === index ? { ...row, [key]: value } : row),
   });
+  const availableInventory = inventory?.status === "unavailable" ? null : inventory;
+  const referenceMapping = data.kind === "mapping" ? availableInventory?.mappings.find((item) => item.name === data.label) : null;
+  const suggestField = (key: "source" | "target", value: string) => {
+    const index = data.mappings.findIndex((row) => !row[key].trim());
+    if (index >= 0) updateMapping(index, key, value);
+    else if (data.mappings.length < 40) onChange({ ...data, mappings: [...data.mappings, { source: key === "source" ? value : "", target: key === "target" ? value : "" }] });
+  };
   const issues = showIssues ? validateDraftData(data) : [];
 
   return (
@@ -171,6 +186,7 @@ export function PipelineNodeInspector({ data, onChange, onClose, showVerify = tr
         <button type="button" onClick={onClose} aria-label="Fechar propriedades" className="rounded-md p-1 text-[#a8a7a5] hover:bg-white/10 hover:text-[#f5f0e7]"><X className="size-4" /></button>
       </div>
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
+        {availableInventory?.status === "stale" && <p role="status" className="rounded-lg border border-[#ffb03f]/25 bg-[#ffb03f]/[.05] px-3 py-2 text-[.6875rem] text-[#e2c79c]">Referências do inventário podem estar desatualizadas; confirme com a configuração local antes de operar.</p>}
         <Field label="Nome da etapa" value={data.label} onChange={(label) => onChange({ ...data, label })} placeholder={labels[data.kind]} />
 
         {data.kind === "schedule" && <>
@@ -188,6 +204,7 @@ export function PipelineNodeInspector({ data, onChange, onClose, showVerify = tr
         </>}
 
         {data.kind === "job" && <>
+          {availableInventory?.jobs.length ? <label className="block space-y-1.5 rounded-lg border border-[#87bedb]/25 bg-[#87bedb]/[.05] p-3"><span className="block text-xs font-semibold text-[#b4d5e5]">Job existente · referência somente leitura</span><select value={availableInventory.jobs.find((item) => item.name === data.label)?.id ?? ""} onChange={(event) => { const job = availableInventory.jobs.find((item) => item.id === event.target.value); if (job) onChange({ ...data, label: job.name }); }} className={inputClass}><option value="">Escolher job existente...</option>{availableInventory.jobs.map((job) => <option key={job.id} value={job.id}>{job.name}</option>)}</select><span className="block text-[.6875rem] text-[#92918f]">Copia apenas o nome para o rascunho. Preencha a origem abaixo; esta escolha não vincula nem executa o job local.</span></label> : null}
           <SelectField label="Modo do job" value={configValue("mode")} onChange={(value) => updateConfig("mode", value)} options={[
             { value: "extract_load", label: "Extrair e carregar" },
             { value: "extract_only", label: "Extrair sem inserir" },
@@ -198,6 +215,9 @@ export function PipelineNodeInspector({ data, onChange, onClose, showVerify = tr
         </>}
 
         {data.kind === "mapping" && <>
+          {availableInventory?.mappings.length ? <div className="space-y-2 rounded-lg border border-[#87bedb]/25 bg-[#87bedb]/[.05] p-3"><label className="block space-y-1.5"><span className="block text-xs font-semibold text-[#b4d5e5]">Mapping existente · referência somente leitura</span><select value={availableInventory.mappings.find((item) => item.name === data.label)?.id ?? ""} onChange={(event) => { const mapping = availableInventory.mappings.find((item) => item.id === event.target.value); if (mapping) onChange({ ...data, label: mapping.name }); }} className={inputClass}><option value="">Escolher nome...</option>{availableInventory.mappings.map((mapping) => <option key={mapping.id} value={mapping.id}>{mapping.name}</option>)}</select></label><p className="text-[.6875rem] text-[#92918f]">Campos sugeridos abaixo; associe cada par manualmente. O rascunho não altera o mapping original.</p>
+            {referenceMapping && <div className="grid gap-2 sm:grid-cols-2">{(["source", "target"] as const).map((key) => <div key={key}><p className="mb-1 text-[.6875rem] font-medium text-[#d2cec7]">{key === "source" ? "Campos de origem" : "Campos de destino"}</p><div className="flex max-h-24 flex-wrap gap-1 overflow-y-auto">{(key === "source" ? referenceMapping.sourceFields : referenceMapping.targetFields).slice(0, 20).map((field) => <button key={field} type="button" onClick={() => suggestField(key, field)} title={`Sugerir ${field} como campo de ${key === "source" ? "origem" : "destino"}`} className="rounded border border-white/15 bg-[#17181c] px-1.5 py-1 text-[.625rem] text-[#d2cec7] hover:border-[#ffb03f]/50">{field}</button>)}</div></div>)}</div>}
+          </div> : null}
           <div className="flex items-center justify-between gap-2">
             <div><h3 className="text-xs font-medium text-[#d2cec7]">Campos mapeados</h3><p className="text-[.6875rem] text-[#92918f]">Origem → destino</p></div>
             <button type="button" disabled={data.mappings.length >= 40} onClick={() => onChange({ ...data, mappings: [...data.mappings, { source: "", target: "" }] })} className="inline-flex items-center gap-1 rounded-md border border-white/15 px-2 py-1.5 text-xs text-[#f5f0e7] hover:border-[#ffb03f]/50 disabled:opacity-40"><Plus className="size-3.5" />Campo</button>

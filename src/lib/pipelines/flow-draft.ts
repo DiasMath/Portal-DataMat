@@ -173,8 +173,11 @@ export function parseFlowTenantId(value: unknown): string {
 }
 
 export function isFlowDraftTenantAllowed(tenantId: string, configured = process.env.PIPELINE_DRAFT_TENANTS ?? ""): boolean {
-  const allowed = new Set(["DEMO_ISOLADA", ...configured.split(",").map((item) => item.trim()).filter((item) => idPattern.test(item))]);
-  return allowed.has(tenantId);
+  return flowDraftTenants(configured).includes(tenantId);
+}
+
+export function flowDraftTenants(configured = process.env.PIPELINE_DRAFT_TENANTS ?? ""): string[] {
+  return ["DEMO_ISOLADA", ...new Set(configured.split(",").map((item) => item.trim()).filter((item) => idPattern.test(item) && item !== "DEMO_ISOLADA"))].sort((left, right) => left === "DEMO_ISOLADA" ? -1 : right === "DEMO_ISOLADA" ? 1 : left.localeCompare(right));
 }
 
 export function normalizeFlowDraft(value: unknown): FlowDraftInput {

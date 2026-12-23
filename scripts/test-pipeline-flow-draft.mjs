@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isFlowDraftTenantAllowed, normalizeFlowDraft, FLOW_DRAFT_MAX_NODES } from "../src/lib/pipelines/flow-draft.ts";
+import { flowDraftTenants, isFlowDraftTenantAllowed, normalizeFlowDraft, FLOW_DRAFT_MAX_NODES } from "../src/lib/pipelines/flow-draft.ts";
 import { FlowRequestError, assertFlowRevision, assertFlowSameOrigin, expectedFlowRevision, flowEtag, readFlowJson, FLOW_DRAFT_MAX_BYTES } from "../src/lib/pipelines/flow-http.ts";
 
 function sample() {
@@ -25,6 +25,13 @@ test("normaliza um flow agendado e isola o tenant de rascunho", () => {
   assert.equal(isFlowDraftTenantAllowed("DEMO_ISOLADA", ""), true);
   assert.equal(isFlowDraftTenantAllowed("CLIENTE_REAL", ""), false);
   assert.equal(isFlowDraftTenantAllowed("CLIENTE_REAL", "CLIENTE_REAL"), true);
+});
+
+test("lista apenas tenants de rascunho habilitados e deduplicados", () => {
+  assert.deepEqual(flowDraftTenants("LOJAJUNTOS,DEMO_ISOLADA,CLIENTE_2,LOJAJUNTOS,bad/path"), ["DEMO_ISOLADA", "CLIENTE_2", "LOJAJUNTOS"]);
+  assert.deepEqual(flowDraftTenants(""), ["DEMO_ISOLADA"]);
+  assert.equal(isFlowDraftTenantAllowed("LOJAJUNTOS", "LOJAJUNTOS"), true);
+  assert.equal(isFlowDraftTenantAllowed("bad/path", "bad/path"), false);
 });
 
 test("permite agenda manual sem horário, mas rejeita horário e fuso inválidos", () => {

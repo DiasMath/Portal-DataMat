@@ -23,12 +23,12 @@ import type { DemoFlowView } from "./model";
 import { pipelineNodeTypes, type PipelineDraftNode } from "./PipelineCanvasNode";
 import { PipelineEdgeInsertContext, pipelineEdgeTypes } from "./PipelineCanvasEdge";
 import { PipelineNodeCatalog } from "./PipelineNodeCatalog";
-import { PipelineNodeInspector, createDraftData, validateDraftData, type DraftKind, type DraftNodeData } from "./PipelineNodeInspector";
+import { PipelineNodeInspector, createDraftData, validateDraftData, type DraftKind, type DraftNodeData, type InspectorInventory } from "./PipelineNodeInspector";
 import { PipelineSimulationContext, type SimulatedNodeState } from "./PipelineSimulationContext";
 import { SimulationHistoryDialog, SimulationResultPanel, SimulationSetupDialog, type SimulatedRun, type SimulatedRunSummary, type SimulationScenario } from "./PipelineSimulationUI";
 
 const edgeStyle = { stroke: "#8b929d", strokeWidth: 2.3 };
-const tenantId = "DEMO_ISOLADA";
+const demoTenantId = "DEMO_ISOLADA";
 const allowedNext: Record<DraftKind, readonly DraftKind[]> = {
   schedule: ["source"],
   source: ["job"],
@@ -51,7 +51,7 @@ function readError(value: unknown, fallback: string): string {
   return fallback;
 }
 
-function toStoredPayload(name: string, nodes: PipelineDraftNode[], edges: Edge[]) {
+function toStoredPayload(tenantId: string, name: string, nodes: PipelineDraftNode[], edges: Edge[]) {
   return {
     tenantId,
     name: name.trim(),
@@ -137,6 +137,10 @@ function exampleData(kind: DraftKind, label: string): DraftNodeData {
 }
 
 function EditorCanvas() {
+  const [tenantId, setTenantId] = useState(demoTenantId);
+  const [tenantOptions, setTenantOptions] = useState<string[]>([demoTenantId]);
+  const [tenantListIssue, setTenantListIssue] = useState<string | null>(null);
+  const [pendingTenant, setPendingTenant] = useState<string | null>(null);
   const [nodes, setNodes, onNodesChange] = useNodesState<PipelineDraftNode>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
   const [flowName, setFlowName] = useState("Flow");
@@ -170,6 +174,8 @@ function EditorCanvas() {
   const [simulationHistory, setSimulationHistory] = useState<SimulatedRunSummary[]>([]);
   const [simulationHistoryBusy, setSimulationHistoryBusy] = useState(false);
   const [simulationHistoryIssue, setSimulationHistoryIssue] = useState<string | null>(null);
+  const [inventoryTenants, setInventoryTenants] = useState<string[]>([]);
+  const [inventoryHints, setInventoryHints] = useState<InspectorInventory | null>(null);
   const { getNodes, setViewport } = useReactFlow<PipelineDraftNode, Edge>();
   const nodesInitialized = useNodesInitialized();
   const canvasRef = useRef<HTMLDivElement>(null);
@@ -205,6 +211,54 @@ function EditorCanvas() {
     return () => window.clearInterval(timer);
   }, [simulationRun, playing]);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    async function loadTenants() {
+      try {
+        const response = await fetch("/api/pipelines/flows/tenants", { cache: "no-store", signal: controller.signal });
+        const payload: { tenants?: string[]; error?: string } = await response.json().catch(() => ({}));
+        if (!response.ok || !Array.isArray(payload.tenants)) throw new Error(payload.error || "Não foi possível listar os tenants de rascunho.");
+        const allowed = [...new Set(payload.tenants.filter((id): id is string => typeof id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(id)))];
+        if (!allowed.includes(demoTenantId)) throw new Error("Tenant de demonstração não disponível.");
+        if (!controller.signal.aborted) { setTenantOptions(allowed); setTenantListIssue(null); }
+      } catch (cause) {
+        if (!controller.signal.aborted) setTenantListIssue(cause instanceof Error ? cause.message : "Falha ao listar tenants.");
+      }
+    }
+    void loadTenants();
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function loadInventoryTenants() {
+      try {
+        const response = await fetch("/api/pipelines/inventory", { cache: "no-store", signal: controller.signal });
+        const payload: { tenants?: string[] } = await response.json().catch(() => ({}));
+        if (!response.ok || !Array.isArray(payload.tenants)) return;
+        if (!controller.signal.aborted) setInventoryTenants(payload.tenants.filter((id): id is string => typeof id === "string"));
+      } catch { /* Sugestões opcionais: o editor continua sem inventário. */ }
+    }
+    void loadInventoryTenants();
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    setInventoryHints(null);
+    if (tenantId === demoTenantId || !inventoryTenants.includes(tenantId)) return;
+    const controller = new AbortController();
+    async function loadHints() {
+      try {
+        const response = await fetch(`/api/pipelines/inventory?tenantId=${encodeURIComponent(tenantId)}`, { cache: "no-store", signal: controller.signal });
+        const payload: InspectorInventory = await response.json();
+        if (!response.ok || payload.tenantId !== tenantId || !Array.isArray(payload.jobs) || !Array.isArray(payload.mappings)) return;
+        if (!controller.signal.aborted) setInventoryHints(payload);
+      } catch { /* Um inventário ausente não bloqueia o rascunho. */ }
+    }
+    void loadHints();
+    return () => controller.abort();
+  }, [tenantId, inventoryTenants]);
+
   const openFlow = useCallback(async (targetId: string | null) => {
     const sequence = ++loadSequence.current;
     historySequence.current += 1;
@@ -224,7 +278,7 @@ function EditorCanvas() {
         const payload: { flow?: StoredFlow; error?: string } = await response.json();
         if (!response.ok) throw new Error(readError(payload, `Não foi possível abrir o flow (HTTP ${response.status}).`));
         const flow = payload.flow;
-        if (!flow || !Array.isArray(flow.nodes) || !Array.isArray(flow.edges)) throw new Error("Resposta inválida do flow salvo.");
+        if (!flow || flow.tenantId !== tenantId || !Array.isArray(flow.nodes) || !Array.isArray(flow.edges)) throw new Error("Resposta inválida do flow salvo para este cliente.");
         if (sequence !== loadSequence.current) return;
         setFlowName(flow.name);
         setNodes(flow.nodes.map((node) => ({ id: node.id, type: "pipeline", position: node.position, data: { label: node.label, kind: node.kind, config: node.config, mappings: node.mappings } })));
@@ -235,7 +289,7 @@ function EditorCanvas() {
           ? { id: flow.id, tenantId: flow.tenantId, name: flow.name, revision: flow.revision, updatedAt: flow.updatedAt }
           : entry));
         blankFlow.current = false;
-      } else {
+      } else if (tenantId === demoTenantId) {
         const response = await fetch("/api/pipelines/demo", { cache: "no-store" });
         if (!response.ok) throw new Error(`Não foi possível carregar o modelo inicial (HTTP ${response.status}).`);
         const data: DemoFlowView = await response.json();
@@ -247,6 +301,14 @@ function EditorCanvas() {
         setFlowId(null);
         setRevision(null);
         blankFlow.current = false;
+      } else {
+        if (sequence !== loadSequence.current) return;
+        setFlowName("Novo flow");
+        setNodes([]);
+        setEdges([]);
+        setFlowId(null);
+        setRevision(null);
+        blankFlow.current = true;
       }
       editVersion.current = 0;
       setDirty(false);
@@ -261,7 +323,7 @@ function EditorCanvas() {
     } finally {
       if (sequence === loadSequence.current) setLoading(false);
     }
-  }, [setNodes, setEdges]);
+  }, [setNodes, setEdges, tenantId]);
 
   useEffect(() => {
     let active = true;
@@ -271,7 +333,7 @@ function EditorCanvas() {
         const payload: { flows?: FlowSummary[]; error?: string } = await response.json();
         if (!response.ok) throw new Error(readError(payload, `Não foi possível listar os flows (HTTP ${response.status}).`));
         if (!active) return;
-        const summaries = Array.isArray(payload.flows) ? payload.flows : [];
+        const summaries = Array.isArray(payload.flows) ? payload.flows.filter((flow) => flow.tenantId === tenantId) : [];
         setFlowList(summaries);
         await openFlow(summaries[0]?.id ?? null);
       } catch (cause) {
@@ -280,7 +342,7 @@ function EditorCanvas() {
     }
     void initialize();
     return () => { active = false; loadSequence.current += 1; };
-  }, [openFlow, listReloadToken]);
+  }, [openFlow, listReloadToken, tenantId]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -416,7 +478,7 @@ function EditorCanvas() {
       const response = await fetch(flowId ? `/api/pipelines/flows/${encodeURIComponent(flowId)}?tenantId=${tenantId}` : "/api/pipelines/flows", {
         method: flowId ? "PUT" : "POST",
         headers: { "Content-Type": "application/json", ...(flowId ? { "If-Match": `"rev-${revision}"` } : {}) },
-        body: JSON.stringify(toStoredPayload(flowName, nodes, edges)),
+        body: JSON.stringify(toStoredPayload(tenantId, flowName, nodes, edges)),
       });
       const payload: { flow?: StoredFlow; error?: string; currentRevision?: number } = await response.json();
       if (response.status === 409) { setConflict(true); return; }
@@ -434,10 +496,10 @@ function EditorCanvas() {
       savingNow.current = false;
       setSaving(false);
     }
-  }, [editDirty, flowName, nodes, edges, flowId, revision]);
+  }, [editDirty, flowName, nodes, edges, flowId, revision, tenantId]);
 
   const runSimulation = async () => {
-    if (simulationBusy || !flowId || revision == null || dirty || editDirty || loading) {
+    if (tenantId !== demoTenantId || simulationBusy || !flowId || revision == null || dirty || editDirty || loading) {
       setSimulationIssue("Salve o flow e todas as alterações antes de simular.");
       return;
     }
@@ -484,7 +546,7 @@ function EditorCanvas() {
     } finally {
       if (sequence === historySequence.current) setSimulationHistoryBusy(false);
     }
-  }, []);
+  }, [tenantId]);
 
   const openSimulationHistory = () => {
     if (!flowId) return;
@@ -549,6 +611,30 @@ function EditorCanvas() {
     void performSwitch(target);
   };
 
+  const switchTenant = (target: string) => {
+    if (!tenantOptions.includes(target) || target === tenantId) return;
+    if (savingNow.current || simulationBusy) return;
+    loadSequence.current += 1;
+    historySequence.current += 1;
+    simulationSequence.current += 1;
+    pendingSimulation.current = null;
+    setPendingTenant(null);
+    setFlowList([]); setFlowId(null); setRevision(null); setFlowName("Flow");
+    setNodes([]); setEdges([]); setSelectedId(null); setSelectedEdgeId(null);
+    setPanel(null); setNewDraft(null); setEditDraft(null); setSimulationRun(null);
+    setSimulationDialog(false); setSimulationHistoryOpen(false); setPlaying(false);
+    setInventoryHints(null); setFeedback(null); setError(null); setLoading(true);
+    editVersion.current = 0; setDirty(false);
+    setTenantId(target);
+  };
+
+  const requestTenantSwitch = (target: string) => {
+    if (target === tenantId) return;
+    if (savingNow.current || simulationBusy) { setFeedback({ ok: false, text: "Aguarde a operação atual antes de trocar de cliente." }); return; }
+    if (dirty || editDirty) { setPendingTenant(target); return; }
+    switchTenant(target);
+  };
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-2 border-b border-white/10 bg-[#202126] px-3 py-2 md:px-4">
@@ -557,6 +643,12 @@ function EditorCanvas() {
           <p className="text-[.625rem] font-semibold uppercase tracking-[.13em] text-[#ffb03f]">EDITOR DE FLOWS</p>
           <input aria-label="Nome do flow" value={flowName} onChange={(event) => { setFlowName(event.target.value); markDirty(); }} className="min-w-0 max-w-[15rem] border-0 bg-transparent p-0 text-sm font-semibold text-[#f5f0e7] outline-none focus:text-[#ffb03f]" />
         </div>
+        <label className="flex items-center gap-1.5 text-[.6875rem] text-[#b9b6b1]">Cliente
+          <select aria-label="Cliente do flow" value={tenantId} onChange={(event) => requestTenantSwitch(event.target.value)} className="max-w-[10rem] rounded-lg border border-white/15 bg-[#17181c] px-2 py-1.5 text-xs text-[#f5f0e7] outline-none focus:border-[#ffb03f]">
+            {tenantOptions.map((id) => <option key={id} value={id}>{id === demoTenantId ? "Demonstração" : id}</option>)}
+          </select>
+        </label>
+        {tenantListIssue && <span role="status" title={tenantListIssue} className="max-w-32 truncate text-[.625rem] text-[#ffb3aa]">Lista de clientes indisponível</span>}
         <select aria-label="Abrir flow salvo" value={flowId ?? ""} onChange={(event) => { if (event.target.value) requestSwitch(event.target.value); }} className="max-w-[10rem] rounded-lg border border-white/15 bg-[#17181c] px-2 py-1.5 text-xs text-[#d2cec7] outline-none focus:border-[#ffb03f]">
           <option value="">{flowId ? "Selecionar flow" : "Novo rascunho"}</option>
           {flowList.map((flow) => <option key={flow.id} value={flow.id}>{flow.name}</option>)}
@@ -568,8 +660,8 @@ function EditorCanvas() {
           <button type="button" onClick={deleteSelected} disabled={!selectedId} aria-label="Excluir etapa selecionada" title="Excluir etapa selecionada" className="rounded-lg border border-white/15 p-1.5 text-[#b9b6b1] hover:text-[#ff9186] disabled:opacity-35"><Trash2 className="size-4" /></button>
           <button type="button" onClick={validate} disabled={loading || !!error} className="inline-flex items-center gap-1.5 rounded-lg bg-[#ffb03f] px-2.5 py-1.5 text-xs font-semibold text-[#242326] hover:bg-[#ffc16a] disabled:opacity-45"><Check className="size-4" />Validar</button>
           <button type="button" onClick={() => void saveFlow()} disabled={saving || loading || !!error || (!dirty && !!flowId)} className="inline-flex items-center gap-1 rounded-lg border border-[#ffb03f]/50 px-2.5 py-1.5 text-xs font-semibold text-[#ffb03f] hover:bg-[#ffb03f]/10 disabled:opacity-40"><Save className="size-3.5" />{saving ? "Salvando..." : "Salvar flow"}</button>
-          <button type="button" onClick={openSimulationHistory} disabled={!flowId || loading || dirty || editDirty} title="Ver simulações recentes deste flow" aria-label="Histórico de simulações" className="rounded-lg border border-white/15 p-1.5 text-[#b9b6b1] hover:border-[#ffb03f]/50 hover:text-[#ffb03f] disabled:opacity-35"><History className="size-4" /></button>
-          <button type="button" onClick={() => { setSimulationScenario("success"); setSimulationIssue(null); setSimulationDialog(true); }} disabled={!flowId || loading || saving || dirty || editDirty || nodes.length === 0 || simulationBusy} title={!flowId || dirty || editDirty ? "Salve o flow antes de simular" : "Simular com dados fictícios"} className="inline-flex items-center gap-1.5 rounded-lg border border-[#8cd7ae]/45 px-2.5 py-1.5 text-xs font-semibold text-[#a9e5c2] hover:bg-[#8cd7ae]/10 disabled:opacity-40"><Play className="size-3.5" />Simular</button>
+          {tenantId === demoTenantId && <><button type="button" onClick={openSimulationHistory} disabled={!flowId || loading || dirty || editDirty} title="Ver simulações recentes deste flow" aria-label="Histórico de simulações" className="rounded-lg border border-white/15 p-1.5 text-[#b9b6b1] hover:border-[#ffb03f]/50 hover:text-[#ffb03f] disabled:opacity-35"><History className="size-4" /></button>
+          <button type="button" onClick={() => { setSimulationScenario("success"); setSimulationIssue(null); setSimulationDialog(true); }} disabled={!flowId || loading || saving || dirty || editDirty || nodes.length === 0 || simulationBusy} title={!flowId || dirty || editDirty ? "Salve o flow antes de simular" : "Simular com dados fictícios"} className="inline-flex items-center gap-1.5 rounded-lg border border-[#8cd7ae]/45 px-2.5 py-1.5 text-xs font-semibold text-[#a9e5c2] hover:bg-[#8cd7ae]/10 disabled:opacity-40"><Play className="size-3.5" />Simular</button></>}
           <button type="button" onClick={() => requestSwitch("reset")} aria-label="Descartar alterações" title="Descartar alterações" className="rounded-lg border border-white/15 p-1.5 text-[#b9b6b1] hover:text-[#f5f0e7]"><RotateCcw className="size-4" /></button>
         </div>
       </header>
@@ -601,7 +693,7 @@ function EditorCanvas() {
         {panel && <button type="button" className="absolute inset-0 z-10 cursor-default" aria-label="Fechar painel lateral" onClick={() => { setPanel(null); setEditDraft(null); setInsertEdgeId(null); }} />}
         <button type="button" onClick={() => { if (editDirty) { setFeedback({ ok: false, text: "Salve ou cancele a edição da etapa antes de adicionar outra." }); return; } setEditDraft(null); setInsertEdgeId(selectedEdgeId); setPanel((current) => current === "catalog" ? null : "catalog"); }} aria-label="Adicionar etapa" title="Adicionar etapa" className="absolute right-4 top-4 z-30 flex size-11 items-center justify-center rounded-xl bg-[#ffb03f] text-[#242326] shadow-[0_7px_20px_rgba(0,0,0,0.32)] transition hover:bg-[#ffc16a]"><Plus className="size-5" /></button>
         {panel && <aside className="absolute bottom-4 right-4 top-16 z-20 flex w-[min(20rem,calc(100vw-6rem))] flex-col overflow-hidden rounded-xl border border-white/15 bg-[#1f2025] shadow-[-14px_16px_45px_rgba(0,0,0,0.38)]" aria-label={panel === "catalog" ? "Adicionar elementos" : "Configurar etapa"}>
-          {panel === "catalog" ? <><div className="min-h-0 flex-1"><PipelineNodeCatalog onAdd={startNewNode} /></div>{insertEdgeId && <p className="border-t border-white/10 px-4 py-2 text-[.6875rem] text-[#ffb03f]">A nova etapa entrará nesta conexão.</p>}</> : <><div className="min-h-0 flex-1"><PipelineNodeInspector key={selectedId} data={editDraft} onChange={(data) => { setEditDraft(data); setEditIssue(null); }} onClose={() => { setPanel(null); setEditDraft(null); }} showVerify={false} /></div><div className="border-t border-white/10 p-3">{editIssue && <p role="alert" className="mb-2 text-xs text-[#ffb3aa]">{editIssue}</p>}<div className="flex gap-2"><button type="button" onClick={() => { setPanel(null); setEditDraft(null); }} className="rounded-lg border border-white/15 px-3 py-2 text-xs text-[#d2cec7]">Cancelar</button><button type="button" onClick={saveEdit} disabled={!editDirty} className="flex-1 rounded-lg bg-[#ffb03f] px-3 py-2 text-xs font-semibold text-[#242326] hover:bg-[#ffc16a] disabled:opacity-40">Salvar alterações</button></div></div></>}
+          {panel === "catalog" ? <><div className="min-h-0 flex-1"><PipelineNodeCatalog onAdd={startNewNode} /></div>{insertEdgeId && <p className="border-t border-white/10 px-4 py-2 text-[.6875rem] text-[#ffb03f]">A nova etapa entrará nesta conexão.</p>}</> : <><div className="min-h-0 flex-1"><PipelineNodeInspector key={selectedId} data={editDraft} inventory={inventoryHints} onChange={(data) => { setEditDraft(data); setEditIssue(null); }} onClose={() => { setPanel(null); setEditDraft(null); }} showVerify={false} /></div><div className="border-t border-white/10 p-3">{editIssue && <p role="alert" className="mb-2 text-xs text-[#ffb3aa]">{editIssue}</p>}<div className="flex gap-2"><button type="button" onClick={() => { setPanel(null); setEditDraft(null); }} className="rounded-lg border border-white/15 px-3 py-2 text-xs text-[#d2cec7]">Cancelar</button><button type="button" onClick={saveEdit} disabled={!editDirty} className="flex-1 rounded-lg bg-[#ffb03f] px-3 py-2 text-xs font-semibold text-[#242326] hover:bg-[#ffc16a] disabled:opacity-40">Salvar alterações</button></div></div></>}
         </aside>}
       </section>
       <Dialog open={newDraft !== null} onOpenChange={(open) => { if (!open) { setNewDraft(null); setModalIssue(null); setInsertEdgeId(null); } }}>
@@ -609,7 +701,7 @@ function EditorCanvas() {
           <DialogTitle className="sr-only">Configurar nova etapa</DialogTitle>
           <DialogDescription className="sr-only">Preencha os campos e salve para inserir a etapa no flow.</DialogDescription>
           <div className="min-h-0 flex-1">
-            <PipelineNodeInspector data={newDraft} onChange={(data) => { setNewDraft(data); setModalIssue(null); }} onClose={() => { setNewDraft(null); setModalIssue(null); setInsertEdgeId(null); }} showVerify={false} />
+            <PipelineNodeInspector data={newDraft} inventory={inventoryHints} onChange={(data) => { setNewDraft(data); setModalIssue(null); }} onClose={() => { setNewDraft(null); setModalIssue(null); setInsertEdgeId(null); }} showVerify={false} />
           </div>
           <div className="shrink-0 border-t border-white/10 bg-[#202126] px-4 py-3">
             {modalIssue && <p role="alert" className="mb-2 text-xs text-[#ffb3aa]">{modalIssue}</p>}
@@ -630,6 +722,13 @@ function EditorCanvas() {
             <button type="button" onClick={() => setPendingSwitch(null)} className="rounded-lg border border-white/15 px-3 py-2 text-xs text-[#d2cec7]">Voltar ao editor</button>
             <button type="button" onClick={() => { if (pendingSwitch) void performSwitch(pendingSwitch); }} className="rounded-lg bg-[#ffb03f] px-3 py-2 text-xs font-semibold text-[#242326]">Descartar e continuar</button>
           </div>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={pendingTenant !== null} onOpenChange={(open) => { if (!open) setPendingTenant(null); }}>
+        <DialogContent showCloseButton={false} className="max-w-md border-white/15 bg-[#202126] text-[#f5f0e7]">
+          <DialogTitle>Trocar de cliente?</DialogTitle>
+          <DialogDescription className="text-sm text-[#b9b6b1]">As alterações deste flow ainda não foram salvas. Salve antes de trocar de cliente ou descarte este rascunho.</DialogDescription>
+          <div className="flex justify-end gap-2"><button type="button" onClick={() => setPendingTenant(null)} className="rounded-lg border border-white/15 px-3 py-2 text-xs text-[#d2cec7]">Voltar ao editor</button><button type="button" disabled={saving || simulationBusy} onClick={() => { if (pendingTenant) switchTenant(pendingTenant); }} className="rounded-lg bg-[#ffb03f] px-3 py-2 text-xs font-semibold text-[#242326] disabled:opacity-40">{saving ? "Aguardando salvamento..." : "Descartar e trocar"}</button></div>
         </DialogContent>
       </Dialog>
       <Dialog open={conflict} onOpenChange={setConflict}>

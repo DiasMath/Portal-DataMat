@@ -89,7 +89,7 @@ export function PipelinesOverview() {
               <RefreshCcw className={"size-4 " + (loading ? "animate-spin" : "")} aria-hidden="true" />
               Atualizar
             </button>
-            <Link href="/pipelines/demo" className="inline-flex items-center gap-2 rounded-lg bg-[#ffb03f] px-3 py-2 text-sm font-semibold text-[#242326] transition hover:bg-[#ffc16a]">
+            <Link href="/pipelines/flows" className="inline-flex items-center gap-2 rounded-lg bg-[#ffb03f] px-3 py-2 text-sm font-semibold text-[#242326] transition hover:bg-[#ffc16a]">
               <FlaskConical className="size-4" aria-hidden="true" />
               Editor de flows
               <ArrowRight className="size-4" aria-hidden="true" />
