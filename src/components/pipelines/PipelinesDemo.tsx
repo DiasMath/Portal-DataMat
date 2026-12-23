@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ArrowLeft, Check, History, Play, Plus, RefreshCcw, RotateCcw, Save, Trash2 } from "lucide-react";
 import {
   addEdge,
@@ -141,6 +142,7 @@ function exampleData(kind: DraftKind, label: string): DraftNodeData {
 }
 
 function EditorCanvas() {
+  const router = useRouter();
   const [preferredTenantId, setPreferredTenantId] = usePipelineTenant();
   const [tenantId, setTenantId] = useState(demoTenantId);
   const [tenantOptions, setTenantOptions] = useState<string[]>([demoTenantId]);
@@ -156,6 +158,7 @@ function EditorCanvas() {
   const [saving, setSaving] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [pendingSwitch, setPendingSwitch] = useState<string | "new" | "reset" | null>(null);
+  const [pendingNavigation, setPendingNavigation] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [panel, setPanel] = useState<"catalog" | null>(null);
@@ -204,6 +207,7 @@ function EditorCanvas() {
     // Keyboard nudges change positions without firing onNodeDragStop.
     if (changes.getByType("position").some((change) => change.position && !change.dragging)) markDirty();
   }, [onNodesChange, markDirty]);
+
   const availableKinds = useMemo(() => new Set(nodes.map((node) => node.data.kind)), [nodes]);
   const simulatedNodeStates = useMemo(() => {
     const states = new Map<string, SimulatedNodeState>();
@@ -444,6 +448,26 @@ function EditorCanvas() {
 
   const selectedNode = nodes.find((node) => node.id === selectedId);
   const editDirty = Boolean(editDraft && selectedNode && JSON.stringify(editDraft) !== JSON.stringify(selectedNode.data));
+  useEffect(() => {
+    if (!dirty && !editDirty) return;
+    const guardLink = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+      const anchor = target.closest("a[href]");
+      if (!(anchor instanceof HTMLAnchorElement) || anchor.hasAttribute("download")) return;
+      const linkTarget = anchor.getAttribute("target");
+      if (linkTarget && linkTarget.toLowerCase() !== "_self") return;
+      const destination = new URL(anchor.href, window.location.href);
+      if (destination.origin !== window.location.origin) return;
+      if (destination.pathname === window.location.pathname && destination.search === window.location.search) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setPendingNavigation(destination.pathname + destination.search + destination.hash);
+    };
+    document.addEventListener("click", guardLink, true);
+    return () => document.removeEventListener("click", guardLink, true);
+  }, [dirty, editDirty]);
   const closeEdit = () => {
     if (editDirty) { setEditDiscardOpen(true); return; }
     setEditDraft(null);
@@ -823,6 +847,16 @@ function EditorCanvas() {
           <div className="flex justify-end gap-2">
             <button type="button" onClick={() => setPendingSwitch(null)} className="rounded-lg border border-white/15 px-3 py-2 text-xs text-[#d2cec7]">Voltar ao editor</button>
             <button type="button" onClick={() => { if (pendingSwitch) void performSwitch(pendingSwitch); }} className="rounded-lg bg-[#ffb03f] px-3 py-2 text-xs font-semibold text-[#242326]">Descartar e continuar</button>
+          </div>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={pendingNavigation !== null} onOpenChange={(open) => { if (!open) setPendingNavigation(null); }}>
+        <DialogContent showCloseButton={false} className="max-w-md border-white/15 bg-[#202126] text-[#f5f0e7]">
+          <DialogTitle>Sair do editor sem salvar?</DialogTitle>
+          <DialogDescription className="text-sm text-[#b9b6b1]">As alterações deste flow ainda não foram salvas. Volte ao editor para salvar antes de sair.</DialogDescription>
+          <div className="flex justify-end gap-2">
+            <button type="button" onClick={() => setPendingNavigation(null)} className="rounded-lg border border-white/15 px-3 py-2 text-xs text-[#d2cec7]">Voltar ao editor</button>
+            <button type="button" onClick={() => { const href = pendingNavigation; setPendingNavigation(null); if (href) router.push(href); }} className="rounded-lg bg-[#ffb03f] px-3 py-2 text-xs font-semibold text-[#242326]">Descartar e sair</button>
           </div>
         </DialogContent>
       </Dialog>
