@@ -61,6 +61,15 @@ class ObserverTests(unittest.TestCase):
             self.assertEqual(output.read_text(encoding="utf-8").count("TEST"), 1)
             self.assertFalse(list(Path(folder).glob(".pipeline-snapshot-*")))
 
+    def test_nested_log_cannot_write_into_py_checkout(self):
+        with tempfile.TemporaryDirectory() as folder:
+            checkout = Path(folder) / "_PY"
+            log = checkout / "tenants" / "CLIENTE" / "logs" / "tenant.log"
+            output = checkout / "state" / "snapshot.json"
+            with self.assertRaises(ValueError):
+                write_snapshot({"tenantId": "CLIENTE", "runs": []}, output, log)
+            self.assertFalse(output.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

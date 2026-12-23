@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Clock3, FlaskConical, RefreshCcw } from "lucide-react";
 import { JobTimeline } from "./JobTimeline";
+import { usePipelineTenant } from "./usePipelineTenant";
 import { PipelinesHealth } from "./PipelinesHealth";
 import { ambiguousRunNotice, etlLabel, formatDate, formatDuration, gatewayLabel, runStatusLabel, statusLabel, type OverviewView } from "./model";
 
@@ -18,7 +19,7 @@ export function PipelinesOverview() {
   const [data, setData] = useState<OverviewView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [selectedTenantId, setSelectedTenantId] = useState<string | null>(null);
+  const [selectedTenantId, setSelectedTenantId] = usePipelineTenant();
   const [reloadToken, setReloadToken] = useState(0);
 
   useEffect(() => {

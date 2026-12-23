@@ -35,6 +35,13 @@ try {
   const created = await call(payload); assert.equal(created.status, 201, JSON.stringify(created.data)); assert.equal(created.data.created, 2);
   assert.equal(created.response.headers.get("cache-control"), "private, no-store");
   assert.equal((await root.collection("items").get()).size, 2);
+  const reviewResponse = await fetch(base + `/api/pipelines/config-drafts/validation?tenantId=${tenantId}`, { headers: { Cookie: cookie }, signal: AbortSignal.timeout(20000) });
+  const review = await reviewResponse.json();
+  assert.equal(reviewResponse.status, 200, JSON.stringify(review));
+  const importedSource = review.items.find((item) => item.kind === "source" && item.name === "Fonte Importada");
+  assert.equal(importedSource.review.state, "needs_runtime_review");
+  assert.ok(importedSource.review.issues.some((issue) => issue.field === "connectionRef"));
+  assert.ok(!JSON.stringify(importedSource.review).includes("Conexao Local"));
   const replay = await call(payload); assert.equal(replay.status, 201, JSON.stringify(replay.data)); assert.equal(replay.data.created, 0); assert.equal(replay.data.skipped, 2);
   assert.equal((await call({ ...payload, items: [{ ...items[0], config: { ...items[0].config, objectRef: "Outro Objeto" } }, items[1]] })).status, 409);
   assert.equal((await root.collection("items").get()).size, 2);

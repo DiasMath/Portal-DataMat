@@ -62,7 +62,7 @@ try {
       if (found && found.digest === digest && found.currentDigest === digest) return { item, id, digest, action: "skipped" };
       if (found && oldInput) {
         const old = oldByIdentity.get(key), oldDigest = old && configDraftImportDigest(old);
-        if (found.digest === oldDigest && found.currentDigest === oldDigest && found.createdBy === "codex-local-bootstrap" && found.updatedBy === "codex-local-bootstrap" && found.revision === 1) return { item, id, digest, action: "updated" };
+        if (found.digest === oldDigest && found.currentDigest === oldDigest && found.createdBy === "codex-local-bootstrap" && found.updatedBy === "codex-local-bootstrap" && Number.isSafeInteger(found.revision) && found.revision >= 1) return { item, id, digest, action: "updated", revision: found.revision };
       }
       if (found || oldInput) throw new Error(`Existing manual or changed draft: ${item.kind}/${item.name}`);
       return { item, id, digest, action: "created" };
@@ -78,7 +78,7 @@ try {
             importDigest: action.digest, createdBy: "codex-local-bootstrap", updatedBy: "codex-local-bootstrap",
           });
         if (action.action === "updated") transaction.update(root.collection("items").doc(action.id), {
-          config: action.item.config, revision: 2, updatedAt: now, importDigest: action.digest, updatedBy: "codex-local-bootstrap",
+          config: action.item.config, revision: action.revision + 1, updatedAt: now, importDigest: action.digest, updatedBy: "codex-local-bootstrap",
         });
       }
       transaction.set(root, { itemCount: existing.size + created, updatedAt: now }, { merge: true });

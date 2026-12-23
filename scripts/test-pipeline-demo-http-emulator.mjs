@@ -37,12 +37,13 @@ const input = normalizeFlowDraft({
   ],
 });
 
-async function api(path, { method = "GET", cookie, origin, key, body } = {}) {
+async function api(path, { method = "GET", cookie, origin, key, ifMatch, body } = {}) {
   const response = await fetch(base + path, {
     method, headers: {
       ...(cookie ? { Cookie: cookie } : {}),
       ...(origin ? { Origin: origin, "Sec-Fetch-Site": origin === base ? "same-origin" : "cross-site" } : {}),
       ...(key ? { "Idempotency-Key": key } : {}),
+      ...(ifMatch ? { "If-Match": ifMatch } : {}),
       ...(body ? { "Content-Type": "application/json" } : {}),
     },
     body: body ? JSON.stringify(body) : undefined,
@@ -72,6 +73,13 @@ try {
   assert.ok(tenants.data.tenants.includes("DEMO_ISOLADA"));
   if (process.env.PIPELINE_DRAFT_TENANTS?.includes("LOJAJUNTOS")) assert.ok(tenants.data.tenants.includes("LOJAJUNTOS"));
   assert.equal(tenants.response.headers.get("cache-control"), "private, no-store");
+  const moved = { ...input, nodes: input.nodes.map((node) => node.id === "job" ? { ...node, position: { x: 240, y: 35 } } : node) };
+  const saved = await api(`/api/pipelines/flows/${flowId}?tenantId=${tenantId}`, { method: "PUT", cookie, origin: base, ifMatch: '"rev-1"', body: moved });
+  assert.equal(saved.status, 200, JSON.stringify(saved.data));
+  assert.equal(saved.data.flow.revision, 2);
+  const reopened = await api(`/api/pipelines/flows/${flowId}?tenantId=${tenantId}`, { cookie });
+  assert.equal(reopened.status, 200);
+  assert.deepEqual(reopened.data.flow.nodes.find((node) => node.id === "job").position, { x: 240, y: 35 });
   const body = { tenantId, flowId, scenario: "success" };
   const key = "babb1000-7c0a-4c0a-8c0a-123456789abc";
   assert.equal((await api("/api/pipelines/demo/runs", { method: "POST", cookie, origin: "https://other.example", key, body })).status, 403);

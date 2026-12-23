@@ -7,12 +7,13 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import json
 import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Iterable
+
+from reconcile import _write_atomic
 
 
 LINE = re.compile(r"^(?P<when>\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d+) - (?P<logger>[^ ]+) - (?P<level>[A-Z]+) - (?P<message>.*)$")
@@ -317,8 +318,7 @@ def main() -> None:
     args = cli.parse_args()
     parser = TenantLogParser(args.tenant)
     read_incremental(args.log, parser)
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(parser.snapshot(max(1, args.last)), ensure_ascii=False, indent=2), encoding="utf-8")
+    _write_atomic(args.out, parser.snapshot(max(1, args.last)))
     print(f"{len(parser.runs)} run(s) parsed; wrote sanitized snapshot to {args.out}")
 
 

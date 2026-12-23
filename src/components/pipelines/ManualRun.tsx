@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { AlertTriangle, Clock3, Play, RefreshCcw } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { formatDate, type OverviewView } from "./model";
+import { usePipelineTenant } from "./usePipelineTenant";
 
 type Mode = "validate" | "preview" | "export_excel" | "job_stg" | "procedures_only" | "flow_full";
 type Command = {
@@ -35,7 +36,8 @@ function stateLabel(command: Command): string {
 
 export function ManualRun() {
   const [overview, setOverview] = useState<OverviewView | null>(null);
-  const [tenantId, setTenantId] = useState("");
+  const [selectedTenantId, setTenantId] = usePipelineTenant();
+  const tenantId = overview?.tenants.some((item) => item.id === selectedTenantId) ? selectedTenantId : overview?.tenants[0]?.id ?? "";
   const [queue, setQueue] = useState<Queue | null>(null);
   const [mode, setMode] = useState<Mode>("validate");
   const [job, setJob] = useState("");
@@ -58,7 +60,6 @@ export function ManualRun() {
         const result: OverviewView = await response.json();
         if (!Array.isArray(result.tenants)) throw new Error("Resposta inválida dos clientes.");
         setOverview(result);
-        setTenantId((current) => result.tenants.some((item) => item.id === current) ? current : result.tenants[0]?.id ?? "");
       } catch (cause) {
         if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Falha ao carregar clientes.");
       } finally {

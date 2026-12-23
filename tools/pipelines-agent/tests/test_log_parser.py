@@ -1,8 +1,9 @@
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from log_parser import LogResetError, TenantLogParser, read_incremental
+from log_parser import LogResetError, TenantLogParser, main, read_incremental
 
 
 PREFIX = "2026-12-22 08:43:21,815 - DataMat.Main - INFO - "
@@ -97,6 +98,18 @@ class ParserTests(unittest.TestCase):
             with self.assertRaises(LogResetError):
                 read_incremental(path, parser, cursor)
             self.assertEqual(parser.lines_read, consumed)
+
+    def test_cli_rejects_output_inside_py_checkout(self):
+        with tempfile.TemporaryDirectory() as folder:
+            checkout = Path(folder) / "_PY"
+            checkout.mkdir()
+            log = checkout / "tenant.log"
+            log.write_text("".join(LOG), encoding="utf-8")
+            output = checkout / "snapshot.json"
+            with patch("sys.argv", ["log_parser.py", "--log", str(log), "--tenant", "TEST", "--out", str(output)]):
+                with self.assertRaises(ValueError):
+                    main()
+            self.assertFalse(output.exists())
 
 
 if __name__ == "__main__":

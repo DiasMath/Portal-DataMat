@@ -197,7 +197,7 @@ export function PipelineNodeInspector({ data, inventory, onChange, onClose, show
 
         {data.kind === "source" && <>
           <SelectField label="Tipo de fonte" value={configValue("type")} onChange={(value) => updateConfig("type", value)} options={[
-            { value: "api", label: "API REST" }, { value: "database", label: "Banco de dados" }, { value: "file", label: "Arquivo" },
+            { value: "api", label: "API REST" }, { value: "database", label: "Banco de dados" }, { value: "file", label: "Arquivo" }, { value: "google_sheets", label: "Google Sheets" }, { value: "google_drive", label: "Google Drive" },
           ]} />
           <Field label="Conexão" value={configValue("connection")} onChange={(value) => updateConfig("connection", value)} placeholder="Nome da conexão cadastrada" hint="Use uma referência; credenciais não são digitadas neste rascunho." />
           <Field label="Objeto ou endpoint" value={configValue("object")} onChange={(value) => updateConfig("object", value)} placeholder="/pedidos ou tabela_origem" />

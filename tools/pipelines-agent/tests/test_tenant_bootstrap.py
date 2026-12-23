@@ -24,6 +24,7 @@ class TenantBootstrapTests(unittest.TestCase):
                 "JOBS = [Job(name='Carga Exemplo', map_id='map_example', type='api', "
                 "db_name='DB_STG_NAME', table='stg_exemplo', endpoint='/private/endpoint', "
                 "auth=OAUTH_CONFIG, paging=PAGING, params={'status': 'private-value'}, "
+                "param_matrix={'situacoes[]': ['private-value']}, "
                 "full_load_config={'weekday': 7, 'years': [2025, 2026]})]\n",
                 encoding="utf-8",
             )
@@ -32,17 +33,24 @@ class TenantBootstrapTests(unittest.TestCase):
                 "key_cols=['id'], validation_rules={'id': {'nullable': False, 'unique': True}})}\n",
                 encoding="utf-8",
             )
+            config_dir = Path(directory) / "tenants" / "CLIENTE" / "config"
+            config_dir.mkdir()
+            (config_dir / "config.json").write_text('{"parametros":{"PERIODO":"private-pbi-value"}}', encoding="utf-8")
             result = build_manifest(Path(directory), "CLIENTE")
             self.assertEqual(result["counts"], {"tenant": 1, "source": 1, "job": 1, "mapping": 1})
             dumped = json.dumps(result)
             self.assertNotIn("/private/endpoint", dumped)
             self.assertNotIn("private-value", dumped)
+            self.assertNotIn("private-pbi-value", dumped)
+            self.assertTrue(any(gap["field"] == "pbiConfig.parametros.PERIODO" for gap in result["gaps"]))
             job = next(item for item in result["items"] if item["kind"] == "job")
             source = next(item for item in result["items"] if item["kind"] == "source")
             self.assertEqual(job["config"]["load"]["full"]["years"], [2025, 2026])
             self.assertEqual(job["config"]["load"]["full"]["weekday"], 7)
             self.assertEqual(job["config"]["api"]["paging"], {"mode": "page", "pageParam": "pagina", "sizeParam": "limite", "size": 100})
             self.assertEqual(source["config"]["authKind"], "oauth2_generic")
+            self.assertEqual(len(job["config"]["api"]["paramMatrixRefs"]), 1)
+            self.assertEqual(job["config"]["api"]["paramMatrixRefs"], ["situacoes[]"])
             self.assertNotIn("SECRET_ENV", dumped)
 
     def test_rejects_linked_tenant_path(self) -> None:

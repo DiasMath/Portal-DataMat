@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowLeft, Clock3, Database, FlaskConical } from "lucide-react";
 import { JobTimeline } from "./JobTimeline";
 import { etlLabel, formatDate, formatDuration, gatewayLabel, runStatusLabel, statusLabel, type JobTimingView, type OverviewView, type RunView } from "./model";
+import { usePipelineTenant } from "./usePipelineTenant";
 
 const stages = [
   { key: "extraction", label: "Extração" },
@@ -15,6 +16,7 @@ const stages = [
 ] as const;
 
 export function RunDetail({ runId, initialTenantId }: { runId: string; initialTenantId?: string }) {
+  const [, selectTenant] = usePipelineTenant();
   const [run, setRun] = useState<RunView | null>(null);
   const [tenantName, setTenantName] = useState("");
   const [selected, setSelected] = useState<JobTimingView | null>(null);
@@ -44,6 +46,7 @@ export function RunDetail({ runId, initialTenantId }: { runId: string; initialTe
         setSimulated(demo);
         setTenantName(tenant.name);
         setTenantId(tenant.id);
+        selectTenant(tenant.id);
         let selectedRun: RunView;
         if (demo) {
           if (!tenant.lastRun || tenant.lastRun.id !== runId) throw new Error("Execução de exemplo não encontrada.");
@@ -66,7 +69,7 @@ export function RunDetail({ runId, initialTenantId }: { runId: string; initialTe
     }
     void load();
     return () => controller.abort();
-  }, [runId, initialTenantId, reloadToken]);
+  }, [runId, initialTenantId, reloadToken, selectTenant]);
 
   return (
     <main className="brand-page min-h-[calc(100vh-4rem)] px-4 pb-8 pt-4 md:px-7 md:pt-5">

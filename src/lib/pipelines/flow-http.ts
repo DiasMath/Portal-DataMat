@@ -16,7 +16,10 @@ export function assertFlowSameOrigin(request: Request): void {
   const origin = request.headers.get("origin");
   const fetchSite = request.headers.get("sec-fetch-site");
   const expected = new URL(request.url).origin;
-  if (fetchSite === "cross-site" || (origin ? origin !== expected : fetchSite !== "same-origin")) {
+  const host = request.headers.get("host");
+  const localOrigin = process.env.NODE_ENV !== "production" && host !== null &&
+    /^(?:localhost|127\.0\.0\.1)(?::\d+)?$/.test(host) && origin === `http://${host}`;
+  if (fetchSite === "cross-site" || (origin ? origin !== expected && !localOrigin : fetchSite !== "same-origin")) {
     throw new FlowRequestError(403, "Origem não permitida.");
   }
 }

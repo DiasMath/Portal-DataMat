@@ -18,6 +18,7 @@ from inventory import _assignment, _call_keywords, _tree
 
 
 SAFE = re.compile(r"[\w .-]{1,120}\Z", re.UNICODE)
+SAFE_PARAM = re.compile(r"(?:[\w .-]{1,120}|[\w .-]{1,118}\[\])\Z", re.UNICODE)
 TENANT = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")
 SENSITIVE = re.compile(r"secret|token|password|passwd|credential|api_?key|bearer|authorization", re.I)
 
@@ -166,7 +167,15 @@ def _job(keywords: dict[str, ast.AST], gaps: list[dict[str, str]], paging_defs: 
         _add_int(keywords, original, api, target)
     for original, target in (("params", "paramRefs"), ("param_matrix", "paramMatrixRefs")):
         if original in keywords:
-            api[target] = [field for field in _dict(keywords[original]) if SAFE.fullmatch(field)]
+            refs: list[str] = []
+            for field in _dict(keywords[original]):
+                if SAFE_PARAM.fullmatch(field) and not SENSITIVE.search(field):
+                    refs.append(field)
+                else:
+                    opaque = "PARAM_" + hashlib.sha256(field.encode("utf-8")).hexdigest()[:12]
+                    refs.append(opaque)
+                    gaps.append({"kind": "job", "name": name, "field": f"api.{target}.{opaque}", "reason": "parameter name requires runtime review"})
+            api[target] = refs
             gaps.append({"kind": "job", "name": name, "field": f"api.{target}", "reason": "parameter values intentionally omitted"})
     if "parent_sync" in keywords:
         parent = _dict(keywords["parent_sync"])
@@ -255,6 +264,21 @@ def build_manifest(py_root: Path, tenant: str) -> dict[str, Any]:
                 if kind in {"none", "oauth2_generic", "oauth2_client_credentials", "api_key", "basic_auth", "service_account"}:
                     auth_kinds[shared_name] = kind
     gaps: list[dict[str, str]] = [{"kind": "tenant", "name": tenant, "field": "timezone", "reason": "America/Sao_Paulo is a bootstrap assumption; verify before use"}]
+    pbi_config = root / "tenants" / tenant / "config" / "config.json"
+    if pbi_config.exists():
+        if pbi_config.is_symlink() or not pbi_config.is_file() or pbi_config.stat().st_size > 512 * 1024:
+            raise ValueError("Unsupported Power BI configuration file")
+        pbi_data = json.loads(pbi_config.read_text(encoding="utf-8-sig"))
+        if not isinstance(pbi_data, dict):
+            raise ValueError("Unsupported Power BI configuration shape")
+        for key, value in pbi_data.items():
+            if not isinstance(key, str) or not SAFE.fullmatch(key):
+                continue
+            gaps.append({"kind": "tenant", "name": tenant, "field": f"pbiConfig.{key}", "reason": "Power BI configuration is separate from ETL drafts"})
+            if key == "parametros" and isinstance(value, dict):
+                for nested in value:
+                    if isinstance(nested, str) and SAFE.fullmatch(nested):
+                        gaps.append({"kind": "tenant", "name": tenant, "field": f"pbiConfig.parametros.{nested}", "reason": "Power BI parameter value is intentionally excluded"})
     items: list[dict[str, Any]] = [{"kind": "tenant", "name": tenant, "config": {"displayName": tenant, "timezone": "America/Sao_Paulo", "databaseRef": "DB_STG_NAME"}}]
     for key, call in zip(maps_node.keys, maps_node.values):
         map_id = _label(key)

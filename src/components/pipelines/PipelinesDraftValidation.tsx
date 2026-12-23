@@ -9,11 +9,12 @@ export type DraftValidationItem = {
   status: "valid_draft" | "unverified_database" | "missing_reference" | "invalid_draft";
   databaseVerified: false;
   issues: Array<{ code: string; message: string }>;
+  review?: { state: "needs_runtime_review" | "metadata_only" | "manual"; issues: Array<{ code: string; field: string; message: string }> };
 };
 
 type DraftValidation = {
   tenantId: string;
-  summary: { validDraft: number; unverifiedDatabase: number; missingReference: number; invalidDraft: number };
+  summary: { validDraft: number; unverifiedDatabase: number; missingReference: number; invalidDraft: number; needsRuntimeReview?: number; runtimeIssues?: number };
   items: DraftValidationItem[];
 };
 

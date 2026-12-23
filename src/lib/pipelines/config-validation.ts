@@ -1,11 +1,12 @@
 import { normalizeFlowDraft } from "./flow-draft";
 import type { ConfigDraft, ConfigDraftKind } from "./config-draft";
 import type { PipelineInventory } from "./inventory";
+import { projectConfigReview, type ConfigReview } from "./config-review";
 
 export type ValidationStatus = "valid_draft" | "unverified_database" | "missing_reference" | "invalid_draft";
 export type ValidationIssueCode = "duplicate_name" | "source_ref_missing" | "mapping_ref_missing" | "table_mismatch" | "mapping_fields_mismatch" | "flow_invalid";
-export type ValidationItem = { id: string; kind: ConfigDraftKind | "flow"; name: string; status: ValidationStatus; databaseVerified: false; issues: Array<{ code: ValidationIssueCode; message: string }> };
-export type ValidationView = { tenantId: string; summary: { validDraft: number; unverifiedDatabase: number; missingReference: number; invalidDraft: number }; items: ValidationItem[] };
+export type ValidationItem = { id: string; kind: ConfigDraftKind | "flow"; name: string; status: ValidationStatus; databaseVerified: false; issues: Array<{ code: ValidationIssueCode; message: string }>; review?: ConfigReview };
+export type ValidationView = { tenantId: string; summary: { validDraft: number; unverifiedDatabase: number; missingReference: number; invalidDraft: number; needsRuntimeReview: number; runtimeIssues: number }; items: ValidationItem[] };
 export type FlowCandidate = { id: string; tenantId: string; name: string; nodes: unknown; edges: unknown };
 
 function key(value: string): string { return value.trim().normalize("NFKC").toLocaleLowerCase("pt-BR"); }
@@ -62,7 +63,7 @@ export function validateConfigDrafts(tenantId: string, drafts: ConfigDraft[], fl
     const status: ValidationStatus = issues.some((entry) => entry.code === "duplicate_name") ? "invalid_draft"
       : issues.some((entry) => entry.code.endsWith("_missing")) ? "missing_reference"
       : draft.kind === "tenant" || draft.kind === "mapping" && issues.length === 0 ? "valid_draft" : "unverified_database";
-    return { id: draft.id, kind: draft.kind, name: draft.name, status, databaseVerified: false, issues };
+    return { id: draft.id, kind: draft.kind, name: draft.name, status, databaseVerified: false, issues, review: projectConfigReview(draft) };
   });
   for (const flow of flows) {
     if (flow.tenantId !== tenantId) continue;
@@ -76,5 +77,7 @@ export function validateConfigDrafts(tenantId: string, drafts: ConfigDraft[], fl
     unverifiedDatabase: items.filter((item) => item.status === "unverified_database").length,
     missingReference: items.filter((item) => item.status === "missing_reference").length,
     invalidDraft: items.filter((item) => item.status === "invalid_draft").length,
+    needsRuntimeReview: items.filter((item) => item.review?.state === "needs_runtime_review").length,
+    runtimeIssues: items.reduce((count, item) => count + (item.review?.issues.length ?? 0), 0),
   }, items };
 }

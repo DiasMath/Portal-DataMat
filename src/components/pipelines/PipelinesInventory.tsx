@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Database, Layers3, RefreshCcw, Search, Workflow } from "lucide-react";
 import { PipelinesCoverage, type CoverageView } from "./PipelinesCoverage";
+import { usePipelineTenant } from "./usePipelineTenant";
 
 type InventoryJob = {
   id: string;
@@ -54,8 +55,9 @@ function coverageValid(value: unknown, tenantId: string): value is CoverageView 
 }
 
 export function PipelinesInventory() {
-  const [tenantId, setTenantId] = useState("");
+  const [selectedTenantId, setTenantId] = usePipelineTenant();
   const [tenantIds, setTenantIds] = useState<string[]>([]);
+  const tenantId = selectedTenantId === demoTenant || tenantIds.includes(selectedTenantId) ? selectedTenantId : tenantIds[0] ?? demoTenant;
   const [tenantsLoading, setTenantsLoading] = useState(true);
   const [tenantsError, setTenantsError] = useState<string | null>(null);
   const [tenantsReload, setTenantsReload] = useState(0);
@@ -85,7 +87,6 @@ export function PipelinesInventory() {
         const allowed = [...new Set(payload.tenants.filter((item): item is string => typeof item === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(item) && item !== demoTenant))];
         if (controller.signal.aborted) return;
         setTenantIds(allowed);
-        setTenantId((current) => current === demoTenant || allowed.includes(current) ? current : allowed[0] ?? demoTenant);
       } catch (cause) {
         if (!controller.signal.aborted) setTenantsError(cause instanceof Error ? cause.message : "Falha ao listar os clientes.");
       } finally {

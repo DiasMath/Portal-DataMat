@@ -32,9 +32,9 @@ def build_snapshot(log_path: Path, tenant: str) -> dict:
 
 def write_snapshot(snapshot: dict, output: Path, log_path: Path) -> int:
     output = output.resolve()
-    log_path = log_path.resolve()
-    source_root = log_path.parent.parent
-    if source_root.name.lower() == "_py" and output.is_relative_to(source_root):
+    # The log may live several directories below the checkout. Resolve output
+    # itself and reject every path inside an _PY tree, including nested logs.
+    if any(part.lower() == "_py" for part in output.parts):
         raise ValueError("Output must remain outside the _PY directory")
     output.parent.mkdir(parents=True, exist_ok=True)
     data = json.dumps(snapshot, ensure_ascii=False, indent=2).encode("utf-8")

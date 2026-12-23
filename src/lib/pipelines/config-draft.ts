@@ -49,6 +49,15 @@ function aliasList(value: unknown, max = CONFIG_DRAFT_MAX_FIELDS): string[] {
   if (new Set(result.map((item) => item.normalize("NFKC").toLocaleLowerCase("pt-BR"))).size !== result.length) throw new ConfigDraftError(400, "Referência duplicada.");
   return result;
 }
+function parameterList(value: unknown): string[] {
+  if (!Array.isArray(value) || value.length > CONFIG_DRAFT_MAX_FIELDS) throw new ConfigDraftError(400, "Lista de parâmetros inválida.");
+  const result = value.map((entry) => {
+    if (typeof entry !== "string" || entry.length > 120 || !/^[\p{L}\p{N}_.-]+(?:\[\])?$/u.test(entry)) throw new ConfigDraftError(400, "Nome de parâmetro inválido.");
+    return entry;
+  });
+  if (new Set(result.map((item) => item.normalize("NFKC").toLocaleLowerCase("pt-BR"))).size !== result.length) throw new ConfigDraftError(400, "Parâmetro duplicado.");
+  return result;
+}
 function optionalAliasList(input: Record<string, unknown>, key: string, out: Record<string, unknown>) {
   if (key in input) out[key] = aliasList(input[key]);
 }
@@ -83,7 +92,8 @@ function normalizeApi(value: unknown): Record<string, unknown> {
   optionalInt(input, "enrichmentRequestsPerMinute", out, 1, 100000);
   optionalInt(input, "delayBetweenPagesMs", out, 0, 3600000);
   optionalInt(input, "maxPasses", out, 1, 10000);
-  optionalAliasList(input, "paramRefs", out); optionalAliasList(input, "paramMatrixRefs", out);
+  if ("paramRefs" in input) out.paramRefs = parameterList(input.paramRefs);
+  if ("paramMatrixRefs" in input) out.paramMatrixRefs = parameterList(input.paramMatrixRefs);
   if ("parentSync" in input) {
     const part = record(input.parentSync); keys(part, ["endpointRef", "urlParamField"], ["dataPathRef", "chunkSize", "injectAs", "paramName"]);
     const parent: Record<string, unknown> = { endpointRef: alias(part.endpointRef), urlParamField: alias(part.urlParamField) };

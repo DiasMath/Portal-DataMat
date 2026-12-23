@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, ChevronLeft, ChevronRight, RefreshCcw, Search } from "lucide-react";
 import { ambiguousRunNotice, etlLabel, formatDate, gatewayLabel, runStatusLabel, type OverviewView, type RunView } from "./model";
+import { usePipelineTenant } from "./usePipelineTenant";
 
 type RunSummary = {
   id: string; tenantId: string; status: RunView["status"]; startedAt: string; endedAt: string | null;
@@ -19,7 +20,7 @@ export function RunsList({ initialTenantId }: { initialTenantId?: string }) {
   const [overview, setOverview] = useState<OverviewView | null>(null);
   const [overviewError, setOverviewError] = useState<string | null>(null);
   const [overviewLoading, setOverviewLoading] = useState(true);
-  const [selectedTenantId, setSelectedTenantId] = useState(initialTenantId ?? "");
+  const [selectedTenantId, setSelectedTenantId] = usePipelineTenant();
   const [cursors, setCursors] = useState<(string | null)[]>([null]);
   const [pageIndex, setPageIndex] = useState(0);
   const [page, setPage] = useState<HistoryPage | null>(null);
@@ -27,6 +28,8 @@ export function RunsList({ initialTenantId }: { initialTenantId?: string }) {
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
   const [query, setQuery] = useState("");
+
+  useEffect(() => { if (initialTenantId) setSelectedTenantId(initialTenantId); }, [initialTenantId, setSelectedTenantId]);
 
   useEffect(() => {
     const controller = new AbortController();

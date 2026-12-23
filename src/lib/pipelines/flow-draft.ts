@@ -100,7 +100,7 @@ function normalizeConfig(kind: FlowNodeKind, value: unknown): Record<string, str
       return { mode, time, timezone };
     }
     case "source": return {
-      type: oneOf(input.type, "Tipo da fonte", ["api", "database", "file"]),
+      type: oneOf(input.type, "Tipo da fonte", ["api", "database", "file", "google_sheets", "google_drive"]),
       connection: reference(input.connection, "Conexão"),
       object: reference(input.object, "Objeto da fonte"),
     };

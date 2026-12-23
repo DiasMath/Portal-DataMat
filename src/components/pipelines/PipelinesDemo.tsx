@@ -26,6 +26,7 @@ import { PipelineNodeCatalog } from "./PipelineNodeCatalog";
 import { PipelineNodeInspector, createDraftData, validateDraftData, type DraftKind, type DraftNodeData, type InspectorInventory } from "./PipelineNodeInspector";
 import { PipelineSimulationContext, type SimulatedNodeState } from "./PipelineSimulationContext";
 import { SimulationHistoryDialog, SimulationResultPanel, SimulationSetupDialog, type SimulatedRun, type SimulatedRunSummary, type SimulationScenario } from "./PipelineSimulationUI";
+import { usePipelineTenant } from "./usePipelineTenant";
 
 const edgeStyle = { stroke: "#8b929d", strokeWidth: 2.3 };
 const demoTenantId = "DEMO_ISOLADA";
@@ -137,6 +138,7 @@ function exampleData(kind: DraftKind, label: string): DraftNodeData {
 }
 
 function EditorCanvas() {
+  const [preferredTenantId, setPreferredTenantId] = usePipelineTenant();
   const [tenantId, setTenantId] = useState(demoTenantId);
   const [tenantOptions, setTenantOptions] = useState<string[]>([demoTenantId]);
   const [tenantListIssue, setTenantListIssue] = useState<string | null>(null);
@@ -635,6 +637,7 @@ function EditorCanvas() {
     setInventoryHints(null); setFeedback(null); setError(null); setLoading(true);
     editVersion.current = 0; setDirty(false);
     setTenantId(target);
+    setPreferredTenantId(target);
   };
 
   const requestTenantSwitch = (target: string) => {
@@ -643,6 +646,15 @@ function EditorCanvas() {
     if (dirty || editDirty) { setPendingTenant(target); return; }
     switchTenant(target);
   };
+  const cancelTenantSwitch = () => { setPendingTenant(null); setPreferredTenantId(tenantId); };
+
+  useEffect(() => {
+    if (preferredTenantId && preferredTenantId !== tenantId && tenantOptions.includes(preferredTenantId)) {
+      requestTenantSwitch(preferredTenantId);
+    }
+  // A troca passa por requestTenantSwitch para proteger alterações não salvas.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preferredTenantId, tenantOptions, tenantId]);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -756,11 +768,11 @@ function EditorCanvas() {
           </div>
         </DialogContent>
       </Dialog>
-      <Dialog open={pendingTenant !== null} onOpenChange={(open) => { if (!open) setPendingTenant(null); }}>
+      <Dialog open={pendingTenant !== null} onOpenChange={(open) => { if (!open) cancelTenantSwitch(); }}>
         <DialogContent showCloseButton={false} className="max-w-md border-white/15 bg-[#202126] text-[#f5f0e7]">
           <DialogTitle>Trocar de cliente?</DialogTitle>
           <DialogDescription className="text-sm text-[#b9b6b1]">As alterações deste flow ainda não foram salvas. Salve antes de trocar de cliente ou descarte este rascunho.</DialogDescription>
-          <div className="flex justify-end gap-2"><button type="button" onClick={() => setPendingTenant(null)} className="rounded-lg border border-white/15 px-3 py-2 text-xs text-[#d2cec7]">Voltar ao editor</button><button type="button" disabled={saving || simulationBusy} onClick={() => { if (pendingTenant) switchTenant(pendingTenant); }} className="rounded-lg bg-[#ffb03f] px-3 py-2 text-xs font-semibold text-[#242326] disabled:opacity-40">{saving ? "Aguardando salvamento..." : "Descartar e trocar"}</button></div>
+          <div className="flex justify-end gap-2"><button type="button" onClick={cancelTenantSwitch} className="rounded-lg border border-white/15 px-3 py-2 text-xs text-[#d2cec7]">Voltar ao editor</button><button type="button" disabled={saving || simulationBusy} onClick={() => { if (pendingTenant) switchTenant(pendingTenant); }} className="rounded-lg bg-[#ffb03f] px-3 py-2 text-xs font-semibold text-[#242326] disabled:opacity-40">{saving ? "Aguardando salvamento..." : "Descartar e trocar"}</button></div>
         </DialogContent>
       </Dialog>
       <Dialog open={conflict} onOpenChange={setConflict}>

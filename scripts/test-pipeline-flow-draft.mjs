@@ -27,6 +27,12 @@ test("normaliza um flow agendado e isola o tenant de rascunho", () => {
   assert.equal(isFlowDraftTenantAllowed("CLIENTE_REAL", "CLIENTE_REAL"), true);
 });
 
+test("aceita Google Sheets como fonte observada sem credenciais no flow", () => {
+  const flow = sample();
+  flow.nodes[1].config = { type: "google_sheets", connection: "GOOGLE_AUTH_CONFIG", object: "Metas Vendedor" };
+  assert.equal(normalizeFlowDraft(flow).nodes[1].config.type, "google_sheets");
+});
+
 test("lista apenas tenants de rascunho habilitados e deduplicados", () => {
   assert.deepEqual(flowDraftTenants("LOJAJUNTOS,DEMO_ISOLADA,CLIENTE_2,LOJAJUNTOS,bad/path"), ["DEMO_ISOLADA", "CLIENTE_2", "LOJAJUNTOS"]);
   assert.deepEqual(flowDraftTenants(""), ["DEMO_ISOLADA"]);
@@ -102,6 +108,8 @@ test("limita corpo HTTP e exige JSON antes de salvar", async () => {
 test("escrita do flow exige origem do próprio Portal", () => {
   const own = new Request("https://bi.datamat.com.br/api/pipelines/flows", { headers: { origin: "https://bi.datamat.com.br", "sec-fetch-site": "same-origin" } });
   assert.doesNotThrow(() => assertFlowSameOrigin(own));
+  const local = new Request("http://0.0.0.0:3200/api/pipelines/flows", { headers: { host: "localhost:3200", origin: "http://localhost:3200", "sec-fetch-site": "same-origin" } });
+  assert.doesNotThrow(() => assertFlowSameOrigin(local));
   const cross = new Request("https://bi.datamat.com.br/api/pipelines/flows", { headers: { origin: "https://outro.example", "sec-fetch-site": "cross-site" } });
   assert.throws(() => assertFlowSameOrigin(cross), (error) => error instanceof FlowRequestError && error.status === 403);
   const missing = new Request("https://bi.datamat.com.br/api/pipelines/flows");
