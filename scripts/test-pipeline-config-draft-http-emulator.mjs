@@ -79,7 +79,7 @@ try {
   assert.equal(createdMapping.status, 201);
   mappingId = createdMapping.data.item.id;
   const observedMapping = (await call(validationPath)).data.items.find((item) => item.id === mappingId);
-  assert.deepEqual(observedMapping.stgColumnsObserved, { schema: "stg_demo", table: "stg_orfa", capturedAt, matched: 0, missing: 1, total: 1 });
+  assert.deepEqual(observedMapping.stgColumnsObserved, { schema: "stg_demo", table: "stg_orfa", capturedAt, matched: 0, missing: 1, total: 1, missingTargets: ["id_ausente"] });
   assert.ok(observedMapping.issues.some((entry) => entry.code === "mapping_targets_not_in_stg"));
   assert.equal(observedMapping.databaseVerified, false);
   assert.equal((await call(`${collection}/${mappingId}?tenantId=${tenantId}`, { method: "DELETE", headers: { Origin: base, "Sec-Fetch-Site": "same-origin", "If-Match": '"rev-1"' } })).status, 200);

@@ -26,7 +26,7 @@ export function PipelinesShell({ children }: { children: React.ReactNode }) {
   const expanded = hovered || pinned;
   return (
     <div className="min-h-screen bg-[#15161b] pt-16 text-[#f5f0e7] lg:flex">
-      <div className="relative hidden h-[calc(100vh-4rem)] w-[4.25rem] shrink-0 lg:sticky lg:top-16 lg:block">
+      <div className="relative z-40 hidden h-[calc(100vh-4rem)] w-[4.25rem] shrink-0 lg:sticky lg:top-16 lg:block">
         <aside
           aria-label="Menu de Pipelines"
           onMouseEnter={() => setHovered(true)}

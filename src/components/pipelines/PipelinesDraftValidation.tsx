@@ -9,7 +9,7 @@ export type DraftValidationItem = {
   status: "valid_draft" | "unverified_database" | "missing_reference" | "invalid_draft";
   databaseVerified: false;
   stgTableObserved?: { schema: string; name: string; capturedAt: string };
-  stgColumnsObserved?: { schema: string; table: string; capturedAt: string; matched: number; missing: number; total: number };
+  stgColumnsObserved?: { schema: string; table: string; capturedAt: string; matched: number; missing: number; total: number; missingTargets: string[] };
   issues: Array<{ code: string; message: string }>;
   review?: { state: "needs_runtime_review" | "metadata_only" | "manual"; issues: Array<{ code: string; field: string; message: string }> };
 };
@@ -83,4 +83,15 @@ export function DraftValidationDetails({ item }: { item: DraftValidationItem | n
     {item.issues.length > 2 && <span className="block text-[#92918f]">+{item.issues.length - 2} pendências. Abra para revisar.</span>}
     {item.issues.length > 0 && <span className="block text-[#ffb03f]">Abra o item para corrigir.</span>}
   </span>;
+}
+
+export function MappingSchemaReview({ item }: { item: DraftValidationItem | null | undefined }) {
+  const observed = item?.kind === "mapping" ? item.stgColumnsObserved : undefined;
+  if (!observed) return null;
+  return <section aria-label="Campos de destino na STG" className="rounded-lg border border-white/10 bg-[#19191d] px-3 py-3 text-xs">
+    <h3 className="font-semibold text-[#f5f0e7]">Campos de destino na STG observada</h3>
+    <p className="mt-1 text-[#b9b6b1]">Último rascunho salvo · {observed.schema}.{observed.table} · {observed.matched}/{observed.total} campos encontrados.</p>
+    {observed.missingTargets.length > 0 && <div className="mt-2 max-h-24 overflow-y-auto pr-1 text-[#ffcb7f]">Confira os campos ausentes: <span className="break-words font-medium">{observed.missingTargets.join(", ")}</span></div>}
+    <p className="mt-1 text-[#92918f]">A leitura da estrutura não confirma a carga nem publica o mapping.</p>
+  </section>;
 }

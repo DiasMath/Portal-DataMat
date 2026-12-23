@@ -46,7 +46,7 @@ test("tabela STG observada informa só a existência recente e não valida a car
   const schema = { schemaVersion: 1, source: "mysql_information_schema_readonly", tenantId, capturedAt, tables: [table] };
   const current = validateConfigDrafts(tenantId, [source, mapping, job], [], inventory, schema, now);
   assert.deepEqual(current.items.find((item) => item.id === "j1").stgTableObserved, { schema: "stg_demo", name: "stg_pedidos", capturedAt });
-  assert.deepEqual(current.items.find((item) => item.id === "m1").stgColumnsObserved, { schema: "stg_demo", table: "stg_pedidos", capturedAt, matched: 1, missing: 0, total: 1 });
+  assert.deepEqual(current.items.find((item) => item.id === "m1").stgColumnsObserved, { schema: "stg_demo", table: "stg_pedidos", capturedAt, matched: 1, missing: 0, total: 1, missingTargets: [] });
   assert.equal(current.items.find((item) => item.id === "m1").databaseVerified, false);
   assert.equal(current.items.find((item) => item.id === "j1").status, "unverified_database");
   assert.equal(current.items.find((item) => item.id === "j1").databaseVerified, false);
@@ -67,7 +67,7 @@ test("mapping avisa campo de destino ausente apenas quando a tabela STG é inequ
   const schema = { schemaVersion: 1, source: "mysql_information_schema_readonly", tenantId, capturedAt, tables: [table] };
   const changed = { ...mapping, config: { fields: [{ source: "id", target: "id_inexistente" }] } };
   const current = validateConfigDrafts(tenantId, [source, changed, job], [], null, schema, now).items.find((item) => item.id === "m1");
-  assert.deepEqual(current.stgColumnsObserved, { schema: "stg_demo", table: "stg_pedidos", capturedAt, matched: 0, missing: 1, total: 1 });
+  assert.deepEqual(current.stgColumnsObserved, { schema: "stg_demo", table: "stg_pedidos", capturedAt, matched: 0, missing: 1, total: 1, missingTargets: ["id_inexistente"] });
   assert.deepEqual(current.issues.map((entry) => entry.code), ["mapping_targets_not_in_stg"]);
   assert.equal(current.status, "unverified_database");
   assert.equal(current.databaseVerified, false);

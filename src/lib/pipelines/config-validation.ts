@@ -6,7 +6,7 @@ import { schemaStatus, type PipelineSchemaInventory } from "./schema-inventory";
 
 export type ValidationStatus = "valid_draft" | "unverified_database" | "missing_reference" | "invalid_draft";
 export type ValidationIssueCode = "duplicate_name" | "source_ref_missing" | "mapping_ref_missing" | "table_mismatch" | "mapping_fields_mismatch" | "mapping_targets_not_in_stg" | "flow_invalid";
-export type ValidationItem = { id: string; kind: ConfigDraftKind | "flow"; name: string; status: ValidationStatus; databaseVerified: false; stgTableObserved?: { schema: string; name: string; capturedAt: string }; stgColumnsObserved?: { schema: string; table: string; capturedAt: string; matched: number; missing: number; total: number }; issues: Array<{ code: ValidationIssueCode; message: string }>; review?: ConfigReview };
+export type ValidationItem = { id: string; kind: ConfigDraftKind | "flow"; name: string; status: ValidationStatus; databaseVerified: false; stgTableObserved?: { schema: string; name: string; capturedAt: string }; stgColumnsObserved?: { schema: string; table: string; capturedAt: string; matched: number; missing: number; total: number; missingTargets: string[] }; issues: Array<{ code: ValidationIssueCode; message: string }>; review?: ConfigReview };
 export type ValidationView = { tenantId: string; summary: { validDraft: number; unverifiedDatabase: number; missingReference: number; invalidDraft: number; needsRuntimeReview: number; runtimeIssues: number }; items: ValidationItem[] };
 export type FlowCandidate = { id: string; tenantId: string; name: string; nodes: unknown; edges: unknown };
 
@@ -85,8 +85,8 @@ export function validateConfigDrafts(tenantId: string, drafts: ConfigDraft[], fl
           const columnNames = new Set(table.columns.map((column) => column.name));
           const targets = fields.map((field) => (field as { target?: unknown }).target).filter((target): target is string => typeof target === "string");
           if (targets.length === fields.length) {
-            const matched = targets.filter((target) => columnNames.has(target)).length;
-            stgColumnsObserved = { schema: table.schema, table: table.name, capturedAt: observedSchema.capturedAt, matched, missing: targets.length - matched, total: targets.length };
+            const missingTargets = targets.filter((target) => !columnNames.has(target));
+            stgColumnsObserved = { schema: table.schema, table: table.name, capturedAt: observedSchema.capturedAt, matched: targets.length - missingTargets.length, missing: missingTargets.length, total: targets.length, missingTargets };
             if (stgColumnsObserved.missing > 0) issues.push(issue("mapping_targets_not_in_stg"));
           }
         }

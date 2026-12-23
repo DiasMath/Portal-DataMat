@@ -48,7 +48,7 @@ export function PipelinesDraftList({ tenantId, kind, items, validationItems, onO
     if (normalizedQuery && !searchKey(item.name).includes(normalizedQuery)) return false;
     if (!attentionOnly) return true;
     const check = byId.get(item.id);
-    return check?.review?.state === "needs_runtime_review" || check?.status === "missing_reference" || check?.status === "invalid_draft";
+    return check?.review?.state === "needs_runtime_review" || Boolean(check?.issues.length) || check?.status === "missing_reference" || check?.status === "invalid_draft";
   });
   return <div>
     <div className="flex flex-wrap items-end gap-2 border-b border-white/10 px-4 py-3">
