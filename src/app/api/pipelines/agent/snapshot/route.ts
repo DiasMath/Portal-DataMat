@@ -1,21 +1,12 @@
-import { createHash, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebase-admin";
 import { normalizePipelineSnapshot } from "@/lib/pipelines/normalize-snapshot";
 import { ambiguousRunStarts, historicalRunId, historicalRuns, historyDigest, isQuarantinedHistory, MAX_HISTORY_PER_TENANT, mergeAmbiguousStarts, shouldKeepLastRun, shouldReplaceHistoricalRun } from "@/lib/pipelines/run-history";
+import { authorizedAnySnapshotAgent, authorizedSnapshotAgent, snapshotAgentKeys, snapshotAllowedTenants } from "@/lib/pipelines/snapshot-agent";
 import type { PipelineRun } from "@/lib/pipelines/types";
 
 export const runtime = "nodejs";
 const MAX_BYTES = 512 * 1024;
-
-function authorized(request: NextRequest, expected: string): boolean {
-  const header = request.headers.get("authorization");
-  if (!header?.startsWith("Bearer ")) return false;
-  const received = header.slice(7);
-  const left = createHash("sha256").update(received).digest();
-  const right = createHash("sha256").update(expected).digest();
-  return timingSafeEqual(left, right);
-}
 
 async function limitedBody(request: NextRequest): Promise<string> {
   const reader = request.body?.getReader();
@@ -37,13 +28,12 @@ async function limitedBody(request: NextRequest): Promise<string> {
 }
 
 export async function POST(request: NextRequest) {
-  const key = process.env.PIPELINE_AGENT_KEY;
-  const allowed = (process.env.PIPELINE_AGENT_TENANTS ?? "")
-    .split(",").map((tenant) => tenant.trim()).filter(Boolean);
-  if (!key || key.length < 32 || allowed.length === 0) {
+  const allowed = snapshotAllowedTenants();
+  const keys = snapshotAgentKeys();
+  if (allowed.length === 0 || keys.size === 0) {
     return NextResponse.json({ error: "Ponte não configurada" }, { status: 503 });
   }
-  if (!authorized(request, key)) {
+  if (!authorizedAnySnapshotAgent(request, keys)) {
     return NextResponse.json({ error: "Não autorizado" }, { status: 401 });
   }
   if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) {
@@ -70,6 +60,9 @@ export async function POST(request: NextRequest) {
   }
   if (!allowed.includes(snapshot.tenantId)) {
     return NextResponse.json({ error: "Tenant não permitido" }, { status: 403 });
+  }
+  if (!authorizedSnapshotAgent(request, snapshot.tenantId, keys)) {
+    return NextResponse.json({ error: "Agente não autorizado para este tenant" }, { status: 401 });
   }
   if (!adminDb) {
     return NextResponse.json({ error: "Armazenamento indisponível" }, { status: 503 });

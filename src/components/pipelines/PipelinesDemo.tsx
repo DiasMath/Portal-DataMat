@@ -16,6 +16,7 @@ import {
   useReactFlow,
   type Connection,
   type Edge,
+  type NodeChangeset,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -198,6 +199,11 @@ function EditorCanvas() {
   const pendingSimulation = useRef<{ fingerprint: string; key: string } | null>(null);
   const observationRequest = useRef<AbortController | null>(null);
   const markDirty = useCallback(() => { editVersion.current += 1; setDirty(true); setSimulationRun(null); setPlaying(false); pendingSimulation.current = null; }, []);
+  const onCanvasNodesChange = useCallback((changes: NodeChangeset<PipelineDraftNode>) => {
+    onNodesChange(changes);
+    // Keyboard nudges change positions without firing onNodeDragStop.
+    if (changes.getByType("position").some((change) => change.position && !change.dragging)) markDirty();
+  }, [onNodesChange, markDirty]);
   const availableKinds = useMemo(() => new Set(nodes.map((node) => node.data.kind)), [nodes]);
   const simulatedNodeStates = useMemo(() => {
     const states = new Map<string, SimulatedNodeState>();
@@ -747,7 +753,7 @@ function EditorCanvas() {
                 edges={edges}
                 nodeTypes={pipelineNodeTypes}
                 edgeTypes={pipelineEdgeTypes}
-                onNodesChange={onNodesChange}
+                onNodesChange={onCanvasNodesChange}
                 onEdgesChange={onEdgesChange}
                 onNodesDelete={markDirty}
                 onEdgesDelete={markDirty}

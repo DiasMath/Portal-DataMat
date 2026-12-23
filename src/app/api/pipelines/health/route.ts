@@ -3,6 +3,7 @@ import { validateMasterAdmin } from "@/lib/auth-helpers";
 import { adminDb } from "@/lib/firebase-admin";
 import { createHealthView, healthAllowedTenants } from "@/lib/pipelines/health";
 import { InventoryError, parseInventoryTenant, type PipelineInventory } from "@/lib/pipelines/inventory";
+import { snapshotAgentKeys } from "@/lib/pipelines/snapshot-agent";
 
 export const runtime = "nodejs";
 const noStore = { "Cache-Control": "private, no-store" };
@@ -10,7 +11,7 @@ const noStore = { "Cache-Control": "private, no-store" };
 export async function GET(request: NextRequest) {
   if (!await validateMasterAdmin(request)) return NextResponse.json({ error: "Acesso negado" }, { status: 403, headers: noStore });
   try {
-    const allowed = healthAllowedTenants();
+    const allowed = healthAllowedTenants(process.env.PIPELINE_INVENTORY_TENANTS, [...snapshotAgentKeys().keys()].join(","));
     const raw = request.nextUrl.searchParams.get("tenantId");
     if (raw === null) return NextResponse.json({ tenants: allowed }, { headers: noStore });
     const tenantId = parseInventoryTenant(raw);

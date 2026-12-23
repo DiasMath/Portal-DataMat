@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { validateMasterAdmin } from "@/lib/auth-helpers";
 import { createDemoOverview } from "@/lib/pipelines/demo-data";
 import { flowDraftTenants } from "@/lib/pipelines/flow-draft";
+import { snapshotAgentKeys } from "@/lib/pipelines/snapshot-agent";
 import { adminDb } from "@/lib/firebase-admin";
 import type { PipelineOverviewResponse, PipelineRun, PipelineTenantOverview } from "@/lib/pipelines/types";
 
@@ -12,9 +13,8 @@ export async function GET(request: NextRequest) {
   if (!actor) {
     return NextResponse.json({ error: "Acesso negado" }, { status: 403 });
   }
-  const allowed = [...new Set((process.env.PIPELINE_AGENT_TENANTS ?? "")
-    .split(",").map((tenant) => tenant.trim()).filter((tenant) => /^[A-Za-z0-9_-]{1,64}$/.test(tenant) && tenant !== "DEMO_ISOLADA"))];
-  const agentEnabled = Boolean(process.env.PIPELINE_AGENT_KEY && process.env.PIPELINE_AGENT_KEY.length >= 32 && allowed.length);
+  const allowed = [...snapshotAgentKeys().keys()].filter((tenant) => tenant !== "DEMO_ISOLADA");
+  const agentEnabled = allowed.length > 0;
   const draftTenants = flowDraftTenants().filter((tenant) => tenant !== "DEMO_ISOLADA");
   const offlineDrafts: PipelineTenantOverview[] = draftTenants
     .filter((tenant) => !agentEnabled || !allowed.includes(tenant))

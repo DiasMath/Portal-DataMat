@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { PipelineRun, PipelineRunVerification } from "./types";
+import { snapshotAgentKeys } from "./snapshot-agent";
 
 export class ReconciliationError extends Error {
   status: number;
@@ -38,6 +39,7 @@ export function reconciliationAgentKey(tenantId: string, env = process.env): str
     const key = (keys as Data)[tenantId];
     if (typeof key !== "string" || key.length < 32) return null;
     if (key === env.PIPELINE_AGENT_KEY) return null;
+    if ([...snapshotAgentKeys(env).values()].includes(key)) return null;
     if (Object.entries(keys).some(([other, value]) => other !== tenantId && value === key)) return null;
     return key;
   } catch { return null; }

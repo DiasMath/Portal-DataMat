@@ -58,8 +58,10 @@ export function createHealthView(tenantId: string, inventory: PipelineInventory 
       const candidates = logJobs.get(nameKey(catalog.name));
       if (!candidates || candidates.length !== 1) continue;
       const job = candidates[0];
+      // A name match alone does not make a log line's timing trustworthy.
+      if (job.evidence === "ambiguous") continue;
       durationCoverage.matchedJobs++;
-      if (typeof job.totalSeconds === "number" && Number.isFinite(job.totalSeconds) && job.totalSeconds >= 0) {
+      if ((job.confidence === "measured" || job.confidence === "derived") && typeof job.totalSeconds === "number" && Number.isFinite(job.totalSeconds) && job.totalSeconds >= 0) {
         durationCoverage.jobsWithTotal++;
         slowestJobs.push({ id: catalog.id, name: catalog.name, totalSeconds: job.totalSeconds, confidence: job.confidence });
       }

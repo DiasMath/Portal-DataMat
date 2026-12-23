@@ -31,6 +31,7 @@ test("chave de reconciliação é própria e tenant/fuso são allowlists", () =>
   assert.equal(authorizedReconciliationAgent(new Request(request.url, { headers: { authorization: `Bearer ${"x".repeat(32)}` } }), tenantId, env), false);
   assert.equal(reconciliationAgentKey(tenantId, { ...env, PIPELINE_RECONCILE_AGENT_KEYS: JSON.stringify({ [tenantId]: key, OUTRO: key }) }), null);
   assert.equal(reconciliationAgentKey(tenantId, { ...env, PIPELINE_AGENT_KEY: key }), null);
+  assert.equal(reconciliationAgentKey(tenantId, { ...env, PIPELINE_AGENT_TENANTS: tenantId, PIPELINE_AGENT_KEYS: JSON.stringify({ [tenantId]: key }) }), null);
 });
 
 test("fonte real e vínculo temporal único são obrigatórios", () => {
