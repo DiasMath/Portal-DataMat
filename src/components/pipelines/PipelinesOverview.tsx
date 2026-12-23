@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Clock3, FlaskConical, RefreshCcw } from "lucide-react";
 import { JobTimeline } from "./JobTimeline";
+import { PipelinesHealth } from "./PipelinesHealth";
 import { ambiguousRunNotice, etlLabel, formatDate, formatDuration, gatewayLabel, runStatusLabel, statusLabel, type OverviewView } from "./model";
 
 function stateTone(status: string) {
@@ -119,6 +120,8 @@ export function PipelinesOverview() {
         )}
 
         {!loading && !error && ambiguousNotice && <p role="status" className="rounded-lg border border-[#ffb03f]/20 bg-[#ffb03f]/[.04] px-3 py-2 text-xs text-[#d9c4a2]">{ambiguousNotice}</p>}
+
+        {!loading && !error && <PipelinesHealth tenantId={tenant?.id ?? null} simulated={Boolean(data?.simulated)} />}
 
         <div className="min-w-0 space-y-4">
             {!loading && !error && tenant?.agentStatus === "offline" && (

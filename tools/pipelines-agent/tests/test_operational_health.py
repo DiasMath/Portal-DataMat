@@ -78,6 +78,20 @@ class OperationalHealthTests(unittest.TestCase):
             portal_id = portal_payload(inventory)["jobs"][0]["id"]
             self.assertEqual(result["slowestObservedJobs"][0]["jobId"], portal_id)
 
+    def test_portal_name_normalization_keeps_catalog_id(self):
+        inventory = {"schemaVersion": 1, "tenantId": "TEST", "jobs": [{"available": True, "name": "Expedição São"}], "mappings": []}
+        snapshot = {**SNAPSHOT, "runs": [{**SNAPSHOT["runs"][0], "jobs": [
+            {"name": "  EXPEDIÇÃO SÃO  ", "durationSeconds": 3, "stages": []}]}]}
+        result = self.project(inventory=inventory, snapshot=snapshot)
+        self.assertEqual(result["coverage"]["observedCatalogJobs"], 1)
+        self.assertEqual(result["slowestObservedJobs"][0]["jobId"], portal_payload(inventory)["jobs"][0]["id"])
+
+    def test_outside_catalog_counts_occurrences_like_portal(self):
+        jobs = SNAPSHOT["runs"][0]["jobs"]
+        snapshot = {**SNAPSHOT, "runs": [{**SNAPSHOT["runs"][0], "jobs": [*jobs, jobs[1]]}]}
+        result = self.project(snapshot=snapshot)
+        self.assertEqual(result["coverage"]["observedOutsideCatalog"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

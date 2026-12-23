@@ -39,7 +39,10 @@ export async function GET(request: NextRequest) {
         name: allowed[index],
         agentStatus: fresh ? "online" : "offline",
         nextScheduledAt: null,
-        lastRun: data?.lastRun && typeof data.lastRun === "object" ? data.lastRun as PipelineRun : null,
+        lastRun: data?.tenantId === allowed[index]
+          && data.lastRun && typeof data.lastRun === "object"
+          && (data.lastRun as PipelineRun).tenantId === allowed[index]
+          ? data.lastRun as PipelineRun : null,
         ambiguousRunCount: typeof data?.ambiguousRunCount === "number" ? data.ambiguousRunCount : 0,
       };
     });

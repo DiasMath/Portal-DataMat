@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import math
+import unicodedata
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -23,6 +24,10 @@ MAX_INPUT_BYTES = 2 * 1024 * 1024
 
 def _job_id(name: str) -> str:
     return "job-" + hashlib.sha256(name.encode("utf-8")).hexdigest()[:24]
+
+
+def _name_key(name: str) -> str:
+    return unicodedata.normalize("NFKC", name.strip()).lower()
 
 
 def _duration(value: object) -> float | None:
@@ -74,13 +79,15 @@ def project_operational_health(inventory: Mapping, snapshot: Mapping, monitor_st
     if len(catalog) != len(inventory["jobs"]):
         raise ValueError("Catalog contains unavailable job identity")
     observed = [job for job in last["jobs"] if isinstance(job, Mapping) and isinstance(job.get("name"), str)] if last else []
-    catalog_count = Counter(catalog)
-    observed_count = Counter(job["name"] for job in observed)
+    catalog_count = Counter(_name_key(name) for name in catalog)
+    catalog_name = {_name_key(name): name for name in catalog}
+    observed_count = Counter(_name_key(job["name"]) for job in observed)
     ambiguous = {name for name in catalog_count.keys() | observed_count.keys() if catalog_count[name] > 1 or observed_count[name] > 1}
-    matched = [job for job in observed if job["name"] in catalog_count and job["name"] not in ambiguous]
+    matched = [(job, catalog_name[_name_key(job["name"])]) for job in observed
+               if _name_key(job["name"]) in catalog_count and _name_key(job["name"]) not in ambiguous]
     stage_coverage = {stage: 0 for stage in STAGES}
     summaries = []
-    for job in matched:
+    for job, catalog_job_name in matched:
         stages = []
         seen = set()
         for stage in job.get("stages", []) if isinstance(job.get("stages"), list) else []:
@@ -93,7 +100,7 @@ def project_operational_health(inventory: Mapping, snapshot: Mapping, monitor_st
                 stages.append({"stage": stage["stage"], "durationSeconds": seconds,
                                "basis": stage.get("basis") if stage.get("basis") in {"measured", "log_timestamps"} else "unknown"})
         total = _duration(job.get("durationSeconds"))
-        summaries.append({"jobId": _job_id(job["name"]), "totalSeconds": total,
+        summaries.append({"jobId": _job_id(catalog_job_name), "totalSeconds": total,
                           "totalBasis": job.get("durationBasis") if job.get("durationBasis") in {"measured", "log_timestamps", "failure_logged"} else "unknown",
                           "stages": sorted(stages, key=lambda stage: stage["durationSeconds"], reverse=True),
                           "missingStageCount": len(STAGES) - len(stages)})
@@ -104,7 +111,7 @@ def project_operational_health(inventory: Mapping, snapshot: Mapping, monitor_st
                         "startedAt": started.isoformat(timespec="milliseconds") if started and run_state != "unknown" else None},
             "coverage": {"catalogJobs": len(catalog), "observedCatalogJobs": len(matched),
                          "catalogWithoutObservation": len(catalog_count.keys() - observed_count.keys()),
-                         "observedOutsideCatalog": len(observed_count.keys() - catalog_count.keys()),
+                         "observedOutsideCatalog": sum(count for name, count in observed_count.items() if name not in catalog_count),
                          "ambiguousJobNames": len(ambiguous),
                          "jobsWithTotalDuration": sum(job["totalSeconds"] is not None for job in summaries),
                          "stageDurations": stage_coverage},

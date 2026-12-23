@@ -67,16 +67,43 @@ try {
   assert.equal((await call(view.replace(tenantId, "UNKNOWN"))).status, 403);
   if ((process.env.PIPELINE_AGENT_TENANTS ?? "").split(",").includes(tenantId)) {
     const coveragePath = `/api/pipelines/coverage?tenantId=${tenantId}`;
+    const healthPath = `/api/pipelines/health?tenantId=${tenantId}`;
+    const healthTenants = await call("/api/pipelines/health");
+    assert.deepEqual(healthTenants.data.tenants, [tenantId]);
+    assert.equal(healthTenants.response.headers.get("cache-control"), "private, no-store");
+    assert.equal((await call("/api/pipelines/health?tenantId=UNKNOWN")).status, 403);
     const noSnapshot = await call(coveragePath);
     assert.equal(noSnapshot.status, 200);
     assert.equal(noSnapshot.data.status, "no_snapshot");
-    await snapshotRef.set({ tenantId, receivedAt: new Date().toISOString(), lastRun: { tenantId, jobs: [{ name: "Pedidos" }, { name: "Nome externo sensível" }] } });
+    assert.equal((await call(healthPath)).data.runFreshness.state, "missing");
+    await snapshotRef.set({ tenantId, receivedAt: new Date().toISOString(), lastRun: { tenantId, startedAt: "2026-12-22T10:00:00", jobs: [
+      { name: "Pedidos", totalSeconds: 95, extractSeconds: 40, confidence: "measured", stages: [{ stage: "extraction", durationSeconds: 40 }] },
+      { name: "Nome externo sensível", totalSeconds: 9000, extractSeconds: 8000, confidence: "measured", stages: [] },
+    ] } });
     const coverage = await call(coveragePath);
     assert.equal(coverage.status, 200);
     assert.equal(coverage.data.status, "available");
     assert.equal(coverage.data.counts.matched, 1);
     assert.equal(coverage.data.counts.unlistedObserved, 1);
     assert.equal(JSON.stringify(coverage.data).includes("Nome externo sensível"), false);
+    const health = await call(healthPath);
+    assert.equal(health.status, 200);
+    assert.equal(health.response.headers.get("cache-control"), "private, no-store");
+    assert.equal(health.data.heartbeat.state, "fresh");
+    assert.equal(health.data.runFreshness.state, "unknown");
+    assert.equal(health.data.etlStatus, "unknown");
+    assert.equal(health.data.durationCoverage.jobsWithTotal, 1);
+    assert.equal(health.data.slowestJobs[0].name, "Pedidos");
+    assert.equal(JSON.stringify(health.data).includes("Nome externo sensível"), false);
+    const originalSnapshot = (await snapshotRef.get()).data();
+    await snapshotRef.set({ ...originalSnapshot, tenantId: "OUTRO_TENANT", lastRun: { tenantId: "OUTRO_TENANT", jobs: [{ name: "Nome externo sensível" }] } });
+    const overview = await call("/api/pipelines/overview");
+    assert.equal(overview.status, 200);
+    assert.equal(overview.data.tenants[0].lastRun, null);
+    assert.equal(JSON.stringify(overview.data).includes("Nome externo sensível"), false);
+    const mismatchedHealth = await call(healthPath);
+    assert.equal(mismatchedHealth.data.heartbeat.state, "missing");
+    await snapshotRef.set(originalSnapshot);
   }
   const originalInventory = (await ref.get()).data();
   await ref.set({ ...originalInventory, tenantId: "OUTRO_TENANT" });
@@ -88,6 +115,7 @@ try {
   await db.collection("users").doc(uid).update({ role: "user" });
   assert.equal((await call(view)).status, 403);
   assert.ok([401, 403].includes((await call(`/api/pipelines/coverage?tenantId=${tenantId}`)).status));
+  assert.ok([401, 403].includes((await call(`/api/pipelines/health?tenantId=${tenantId}`)).status));
   console.log("Inventário HTTP: chave/tenant, validação, replay, GET privado e revogação validados nos Emulators.");
 } finally {
   await ref.delete();
