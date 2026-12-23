@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Check, History, Play, Plus, RotateCcw, Save, Trash2 } from "lucide-react";
+import { ArrowLeft, Check, History, Play, Plus, RefreshCcw, RotateCcw, Save, Trash2 } from "lucide-react";
 import {
   addEdge,
   Background,
@@ -19,12 +19,14 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import type { DemoFlowView } from "./model";
+import { etlLabel, formatDate, type DemoFlowView, type OverviewView } from "./model";
 import { pipelineNodeTypes, type PipelineDraftNode } from "./PipelineCanvasNode";
 import { PipelineEdgeInsertContext, pipelineEdgeTypes } from "./PipelineCanvasEdge";
 import { PipelineNodeCatalog } from "./PipelineNodeCatalog";
 import { PipelineNodeInspector, createDraftData, validateDraftData, type DraftKind, type DraftNodeData, type InspectorInventory } from "./PipelineNodeInspector";
 import { PipelineSimulationContext, type SimulatedNodeState } from "./PipelineSimulationContext";
+import { PipelineObservationContext } from "./PipelineObservationContext";
+import { projectJobObservations } from "./flow-observation";
 import { SimulationHistoryDialog, SimulationResultPanel, SimulationSetupDialog, type SimulatedRun, type SimulatedRunSummary, type SimulationScenario } from "./PipelineSimulationUI";
 import { usePipelineTenant } from "./usePipelineTenant";
 
@@ -180,6 +182,10 @@ function EditorCanvas() {
   const [simulationHistoryIssue, setSimulationHistoryIssue] = useState<string | null>(null);
   const [inventoryTenants, setInventoryTenants] = useState<string[]>([]);
   const [inventoryHints, setInventoryHints] = useState<InspectorInventory | null>(null);
+  const [observedTenant, setObservedTenant] = useState<OverviewView["tenants"][number] | null>(null);
+  const [observationLoading, setObservationLoading] = useState(false);
+  const [observationIssue, setObservationIssue] = useState<string | null>(null);
+  const [observationReload, setObservationReload] = useState(0);
   const { getNodes, setViewport } = useReactFlow<PipelineDraftNode, Edge>();
   const nodesInitialized = useNodesInitialized();
   const canvasRef = useRef<HTMLDivElement>(null);
@@ -190,6 +196,7 @@ function EditorCanvas() {
   const historySequence = useRef(0);
   const simulationSequence = useRef(0);
   const pendingSimulation = useRef<{ fingerprint: string; key: string } | null>(null);
+  const observationRequest = useRef<AbortController | null>(null);
   const markDirty = useCallback(() => { editVersion.current += 1; setDirty(true); setSimulationRun(null); setPlaying(false); pendingSimulation.current = null; }, []);
   const availableKinds = useMemo(() => new Set(nodes.map((node) => node.data.kind)), [nodes]);
   const simulatedNodeStates = useMemo(() => {
@@ -202,6 +209,41 @@ function EditorCanvas() {
     });
     return states;
   }, [simulationRun, playbackTimeMs, playing, revision]);
+  const currentObservedTenant = observedTenant?.id === tenantId ? observedTenant : null;
+  const candidateRun = currentObservedTenant?.monitoringEnabled === false ? null : currentObservedTenant?.lastRun;
+  const observedRun = candidateRun?.tenantId === tenantId && Array.isArray(candidateRun.jobs) ? candidateRun : null;
+  const observedNodeStates = useMemo(() => projectJobObservations(nodes, observedRun, tenantId), [nodes, observedRun, tenantId]);
+
+  useEffect(() => {
+    if (tenantId === demoTenantId) { setObservedTenant(null); setObservationIssue(null); setObservationLoading(false); return; }
+    const controller = new AbortController();
+    observationRequest.current = controller;
+    async function loadObservation() {
+      setObservationLoading(true);
+      setObservationIssue(null);
+      try {
+        const response = await fetch("/api/pipelines/overview", { cache: "no-store", signal: controller.signal });
+        if (!response.ok) throw new Error("Não foi possível ler a última observação.");
+        const payload: OverviewView = await response.json();
+        if (!Array.isArray(payload.tenants)) throw new Error("Resposta inválida da observação.");
+        if (!controller.signal.aborted) setObservedTenant(payload.tenants.find((item) => item.id === tenantId) ?? null);
+      } catch {
+        if (!controller.signal.aborted) setObservationIssue("Não foi possível atualizar a última observação.");
+      } finally {
+        if (observationRequest.current === controller) { observationRequest.current = null; setObservationLoading(false); }
+      }
+    }
+    void loadObservation();
+    return () => { controller.abort(); if (observationRequest.current === controller) observationRequest.current = null; };
+  }, [tenantId, observationReload]);
+
+  useEffect(() => {
+    if (tenantId === demoTenantId || currentObservedTenant?.monitoringEnabled !== true) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible" && !observationRequest.current) setObservationReload((value) => value + 1);
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, [tenantId, currentObservedTenant?.monitoringEnabled]);
 
   useEffect(() => {
     if (!simulationRun || !playing) return;
@@ -686,11 +728,21 @@ function EditorCanvas() {
           <button type="button" onClick={() => requestSwitch("reset")} aria-label="Descartar alterações" title="Descartar alterações" className="rounded-lg border border-white/15 p-1.5 text-[#b9b6b1] hover:text-[#f5f0e7]"><RotateCcw className="size-4" /></button>
         </div>
       </header>
+      {tenantId !== demoTenantId && <div role="status" className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-white/10 bg-[#1d1e23] px-4 py-2 text-[.6875rem] text-[#b9b6b1]">
+        <strong className="font-semibold uppercase tracking-[.1em] text-[#d2cec7]">Última observação · {tenantId}</strong>
+        {observationLoading && !currentObservedTenant ? <span>Carregando evidências...</span>
+          : observationIssue && !currentObservedTenant ? <span className="text-[#ffb3aa]">{observationIssue}</span>
+          : currentObservedTenant?.monitoringEnabled === false ? <span>Ponte não habilitada. Nenhum status real de job disponível.</span>
+          : !observedRun ? <span>Sem snapshot confiável deste cliente; os nós permanecem neutros.</span>
+          : <><span>Run iniciada em {formatDate(observedRun.startedAt)}</span><span>{observedNodeStates.size} de {nodes.filter((node) => node.data.kind === "job").length} jobs com evidência no log</span><span>ETL: {observedRun.evidence === "ambiguous" && !observedRun.verification ? "não confirmado; log ambíguo" : etlLabel(observedRun)}</span>{currentObservedTenant?.agentStatus === "offline" && <span className="text-[#ffcb7f]">Ponte offline; observação pode estar antiga.</span>}</>}
+        {observationIssue && currentObservedTenant && <span className="text-[#ffb3aa]">Atualização falhou; exibindo a última leitura.</span>}
+        <button type="button" onClick={() => setObservationReload((value) => value + 1)} disabled={observationLoading} aria-label="Atualizar observação do flow" title="Atualizar observação" className="ml-auto rounded-md p-1 text-[#b9b6b1] hover:bg-white/[.05] hover:text-[#ffb03f] disabled:opacity-40"><RefreshCcw className={`size-3.5 ${observationLoading ? "animate-spin" : ""}`} /></button>
+      </div>}
       <section className="relative min-h-0 flex-1 bg-[#18191d]" aria-label="Canvas do flow">
         <div ref={canvasRef} className="absolute inset-0">
           {loading ? <div className="h-full p-5" role="status" aria-label="Carregando flow"><div className="brand-skeleton h-full rounded-xl" /></div>
             : error ? <div role="alert" className="m-5 max-w-md rounded-xl border border-[#ff9186]/30 bg-[#382321] p-4 text-sm text-[#ffd0ca]"><p>{error}</p><button type="button" onClick={() => setListReloadToken((value) => value + 1)} className="mt-3 rounded-lg border border-[#ff9186]/40 px-3 py-1.5 text-xs hover:bg-white/10">Tentar novamente</button></div>
-            : <PipelineSimulationContext.Provider value={simulatedNodeStates}><PipelineEdgeInsertContext.Provider value={(edgeId) => { setInsertEdgeId(edgeId); setSelectedEdgeId(edgeId); setSelectedId(null); setEditDraft(null); setPanel("catalog"); }}><ReactFlow<PipelineDraftNode, Edge>
+            : <PipelineObservationContext.Provider value={observedNodeStates}><PipelineSimulationContext.Provider value={simulatedNodeStates}><PipelineEdgeInsertContext.Provider value={(edgeId) => { setInsertEdgeId(edgeId); setSelectedEdgeId(edgeId); setSelectedId(null); setEditDraft(null); setPanel("catalog"); }}><ReactFlow<PipelineDraftNode, Edge>
                 nodes={nodes}
                 edges={edges}
                 nodeTypes={pipelineNodeTypes}
@@ -707,7 +759,7 @@ function EditorCanvas() {
                 connectionLineType={ConnectionLineType.Bezier}
                 connectionLineStyle={edgeStyle}
                 defaultEdgeOptions={{ type: "pipeline" }}
-              ><Background color="#393a43" gap={24} size={1} /><Controls showInteractive={false} /></ReactFlow></PipelineEdgeInsertContext.Provider></PipelineSimulationContext.Provider>}
+              ><Background color="#393a43" gap={24} size={1} /><Controls showInteractive={false} /></ReactFlow></PipelineEdgeInsertContext.Provider></PipelineSimulationContext.Provider></PipelineObservationContext.Provider>}
           {feedback && <div role={feedback.ok ? "status" : "alert"} className={"absolute bottom-4 left-4 z-20 max-w-md rounded-lg border px-3 py-2 text-xs shadow-xl " + (feedback.ok ? "border-[#8cd7ae]/40 bg-[#1d3028] text-[#b8e8cc]" : "border-[#ff9186]/40 bg-[#382321] text-[#ffd0ca]")}>{feedback.text}</div>}
         </div>
         {simulationRun && <SimulationResultPanel run={simulationRun} currentRevision={revision} playbackTimeMs={playbackTimeMs} playing={playing} onClose={() => { setSimulationRun(null); setPlaying(false); }} onReplay={() => { setPlaybackTimeMs(0); setPlaying(true); }} />}

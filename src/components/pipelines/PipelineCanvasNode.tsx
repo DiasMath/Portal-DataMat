@@ -6,6 +6,8 @@ import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
 import { nodeCatalog } from "./PipelineNodeCatalog";
 import type { DraftNodeData } from "./PipelineNodeInspector";
 import { PipelineSimulationContext } from "./PipelineSimulationContext";
+import { PipelineObservationContext } from "./PipelineObservationContext";
+import { formatDuration } from "./model";
 
 export type PipelineDraftNode = Node<DraftNodeData, "pipeline">;
 
@@ -25,13 +27,16 @@ export function PipelineCanvasNode({ id, data, selected }: NodeProps<PipelineDra
   const Icon = item?.icon;
   const tone = accent[data.kind];
   const simulated = useContext(PipelineSimulationContext).get(id);
+  const observed = useContext(PipelineObservationContext).get(id);
   const simulatedTone = simulated === "running" ? "border-[#ffb03f] shadow-[0_0_0_4px_rgba(255,176,63,0.18),0_10px_25px_rgba(0,0,0,0.3)]"
     : simulated === "success" ? "border-[#8cd7ae] shadow-[0_0_0_4px_rgba(140,215,174,0.12),0_10px_25px_rgba(0,0,0,0.3)]"
       : simulated === "failed" ? "border-[#ff9186] shadow-[0_0_0_4px_rgba(255,145,134,0.18),0_10px_25px_rgba(0,0,0,0.3)]"
         : simulated === "skipped" ? "border-[#8b929d]" : null;
+  const observedTone = observed ? "border-dashed border-[#8b929d]/65" : null;
+  const observedLabel = observed?.status === "success" ? "Fim no log" : observed?.status === "failed" ? "Falha no log" : "Estado incerto";
   return (
     <div className="group relative flex w-[7rem] flex-col items-center text-center">
-      <div className={`relative flex size-[4.5rem] items-center justify-center rounded-[1.1rem] border bg-[#292b31] shadow-[0_10px_25px_rgba(0,0,0,0.28)] transition-[border-color,box-shadow,transform] duration-150 group-hover:-translate-y-0.5 ${simulatedTone ?? (selected ? "border-[#ffb03f] shadow-[0_0_0_4px_rgba(255,176,63,0.15),0_10px_25px_rgba(0,0,0,0.3)]" : "border-white/30 group-hover:border-[#ffb03f]/65")}`}>
+      <div className={`relative flex size-[4.5rem] items-center justify-center rounded-[1.1rem] border bg-[#292b31] shadow-[0_10px_25px_rgba(0,0,0,0.28)] transition-[border-color,box-shadow,transform] duration-150 group-hover:-translate-y-0.5 ${simulatedTone ?? (selected ? "border-[#ffb03f] shadow-[0_0_0_4px_rgba(255,176,63,0.15),0_10px_25px_rgba(0,0,0,0.3)]" : observedTone ?? "border-white/30 group-hover:border-[#ffb03f]/65")}`}>
         <Handle type="target" position={Position.Left} className="!size-3 !border-[3px] !border-[#292b31]" style={{ background: tone.handle, left: -7 }} />
         {Icon && <span className={`flex size-10 items-center justify-center rounded-xl ${tone.icon}`}><Icon className="size-5" aria-hidden="true" /></span>}
         <Handle type="source" position={Position.Right} className="!size-3 !border-[3px] !border-[#292b31]" style={{ background: tone.handle, right: -7 }} />
@@ -41,6 +46,7 @@ export function PipelineCanvasNode({ id, data, selected }: NodeProps<PipelineDra
       </div>
       <p className="mt-2 w-full truncate text-[.6875rem] font-medium text-[#aaa8a3]">{item?.label ?? data.kind}</p>
       <p className="w-full truncate text-xs font-semibold text-[#f5f0e7]" title={data.label}>{data.label}</p>
+      {observed && !simulated && <span title={`Somente evidência do log; não confirma o ETL. ${observedLabel}.${observed.totalSeconds !== null ? ` Tempo ${observed.confidence === "measured" ? "medido" : "derivado"}: ${formatDuration(observed.totalSeconds)}.` : " Tempo indisponível."}`} className="max-w-full truncate rounded border border-white/20 px-1 text-[.5rem] font-medium leading-3 text-[#d2cec7]">{observedLabel}{observed.totalSeconds !== null ? ` · ${formatDuration(observed.totalSeconds)}` : ""}</span>}
     </div>
   );
 }
