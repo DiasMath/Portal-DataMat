@@ -72,6 +72,13 @@ export function ManualRun() {
   useEffect(() => {
     if (!tenantId) return;
     const controller = new AbortController();
+    const timeout = window.setTimeout(() => {
+      if (controller.signal.aborted) return;
+      controller.abort();
+      setQueue(null);
+      setError("A consulta da fila demorou demais. Tentaremos novamente.");
+      setQueueLoading(false);
+    }, 15_000);
     async function loadQueue() {
       setQueueLoading(true);
       setError(null);
@@ -89,21 +96,38 @@ export function ManualRun() {
       } catch (cause) {
         if (!controller.signal.aborted) { setQueue(null); setError(cause instanceof Error ? cause.message : "Falha ao consultar fila."); }
       } finally {
+        window.clearTimeout(timeout);
         if (!controller.signal.aborted) setQueueLoading(false);
       }
     }
     void loadQueue();
-    return () => controller.abort();
+    return () => { window.clearTimeout(timeout); controller.abort(); };
   }, [tenantId, reload]);
 
   const activeCommand = queue?.commands.find((item) => item.id === queue.activeCommandId);
   const hasBlocking = Boolean(queue?.activeCommandId);
   const hasActive = Boolean(activeCommand && activeStates.has(activeCommand.state));
   useEffect(() => {
-    if (!tenantId || disabled || !hasActive) return;
-    const timer = window.setInterval(() => setReload((value) => value + 1), 8000);
-    return () => window.clearInterval(timer);
-  }, [tenantId, disabled, hasActive]);
+    if (!tenantId || disabled || !hasActive || queueLoading) return;
+    let timer: number | null = null;
+    const start = () => {
+      timer = window.setInterval(() => setReload((value) => value + 1), 8000);
+    };
+    const onVisibilityChange = () => {
+      if (timer !== null) window.clearInterval(timer);
+      timer = null;
+      if (!document.hidden) {
+        setReload((value) => value + 1);
+        start();
+      }
+    };
+    if (!document.hidden) start();
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      if (timer !== null) window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [tenantId, disabled, hasActive, queueLoading]);
 
   const selected = modes.find((item) => item.id === mode)!;
   const parsedRows = Number(rows);

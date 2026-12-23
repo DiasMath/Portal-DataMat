@@ -51,7 +51,7 @@ export async function PUT(request: NextRequest, context: Context) {
       assertFlowRevision(revision, prior.revision);
       if (prior.kind !== input.kind) throw new ConfigDraftError(409, "Tipo do rascunho não pode ser alterado.");
       const now = new Date().toISOString();
-      const updated = { ...input, id, revision: prior.revision + 1, createdAt: prior.createdAt, updatedAt: now };
+      const updated = { ...input, id, revision: prior.revision + 1, createdAt: prior.createdAt, updatedAt: now, origin: "manual" as const };
       transaction.set(ref, { ...updated, createdBy: old.get("createdBy") ?? actor.uid, updatedBy: actor.uid });
       transaction.set(adminDb!.collection("auditLogs").doc(), { action: "PIPELINE_CONFIG_DRAFT_UPDATE", actorUid: actor.uid, targetType: "pipeline_config_draft", targetId: id, details: { tenantId, kind: input.kind, revision: updated.revision }, createdAt: now });
       return updated;

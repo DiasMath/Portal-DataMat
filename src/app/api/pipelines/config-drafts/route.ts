@@ -28,7 +28,7 @@ export async function GET(request: NextRequest) {
       if (item.tenantId !== tenantId) throw new ConfigDraftError(503, "Rascunho armazenado em tenant incorreto.");
       return item;
     }).filter((item) => !kind || item.kind === kind)
-      .map(({ id, kind, name, revision, updatedAt }) => ({ id, kind, name, revision, updatedAt }));
+      .map(({ id, kind, name, revision, updatedAt, origin }) => ({ id, kind, name, revision, updatedAt, origin }));
     return NextResponse.json({ items }, { headers: noStore });
   } catch (error) { return failure(error); }
 }
@@ -44,7 +44,7 @@ export async function POST(request: NextRequest) {
     const id = randomUUID(), now = new Date().toISOString();
     const root = adminDb.collection("pipelineConfigDrafts").doc(input.tenantId);
     const ref = root.collection("items").doc(id);
-    const item: ConfigDraft = { ...input, id, revision: 1, createdAt: now, updatedAt: now };
+    const item: ConfigDraft = { ...input, id, revision: 1, createdAt: now, updatedAt: now, origin: "manual" };
     await adminDb.runTransaction(async (transaction) => {
       const parent = await transaction.get(root);
       const count = parent.get("itemCount") ?? 0;
