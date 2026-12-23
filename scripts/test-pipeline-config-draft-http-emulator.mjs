@@ -11,6 +11,7 @@ const db = getFirestore(app), auth = getAuth(app);
 const base = "http://localhost:3499";
 const tenantId = "DEMO_ISOLADA";
 const root = db.collection("pipelineConfigDrafts").doc(tenantId);
+const schemaRef = db.collection("pipelineSchemas").doc(tenantId);
 const email = `config-draft-${Date.now()}@example.test`;
 let uid = null, itemId = null, cookie = null;
 const body = { tenantId, kind: "source", name: "Pedidos", config: { type: "api", connectionRef: "Conexao Demo", objectRef: "Pedidos" } };
@@ -63,6 +64,16 @@ try {
   assert.equal(badJob.status, 201);
   const missing = await call(validationPath);
   assert.equal(missing.data.items.find((item) => item.id === badJob.data.item.id).status, "missing_reference");
+  const capturedAt = new Date().toISOString();
+  await schemaRef.set({ schemaVersion: 1, source: "mysql_information_schema_readonly", tenantId, capturedAt,
+    tables: [{ schema: "stg_demo", name: "stg_orfa", columns: [{ name: "id", type: "bigint", nullable: false, ordinal: 1 }] }],
+  });
+  const observedTable = await call(validationPath);
+  const observedJob = observedTable.data.items.find((item) => item.id === badJob.data.item.id);
+  assert.equal(observedTable.status, 200);
+  assert.deepEqual(observedJob.stgTableObserved, { schema: "stg_demo", name: "stg_orfa", capturedAt });
+  assert.equal(observedJob.databaseVerified, false);
+  assert.equal(observedJob.status, "missing_reference");
   assert.equal((await call(`${collection}/${badJob.data.item.id}?tenantId=${tenantId}`, { method: "DELETE", headers: { Origin: base, "Sec-Fetch-Site": "same-origin", "If-Match": '"rev-1"' } })).status, 200);
   const itemRef = root.collection("items").doc(itemId);
   const stored = (await itemRef.get()).data();
@@ -81,6 +92,7 @@ try {
   assert.ok([401, 403].includes((await call(validationPath)).status));
   console.log("Config drafts HTTP: auth, tenant, origem, CRUD, ETag, conflito e revogação validados nos Emulators.");
 } finally {
+  await schemaRef.delete();
   if (itemId) await root.collection("items").doc(itemId).delete();
   await root.delete();
   if (uid) {

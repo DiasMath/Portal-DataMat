@@ -8,6 +8,7 @@ export type DraftValidationItem = {
   name: string;
   status: "valid_draft" | "unverified_database" | "missing_reference" | "invalid_draft";
   databaseVerified: false;
+  stgTableObserved?: { schema: string; name: string; capturedAt: string };
   issues: Array<{ code: string; message: string }>;
   review?: { state: "needs_runtime_review" | "metadata_only" | "manual"; issues: Array<{ code: string; field: string; message: string }> };
 };
@@ -70,5 +71,5 @@ export function DraftValidationDetails({ item }: { item: DraftValidationItem | n
   if (!item) return <span className="block text-[.6875rem] text-[#92918f]">Validação pendente · rascunho não publicado</span>;
   const label = item.status === "valid_draft" ? "Referências coerentes" : item.status === "unverified_database" ? "Banco não verificado" : item.status === "missing_reference" ? "Referência ausente" : "Precisa de correção";
   const tone = item.status === "valid_draft" ? "text-[#a7dbb9]" : item.status === "unverified_database" ? "text-[#ffcb7f]" : "text-[#ffb3aa]";
-  return <span className="block space-y-0.5 text-[.6875rem]"><span className={`block font-medium ${tone}`}>{label} · rascunho não publicado</span>{item.issues.slice(0, 2).map((issue, index) => <span key={`${issue.code}-${index}`} className="block text-[#b9b6b1]">{issue.message}</span>)}{item.issues.length > 2 && <span className="block text-[#92918f]">+{item.issues.length - 2} pendências. Abra para revisar.</span>}{item.issues.length > 0 && <span className="block text-[#ffb03f]">Abra o item para corrigir.</span>}</span>;
+  return <span className="block space-y-0.5 text-[.6875rem]"><span className={`block font-medium ${tone}`}>{label} · rascunho não publicado</span>{item.stgTableObserved && <span className="block text-[#a7dbb9]">Tabela observada: {item.stgTableObserved.schema}.{item.stgTableObserved.name}</span>}{item.issues.slice(0, 2).map((issue, index) => <span key={`${issue.code}-${index}`} className="block text-[#b9b6b1]">{issue.message}</span>)}{item.issues.length > 2 && <span className="block text-[#92918f]">+{item.issues.length - 2} pendências. Abra para revisar.</span>}{item.issues.length > 0 && <span className="block text-[#ffb03f]">Abra o item para corrigir.</span>}</span>;
 }

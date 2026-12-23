@@ -38,3 +38,22 @@ test("inventário alheio é ignorado e divergências viram aviso, não confirma�
   const foreign = validateConfigDrafts(tenantId, [source, mapping, job], [], { ...mismatch, tenantId: "OUTRO" });
   assert.deepEqual(foreign.items.find((item) => item.id === "j1").issues, []);
 });
+
+test("tabela STG observada informa só a existência recente e não valida a carga", () => {
+  const capturedAt = "2030-01-02T11:00:00.000Z";
+  const now = Date.parse("2030-01-02T12:00:00.000Z");
+  const table = { schema: "stg_demo", name: "stg_pedidos", columns: [{ name: "pedido_id", type: "bigint", nullable: false, ordinal: 1 }] };
+  const schema = { schemaVersion: 1, source: "mysql_information_schema_readonly", tenantId, capturedAt, tables: [table] };
+  const current = validateConfigDrafts(tenantId, [source, mapping, job], [], inventory, schema, now);
+  assert.deepEqual(current.items.find((item) => item.id === "j1").stgTableObserved, { schema: "stg_demo", name: "stg_pedidos", capturedAt });
+  assert.equal(current.items.find((item) => item.id === "j1").status, "unverified_database");
+  assert.equal(current.items.find((item) => item.id === "j1").databaseVerified, false);
+  const old = validateConfigDrafts(tenantId, [job], [], inventory, schema, now + 25 * 60 * 60 * 1000);
+  assert.equal(old.items[0].stgTableObserved, undefined);
+  const other = validateConfigDrafts(tenantId, [job], [], inventory, { ...schema, tenantId: "OUTRO" }, now);
+  assert.equal(other.items[0].stgTableObserved, undefined);
+  const ambiguous = validateConfigDrafts(tenantId, [job], [], inventory, { ...schema, tables: [table, { ...table, schema: "stg_outra" }] }, now);
+  assert.equal(ambiguous.items[0].stgTableObserved, undefined);
+  const differentCase = validateConfigDrafts(tenantId, [{ ...job, config: { ...job.config, stgTable: "STG_PEDIDOS" } }], [], inventory, schema, now);
+  assert.equal(differentCase.items[0].stgTableObserved, undefined);
+});

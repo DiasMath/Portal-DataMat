@@ -5,6 +5,7 @@ import { CONFIG_DRAFT_MAX_ITEMS, ConfigDraftError, storedConfigDraft } from "@/l
 import { validateConfigDrafts, type FlowCandidate } from "@/lib/pipelines/config-validation";
 import { isFlowDraftTenantAllowed, parseFlowTenantId } from "@/lib/pipelines/flow-draft";
 import type { PipelineInventory } from "@/lib/pipelines/inventory";
+import { normalizeSchemaInventory, type PipelineSchemaInventory } from "@/lib/pipelines/schema-inventory";
 
 export const runtime = "nodejs";
 const noStore = { "Cache-Control": "private, no-store" };
@@ -15,10 +16,11 @@ export async function GET(request: NextRequest) {
     const tenantId = parseFlowTenantId(request.nextUrl.searchParams.get("tenantId"));
     if (!isFlowDraftTenantAllowed(tenantId)) throw new ConfigDraftError(403, "Tenant não habilitado para rascunhos.");
     if (!adminDb) throw new ConfigDraftError(503, "Armazenamento indisponível.");
-    const [configDocs, flowDocs, inventoryDoc] = await Promise.all([
+    const [configDocs, flowDocs, inventoryDoc, schemaDoc] = await Promise.all([
       adminDb.collection("pipelineConfigDrafts").doc(tenantId).collection("items").limit(CONFIG_DRAFT_MAX_ITEMS + 1).get(),
       adminDb.collection("pipelineFlowDrafts").doc(tenantId).collection("flows").limit(51).get(),
       adminDb.collection("pipelineInventories").doc(tenantId).get(),
+      adminDb.collection("pipelineSchemas").doc(tenantId).get(),
     ]);
     if (configDocs.size > CONFIG_DRAFT_MAX_ITEMS || flowDocs.size > 50) throw new ConfigDraftError(503, "Quantidade de rascunhos inconsistente.");
     const drafts = configDocs.docs.map((doc) => {
@@ -33,7 +35,17 @@ export async function GET(request: NextRequest) {
     });
     const candidate = inventoryDoc.exists ? inventoryDoc.data() as PipelineInventory : null;
     const inventory = candidate?.tenantId === tenantId ? candidate : null;
-    return NextResponse.json(validateConfigDrafts(tenantId, drafts, flows, inventory), { headers: noStore });
+    let schema: PipelineSchemaInventory | null = null;
+    const schemaCandidate = schemaDoc.data();
+    if (schemaCandidate?.tenantId === tenantId) {
+      try {
+        schema = normalizeSchemaInventory({
+          schemaVersion: schemaCandidate.schemaVersion, source: schemaCandidate.source, tenantId: schemaCandidate.tenantId,
+          capturedAt: schemaCandidate.capturedAt, tables: schemaCandidate.tables,
+        }, Date.now(), false);
+      } catch { /* Metadados opcionais inválidos não impedem a validação dos rascunhos. */ }
+    }
+    return NextResponse.json(validateConfigDrafts(tenantId, drafts, flows, inventory, schema), { headers: noStore });
   } catch (error) {
     if (error instanceof ConfigDraftError) return NextResponse.json({ error: error.message }, { status: error.status, headers: noStore });
     return NextResponse.json({ error: "Não foi possível validar os rascunhos." }, { status: 503, headers: noStore });

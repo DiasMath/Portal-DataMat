@@ -2,10 +2,11 @@ import { normalizeFlowDraft } from "./flow-draft";
 import type { ConfigDraft, ConfigDraftKind } from "./config-draft";
 import type { PipelineInventory } from "./inventory";
 import { projectConfigReview, type ConfigReview } from "./config-review";
+import { schemaStatus, type PipelineSchemaInventory } from "./schema-inventory";
 
 export type ValidationStatus = "valid_draft" | "unverified_database" | "missing_reference" | "invalid_draft";
 export type ValidationIssueCode = "duplicate_name" | "source_ref_missing" | "mapping_ref_missing" | "table_mismatch" | "mapping_fields_mismatch" | "flow_invalid";
-export type ValidationItem = { id: string; kind: ConfigDraftKind | "flow"; name: string; status: ValidationStatus; databaseVerified: false; issues: Array<{ code: ValidationIssueCode; message: string }>; review?: ConfigReview };
+export type ValidationItem = { id: string; kind: ConfigDraftKind | "flow"; name: string; status: ValidationStatus; databaseVerified: false; stgTableObserved?: { schema: string; name: string; capturedAt: string }; issues: Array<{ code: ValidationIssueCode; message: string }>; review?: ConfigReview };
 export type ValidationView = { tenantId: string; summary: { validDraft: number; unverifiedDatabase: number; missingReference: number; invalidDraft: number; needsRuntimeReview: number; runtimeIssues: number }; items: ValidationItem[] };
 export type FlowCandidate = { id: string; tenantId: string; name: string; nodes: unknown; edges: unknown };
 
@@ -27,9 +28,10 @@ function countByName(items: Array<{ name: string }>): Map<string, number> {
   return counts;
 }
 
-export function validateConfigDrafts(tenantId: string, drafts: ConfigDraft[], flows: FlowCandidate[], inventory: PipelineInventory | null): ValidationView {
+export function validateConfigDrafts(tenantId: string, drafts: ConfigDraft[], flows: FlowCandidate[], inventory: PipelineInventory | null, schema: PipelineSchemaInventory | null = null, now = Date.now()): ValidationView {
   const scoped = drafts.filter((item) => item.tenantId === tenantId);
   const observed = inventory?.tenantId === tenantId ? inventory : null;
+  const observedSchema = schema?.tenantId === tenantId && schemaStatus(schema.capturedAt, now) === "available" ? schema : null;
   const sourceNames = countByName(scoped.filter((item) => item.kind === "source"));
   const mappingNames = countByName(scoped.filter((item) => item.kind === "mapping"));
   const inventoryMappings = countByName(observed?.mappings ?? []);
@@ -38,6 +40,7 @@ export function validateConfigDrafts(tenantId: string, drafts: ConfigDraft[], fl
   for (const kind of ["tenant", "source", "job", "mapping"] as const) namesByKind.set(kind, countByName(scoped.filter((item) => item.kind === kind)));
   const items: ValidationItem[] = scoped.map((draft) => {
     const issues: ValidationItem["issues"] = [];
+    let stgTableObserved: ValidationItem["stgTableObserved"];
     if ((namesByKind.get(draft.kind)?.get(key(draft.name)) ?? 0) > 1) issues.push(issue("duplicate_name"));
     if (draft.kind === "job") {
       const sourceRef = String(draft.config.sourceRef ?? "");
@@ -50,6 +53,9 @@ export function validateConfigDrafts(tenantId: string, drafts: ConfigDraft[], fl
         const table = String(draft.config.stgTable ?? "");
         if (catalog?.stgTable && key(catalog.stgTable) !== key(table)) issues.push(issue("table_mismatch"));
       }
+      const tableRef = String(draft.config.stgTable ?? "").trim();
+      const matchingTables = observedSchema?.tables.filter((table) => tableRef === table.name || tableRef === `${table.schema}.${table.name}`) ?? [];
+      if (matchingTables.length === 1 && observedSchema) stgTableObserved = { schema: matchingTables[0].schema, name: matchingTables[0].name, capturedAt: observedSchema.capturedAt };
     }
     if (draft.kind === "mapping" && observed && inventoryMappings.get(key(draft.name)) === 1) {
       const catalog = observed.mappings.find((mapping) => key(mapping.name) === key(draft.name));
@@ -63,7 +69,7 @@ export function validateConfigDrafts(tenantId: string, drafts: ConfigDraft[], fl
     const status: ValidationStatus = issues.some((entry) => entry.code === "duplicate_name") ? "invalid_draft"
       : issues.some((entry) => entry.code.endsWith("_missing")) ? "missing_reference"
       : draft.kind === "tenant" || draft.kind === "mapping" && issues.length === 0 ? "valid_draft" : "unverified_database";
-    return { id: draft.id, kind: draft.kind, name: draft.name, status, databaseVerified: false, issues, review: projectConfigReview(draft) };
+    return { id: draft.id, kind: draft.kind, name: draft.name, status, databaseVerified: false, ...(stgTableObserved ? { stgTableObserved } : {}), issues, review: projectConfigReview(draft) };
   });
   for (const flow of flows) {
     if (flow.tenantId !== tenantId) continue;
