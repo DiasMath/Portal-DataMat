@@ -21,10 +21,11 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { etlLabel, formatDate, type DemoFlowView, type OverviewView } from "./model";
+import { etlLabel, formatDate, formatDuration, type DemoFlowView, type OverviewView } from "./model";
 import { pipelineNodeTypes, type PipelineDraftNode } from "./PipelineCanvasNode";
 import { PipelineEdgeInsertContext, pipelineEdgeTypes } from "./PipelineCanvasEdge";
 import { PipelineNodeCatalog } from "./PipelineNodeCatalog";
+import { PipelineJobPreview } from "./PipelineJobPreview";
 import { PipelineNodeInspector, createDraftData, validateDraftData, type DraftKind, type DraftNodeData, type InspectorInventory } from "./PipelineNodeInspector";
 import { PipelineSimulationContext, type SimulatedNodeState } from "./PipelineSimulationContext";
 import { PipelineObservationContext } from "./PipelineObservationContext";
@@ -225,8 +226,13 @@ function EditorCanvas() {
   const observedRun = candidateRun?.tenantId === tenantId && Array.isArray(candidateRun.jobs) ? candidateRun : null;
   const observedRunStartedAt = observedRun?.startedAt ?? null;
   const observedRunEndedAt = observedRun?.endedAt ?? null;
+  const observedStartMs = observedRunStartedAt ? Date.parse(observedRunStartedAt) : NaN;
+  const observedEndMs = observedRunEndedAt ? Date.parse(observedRunEndedAt) : NaN;
+  const observedRunDuration = Number.isFinite(observedStartMs) && Number.isFinite(observedEndMs) && observedEndMs >= observedStartMs
+    ? (observedEndMs - observedStartMs) / 1000 : null;
   const observedNodeStates = useMemo(() => projectJobObservations(nodes, observedRun, tenantId), [nodes, observedRun, tenantId]);
   const flowJobCount = nodes.filter((node) => node.data.kind === "job").length;
+  const partialObservation = Boolean(observedRun && flowJobCount > 0 && observedNodeStates.size < flowJobCount);
   const finishedObservedJobs = [...observedNodeStates.values()].filter((item) => item.status === "success" || item.status === "failed").length;
   const observedJobProgress = flowJobCount > 0 ? Math.round(100 * finishedObservedJobs / flowJobCount) : 0;
   const operationMode = tenantId !== demoTenantId && !editing;
@@ -783,10 +789,11 @@ function EditorCanvas() {
           : observationIssue && !currentObservedTenant ? <span className="text-[#ffb3aa]">{observationIssue}</span>
           : currentObservedTenant?.monitoringEnabled === false ? <span>Ponte não habilitada. Nenhum status real de job disponível.</span>
           : !observedRun ? <span>Sem snapshot confiável deste cliente; os nós permanecem neutros.</span>
-          : <><span>Run iniciada em {formatDate(observedRun.startedAt)}</span><span>{observedNodeStates.size} de {flowJobCount} jobs com evidência no log</span><span>ETL: {observedRun.evidence === "ambiguous" && !observedRun.verification ? "não confirmado; log ambíguo" : etlLabel(observedRun)}</span>{currentObservedTenant?.agentStatus === "offline" && <span className="text-[#ffcb7f]">Ponte offline; observação pode estar antiga.</span>}</>}
+          : <><span>Run iniciada em {formatDate(observedRun.startedAt)}</span>{observedRunDuration != null && <span>Duração observada: {formatDuration(observedRunDuration)}</span>}<span>{observedNodeStates.size} de {flowJobCount} jobs com evidência no log</span><span>ETL: {observedRun.evidence === "ambiguous" && !observedRun.verification ? "não confirmado; log ambíguo" : etlLabel(observedRun)}</span>{currentObservedTenant?.agentStatus === "offline" && <span className="text-[#ffcb7f]">Ponte offline; observação pode estar antiga.</span>}</>}
         {observationIssue && currentObservedTenant && <span className="text-[#ffb3aa]">Atualização falhou; exibindo a última leitura.</span>}
         <button type="button" onClick={() => setObservationReload((value) => value + 1)} disabled={observationLoading} aria-label="Atualizar observação do flow" title="Atualizar observação" className="ml-auto rounded-md p-1 text-[#b9b6b1] hover:bg-white/[.05] hover:text-[#ffb03f] disabled:opacity-40"><RefreshCcw className={`size-3.5 ${observationLoading ? "animate-spin" : ""}`} /></button>
-        {observedRun && flowJobCount > 0 && <div className="flex basis-full items-center gap-3" aria-label={`${finishedObservedJobs} de ${flowJobCount} jobs com fim observado no log`}>
+        {partialObservation && <span className="basis-full text-[#ffcb7f]">Observação parcial: {observedNodeStates.size} de {flowJobCount} jobs associados ao flow. A barra geral não se aplica a esta execução.</span>}
+        {observedRun && flowJobCount > 0 && !partialObservation && <div className="flex basis-full items-center gap-3" aria-label={`${finishedObservedJobs} de ${flowJobCount} jobs com fim observado no log`}>
           <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-[#ffb03f] transition-[width] duration-500" style={{ width: `${observedJobProgress}%` }} /></div>
           <span className="shrink-0 font-mono tabular-nums text-[#f5d69e]">{finishedObservedJobs}/{flowJobCount} jobs</span>
           <span className="hidden text-[#92918f] md:inline">Fins observados; não indica percentual de tempo.</span>
@@ -826,7 +833,14 @@ function EditorCanvas() {
         {!operationMode && panel === "catalog" && <aside className="absolute bottom-4 right-4 top-16 z-20 flex w-[min(20rem,calc(100vw-6rem))] flex-col overflow-hidden rounded-xl border border-white/15 bg-[#1f2025] shadow-[-14px_16px_45px_rgba(0,0,0,0.38)]" aria-label="Adicionar elementos"><div className="min-h-0 flex-1"><PipelineNodeCatalog onAdd={startNewNode} /></div>{insertEdgeId && <p className="border-t border-white/10 px-4 py-2 text-[.6875rem] text-[#ffb03f]">A nova etapa entrará nesta conexão.</p>}</aside>}
         {operationMode && selectedNode && <aside className="absolute bottom-4 right-4 top-4 z-30 w-[min(21rem,calc(100vw-5rem))] overflow-y-auto rounded-xl border border-white/15 bg-[#1f2025] p-4 shadow-[-14px_16px_45px_rgba(0,0,0,0.38)]" aria-label="Detalhes da etapa observada">
           <div className="flex items-start justify-between gap-3"><div><p className="text-[.6875rem] font-semibold uppercase tracking-[.1em] text-[#ffb03f]">Etapa · {selectedNode.data.kind}</p><h2 className="mt-1 text-sm font-semibold text-[#f5f0e7]">{selectedNode.data.label}</h2></div><button type="button" onClick={() => setSelectedId(null)} aria-label="Fechar detalhes" className="rounded-md p-1 text-[#b9b6b1] hover:bg-white/10"><X className="size-4" /></button></div>
-          {selectedNode.data.kind === "job" ? <div className="mt-4 space-y-3 text-xs text-[#d2cec7]"><p>Estado: <strong className="text-[#f5f0e7]">{selectedObservation?.status === "success" ? "Fim confirmado no log" : selectedObservation?.status === "failed" ? "Falha observada" : "Sem fim confirmado"}</strong></p><p>Tempo medido: <strong className="font-mono text-[#f5f0e7]">{selectedObservation?.totalSeconds != null ? `${selectedObservation.totalSeconds.toFixed(2)} s` : "—"}</strong></p>{selectedObservation?.lastStageStarted && <p>Última etapa iniciada: <strong className="text-[#f5f0e7]">{selectedObservation.lastStageStarted.stage}</strong><span className="mt-1 block text-[#92918f]">O início no log não confirma que o processo ainda está ativo.</span></p>}<Link href={`/pipelines/runs?tenantId=${encodeURIComponent(tenantId)}`} className="inline-block text-[#ffb03f] hover:underline">Abrir histórico de execuções</Link></div> : <p className="mt-4 text-xs text-[#b9b6b1]">Esta etapa compõe o flow; a telemetria atual mede jobs individualmente.</p>}
+          {selectedNode.data.kind === "job" ? <div className="mt-4 space-y-3 text-xs text-[#d2cec7]">
+            <p>Estado: <strong className="text-[#f5f0e7]">{selectedObservation?.status === "success" ? "Fim confirmado no log" : selectedObservation?.status === "failed" ? "Falha observada" : "Sem fim confirmado"}</strong></p>
+            <p>Tempo total: <strong className="font-mono text-[#f5f0e7]">{selectedObservation?.totalSeconds != null ? `${selectedObservation.totalSeconds.toFixed(2)} s` : "—"}</strong></p>
+            {selectedObservation?.stages.length ? <div className="space-y-1 border-t border-white/10 pt-3"><p className="font-semibold text-[#f5f0e7]">Etapas medidas no último log</p>{selectedObservation.stages.map((stage, index) => <div key={`${stage.stage}-${index}`} className="flex justify-between gap-3"><span>{stage.stage === "extraction" ? "Extração" : stage.stage === "normalization" ? "Normalização" : stage.stage === "mapping" ? "Mapping" : stage.stage === "validation" ? "Validação" : "Carga"}</span><span className="font-mono tabular-nums text-[#f5f0e7]" title={stage.basis === "measured" ? "Medido pelo job" : "Derivado dos horários do log"}>{stage.durationSeconds.toFixed(2)} s{stage.basis === "log_timestamps" ? " *" : ""}</span></div>)}{selectedObservation.stages.some((stage) => stage.basis === "log_timestamps") && <p className="text-[.6875rem] text-[#92918f]">* Tempo derivado dos horários do log.</p>}</div> : null}
+            {selectedObservation?.lastStageStarted && <p>Última etapa iniciada: <strong className="text-[#f5f0e7]">{selectedObservation.lastStageStarted.stage}</strong><span className="mt-1 block text-[#92918f]">O início no log não confirma que o processo ainda está ativo.</span></p>}
+            <Link href={`/pipelines/runs?tenantId=${encodeURIComponent(tenantId)}`} className="inline-block text-[#ffb03f] hover:underline">Abrir histórico de execuções</Link>
+            <PipelineJobPreview key={`${tenantId}:${selectedNode.id}`} tenantId={tenantId} jobName={selectedNode.data.label} />
+          </div> : <p className="mt-4 text-xs text-[#b9b6b1]">Esta etapa compõe o flow; a telemetria atual mede jobs individualmente.</p>}
         </aside>}
       </section>
       <Dialog open={!operationMode && editDraft !== null && selectedId !== null} onOpenChange={(open) => { if (!open) closeEdit(); }}>

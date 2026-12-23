@@ -1,5 +1,5 @@
 import { adminDb } from "@/lib/firebase-admin";
-import { CommandProtocolError, type CommandRecord } from "@/lib/pipelines/command-protocol";
+import { commandExecutionMode, CommandProtocolError, type CommandRecord } from "@/lib/pipelines/command-protocol";
 
 export function commandQueue(tenantId: string) {
   if (!adminDb) throw new CommandProtocolError(503, "Armazenamento indisponível.");
@@ -28,5 +28,5 @@ export function commandResponse(body: unknown, status = 200): Response {
 }
 
 export function requireSynthetic(): void {
-  if (process.env.PIPELINE_COMMANDS_MODE !== "synthetic") throw new CommandProtocolError(503, "Comandos manuais desativados.");
+  if (!commandExecutionMode()) throw new CommandProtocolError(503, "Comandos manuais desativados.");
 }

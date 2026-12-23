@@ -34,6 +34,7 @@ export async function GET(request: NextRequest) {
     }
     if (command.state !== "queued") return commandResponse({ command: null });
     const { mode, job, rows, expiresAt } = command;
-    return commandResponse({ command: { id, tenantId, mode, job, rows, expiresAt } });
+    if ((command.executionMode ?? "synthetic") !== process.env.PIPELINE_COMMANDS_MODE) return commandResponse({ error: "Modo do agente divergente." }, 409);
+    return commandResponse({ command: { id, tenantId, mode, job, rows, expiresAt, executionMode: command.executionMode ?? "synthetic" } });
   } catch (error) { return commandFailure(error); }
 }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   allowedCommandTenant, applyCommandEvent, assertCommandRecordTenant, assertCommandSameOrigin, authorizedCommandAgent,
-  commandAgentKey, commandExpiresAt, commandIdentity, commandsEnabled, leaseMatches,
+  commandAgentKey, commandExecutionMode, commandExpiresAt, commandIdentity, commandsEnabled, leaseMatches,
   newLease, normalizeCommandEvent, normalizeCommandInput, parseCommandId, isExpiredQueued,
   parseIdempotencyKey, readCommandJson,
 } from "../src/lib/pipelines/command-protocol.ts";
@@ -23,6 +23,22 @@ test("desligado por padrão; agente usa chave isolada por tenant", () => {
   assert.equal(authorizedCommandAgent(request, "CLIENTE_REAL", env), false);
   assert.equal(authorizedCommandAgent(request, "DEMO_ISOLADA", { ...env, PIPELINE_COMMANDS_MODE: "off" }), false);
   assert.equal(authorizedCommandAgent(new Request(request.url, { headers: { authorization: `Bearer ${"b".repeat(32)}` } }), "DEMO_ISOLADA", env), false);
+});
+
+test("prévia real exige opt-in e aceita apenas job allowlisted com até 20 linhas", () => {
+  const real = { PIPELINE_COMMANDS_MODE: "preview_real", PIPELINE_REAL_PREVIEW_ENABLED: "yes",
+    PIPELINE_REAL_PREVIEW_TENANTS: "DEMO_ISOLADA",
+    PIPELINE_REAL_PREVIEW_AGENT_KEYS: JSON.stringify({ DEMO_ISOLADA: "r".repeat(32) }),
+    PIPELINE_REAL_PREVIEW_ALLOWED_JOBS: JSON.stringify({ DEMO_ISOLADA: ["pedidos"] }) };
+  assert.equal(commandExecutionMode({ ...real, PIPELINE_REAL_PREVIEW_ENABLED: "" }), null);
+  assert.equal(commandExecutionMode(real), "preview_real");
+  assert.equal(commandAgentKey("DEMO_ISOLADA", real), "r".repeat(32));
+  assert.equal(allowedCommandTenant("DEMO_ISOLADA", real), true);
+  assert.equal(allowedCommandTenant("CLIENTE_REAL", real), false);
+  assert.deepEqual(normalizeCommandInput({ ...sample, rows: 20 }, ["pedidos"], "preview_real").rows, 20);
+  for (const invalid of [{ ...sample, rows: 21 }, { ...sample, mode: "job_stg", rows: undefined }, { ...sample, mode: "flow_full", job: undefined, rows: undefined }]) {
+    assert.throws(() => normalizeCommandInput(invalid, ["pedidos"], "preview_real"));
+  }
 });
 
 test("payload fechado e limites de job/linhas", () => {
@@ -64,6 +80,8 @@ test("apenas transições tipadas; incerteza não libera execução", () => {
   assert.throws(() => applyCommandEvent(base, normalizeCommandEvent({ state: "finished", outcome: "synthetic_exit_0" }), at));
   assert.throws(() => applyCommandEvent({ ...base, expiresAt: at }, { state: "started", outcome: null }, at));
   assert.throws(() => normalizeCommandEvent({ state: "finished", outcome: "real_exit_0" }));
+  assert.throws(() => applyCommandEvent(base, normalizeCommandEvent({ state: "finished", outcome: "preview_exit_0" }), at));
+  assert.equal(applyCommandEvent({ ...started, executionMode: "preview_real" }, normalizeCommandEvent({ state: "finished", outcome: "preview_exit_0" }), at).state, "finished");
   assert.equal(isExpiredQueued({ ...base, state: "queued", expiresAt: at }, Date.parse(at)), true);
   assert.equal(isExpiredQueued({ ...base, state: "claimed", expiresAt: at }, Date.parse(at)), false);
 });

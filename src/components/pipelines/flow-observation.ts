@@ -5,6 +5,7 @@ export type JobObservation = {
   totalSeconds: number | null;
   confidence: "measured" | "derived" | "unknown";
   lastStageStarted?: { stage: JobStageTiming["stage"]; startedAt: string };
+  stages: JobStageTiming[];
 };
 
 type JobNode = { id: string; data: { kind: string; label: string } };
@@ -35,7 +36,11 @@ export function projectJobObservations(nodes: readonly JobNode[], run: Pick<Pipe
     const status = job.status === "success" || job.status === "failed" ? job.status : "unknown";
     const confidence = job.confidence === "measured" || job.confidence === "derived" ? job.confidence : "unknown";
     const totalSeconds = confidence !== "unknown" && typeof job.totalSeconds === "number" && Number.isFinite(job.totalSeconds) && job.totalSeconds >= 0 ? job.totalSeconds : null;
-    observed.set(node.id, { status, totalSeconds, confidence, ...(marker ? { lastStageStarted: marker } : {}) });
+    const stages = Array.isArray(job.stages) ? job.stages.filter((stage): stage is JobStageTiming =>
+      stage != null && ["extraction", "normalization", "mapping", "validation", "load"].includes(stage.stage)
+      && Number.isFinite(stage.durationSeconds) && stage.durationSeconds >= 0
+      && (stage.basis === "measured" || stage.basis === "log_timestamps")) : [];
+    observed.set(node.id, { status, totalSeconds, confidence, stages, ...(marker ? { lastStageStarted: marker } : {}) });
   }
   return observed;
 }

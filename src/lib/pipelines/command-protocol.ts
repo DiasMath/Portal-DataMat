@@ -1,9 +1,11 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 
 export type CommandMode = "validate" | "preview" | "export_excel" | "job_stg" | "procedures_only" | "flow_full";
+export type CommandExecutionMode = "synthetic" | "preview_real";
 export type CommandState = "queued" | "claimed" | "started" | "finished" | "rejected" | "unknown";
 export type CommandInput = { tenantId: string; mode: CommandMode; job: string | null; rows: number | null };
 export type CommandRecord = CommandInput & {
+  executionMode?: CommandExecutionMode;
   id: string; state: CommandState; fingerprint: string; createdAt: string; expiresAt: string;
   createdBy: string; claimedAt: string | null; startedAt: string | null; finishedAt: string | null;
   leaseHash: string | null; outcome: string | null;
@@ -18,13 +20,20 @@ const keyPattern = /^[A-Za-z0-9_-]{16,80}$/;
 const jobPattern = /^[A-Za-z0-9][A-Za-z0-9_. -]{0,119}$/;
 const modes = new Set<CommandMode>(["validate", "preview", "export_excel", "job_stg", "procedures_only", "flow_full"]);
 
-export function commandsEnabled(env = process.env): boolean { return env.PIPELINE_COMMANDS_MODE === "synthetic"; }
+export function commandExecutionMode(env = process.env): CommandExecutionMode | null {
+  if (env.PIPELINE_COMMANDS_MODE === "synthetic") return "synthetic";
+  if (env.PIPELINE_COMMANDS_MODE === "preview_real" && env.PIPELINE_REAL_PREVIEW_ENABLED === "yes") return "preview_real";
+  return null;
+}
+export function commandsEnabled(env = process.env): boolean { return commandExecutionMode(env) !== null; }
 export function allowedCommandTenant(tenantId: string, env = process.env): boolean {
-  return tenantPattern.test(tenantId) && (env.PIPELINE_COMMAND_TENANTS ?? "").split(",").map((item) => item.trim()).includes(tenantId);
+  const name = commandExecutionMode(env) === "preview_real" ? "PIPELINE_REAL_PREVIEW_TENANTS" : "PIPELINE_COMMAND_TENANTS";
+  return tenantPattern.test(tenantId) && (env[name] ?? "").split(",").map((item) => item.trim()).includes(tenantId);
 }
 export function commandAgentKey(tenantId: string, env = process.env): string | null {
   try {
-    const keys: unknown = JSON.parse(env.PIPELINE_COMMAND_AGENT_KEYS ?? "{}");
+    const name = commandExecutionMode(env) === "preview_real" ? "PIPELINE_REAL_PREVIEW_AGENT_KEYS" : "PIPELINE_COMMAND_AGENT_KEYS";
+    const keys: unknown = JSON.parse(env[name] ?? "{}");
     if (!keys || typeof keys !== "object" || Array.isArray(keys)) return null;
     const key = (keys as Record<string, unknown>)[tenantId];
     if (typeof key !== "string" || key.length < 32) return null;
@@ -42,13 +51,14 @@ export function authorizedCommandAgent(request: Request, tenantId: string, env =
   const right = createHash("sha256").update(expected).digest();
   return timingSafeEqual(left, right);
 }
-export function normalizeCommandInput(input: unknown, allowedJobs: string[]): CommandInput {
+export function normalizeCommandInput(input: unknown, allowedJobs: string[], executionMode: CommandExecutionMode = "synthetic"): CommandInput {
   if (!input || typeof input !== "object" || Array.isArray(input)) throw new CommandProtocolError(400, "Comando inválido.");
   const item = input as Record<string, unknown>;
   if (Object.keys(item).some((key) => !["tenantId", "mode", "job", "rows"].includes(key))) throw new CommandProtocolError(400, "Campo não permitido no comando.");
   if (typeof item.tenantId !== "string" || !tenantPattern.test(item.tenantId)) throw new CommandProtocolError(400, "Tenant inválido.");
   if (typeof item.mode !== "string" || !modes.has(item.mode as CommandMode)) throw new CommandProtocolError(400, "Modo inválido.");
   const mode = item.mode as CommandMode;
+  if (executionMode === "preview_real" && mode !== "preview") throw new CommandProtocolError(403, "Somente prévia real de um job está habilitada.");
   const needsJob = ["preview", "export_excel", "job_stg"].includes(mode);
   const acceptsRows = mode === "preview" || mode === "export_excel";
   let job: string | null = null;
@@ -60,12 +70,14 @@ export function normalizeCommandInput(input: unknown, allowedJobs: string[]): Co
   if (acceptsRows) {
     if (typeof item.rows !== "number" || !Number.isSafeInteger(item.rows) || item.rows < 1 || item.rows > 100_000) throw new CommandProtocolError(400, "Limite de linhas inválido.");
     rows = item.rows;
+    if (executionMode === "preview_real" && rows > 20) throw new CommandProtocolError(400, "Prévia real limitada a 20 linhas.");
   } else if (item.rows !== undefined && item.rows !== null) throw new CommandProtocolError(400, "Este modo não aceita limite de linhas.");
   return { tenantId: item.tenantId, mode, job, rows };
 }
 export function allowedCommandJobs(tenantId: string, env = process.env): string[] {
   try {
-    const value: unknown = JSON.parse(env.PIPELINE_COMMAND_ALLOWED_JOBS ?? "{}");
+    const name = commandExecutionMode(env) === "preview_real" ? "PIPELINE_REAL_PREVIEW_ALLOWED_JOBS" : "PIPELINE_COMMAND_ALLOWED_JOBS";
+    const value: unknown = JSON.parse(env[name] ?? "{}");
     const jobs = value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>)[tenantId] : null;
     return Array.isArray(jobs) ? jobs.filter((job): job is string => typeof job === "string" && jobPattern.test(job)).slice(0, 100) : [];
   } catch { return []; }
@@ -93,7 +105,7 @@ export function commandExpiresAt(now = Date.now()): string { return new Date(now
 
 export function publicCommand(record: CommandRecord) {
   const { id, tenantId, mode, job, rows, state, createdAt, expiresAt, claimedAt, startedAt, finishedAt, outcome } = record;
-  return { id, tenantId, mode, job, rows, state, createdAt, expiresAt, claimedAt, startedAt, finishedAt, outcome };
+  return { id, tenantId, mode, job, rows, executionMode: record.executionMode ?? "synthetic", state, createdAt, expiresAt, claimedAt, startedAt, finishedAt, outcome };
 }
 
 export function assertCommandRecordTenant(record: CommandRecord, tenantId: string): void {
@@ -143,13 +155,17 @@ export function normalizeCommandEvent(input: unknown): { state: "started" | "fin
   const item = input as Record<string, unknown>;
   if (Object.keys(item).some((key) => !["state", "outcome"].includes(key))) throw new CommandProtocolError(400, "Campo não permitido no evento.");
   if (item.state === "started" && item.outcome === undefined) return { state: "started", outcome: null };
-  if (item.state === "finished" && ["synthetic_exit_0", "synthetic_nonzero"].includes(String(item.outcome))) return { state: "finished", outcome: item.outcome as string };
+  if (item.state === "finished" && ["synthetic_exit_0", "synthetic_nonzero", "preview_exit_0", "preview_nonzero"].includes(String(item.outcome))) return { state: "finished", outcome: item.outcome as string };
   if (item.state === "rejected" && ["gate_closed", "invalid_plan"].includes(String(item.outcome))) return { state: "rejected", outcome: item.outcome as string };
   if (item.state === "unknown" && ["interrupted", "timeout_or_launch_uncertain"].includes(String(item.outcome))) return { state: "unknown", outcome: item.outcome as string };
   throw new CommandProtocolError(400, "Transição ou resultado inválido.");
 }
 
 export function applyCommandEvent(record: CommandRecord, event: ReturnType<typeof normalizeCommandEvent>, now: string): CommandRecord {
+  if (event.state === "finished") {
+    const allowed = (record.executionMode ?? "synthetic") === "preview_real" ? ["preview_exit_0", "preview_nonzero"] : ["synthetic_exit_0", "synthetic_nonzero"];
+    if (!allowed.includes(event.outcome ?? "")) throw new CommandProtocolError(409, "Resultado incompatível com o modo do agente.");
+  }
   if (record.state === event.state && record.outcome === event.outcome) return record;
   if (event.state === "started" && record.state === "claimed" && Date.parse(record.expiresAt) > Date.parse(now)) {
     return { ...record, state: "started", startedAt: now };

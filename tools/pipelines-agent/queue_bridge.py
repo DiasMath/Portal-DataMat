@@ -81,6 +81,8 @@ class QueueClient:
             return None
         if not isinstance(command, dict) or command.get("tenantId") != self.tenant:
             raise QueueError("Command tenant does not match this agent")
+        if command.get("executionMode") != "synthetic":
+            raise QueueError("Synthetic bridge cannot claim a real preview command")
         command_id = command.get("id")
         if not isinstance(command_id, str) or not COMMAND_ID.fullmatch(command_id):
             raise QueueError("Invalid command identity")

@@ -73,7 +73,7 @@ class QueueBridgeTests(unittest.TestCase):
         policy = RunnerPolicy(Path(sys.executable), self.project, self.root / "ledger.sqlite", ("TEST",), {"TEST": ("Pedidos",)}, lambda: False, window)
         self.runner = LocalRunner(policy)
         expiry = (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat().replace("+00:00", "Z")
-        self.shared = {"command": {"id": "command001", "tenantId": "TEST", "mode": "job_stg", "job": "Pedidos", "rows": None, "expiresAt": expiry}, "events": [], "requests": []}
+        self.shared = {"command": {"id": "command001", "tenantId": "TEST", "mode": "job_stg", "executionMode": "synthetic", "job": "Pedidos", "rows": None, "expiresAt": expiry}, "events": [], "requests": []}
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), FakeQueue)
         self.server.shared = self.shared
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
@@ -85,6 +85,18 @@ class QueueBridgeTests(unittest.TestCase):
         self.server.server_close()
         self.thread.join(timeout=2)
         self.folder.cleanup()
+
+    def test_synthetic_bridge_rejects_real_preview_before_claim(self):
+        self.shared["command"]["executionMode"] = "preview_real"
+        with self.assertRaises(QueueError):
+            self.client.poll()
+        self.assertFalse(any(request[0] == "POST" for request in self.shared["requests"]))
+
+    def test_synthetic_bridge_rejects_missing_execution_mode_before_claim(self):
+        del self.shared["command"]["executionMode"]
+        with self.assertRaises(QueueError):
+            self.client.poll()
+        self.assertFalse(any(request[0] == "POST" for request in self.shared["requests"]))
 
     def test_poll_claim_started_finished_and_duplicate_does_not_rerun(self):
         self.assertEqual(poll_once(self.client, self.runner), "command001")
