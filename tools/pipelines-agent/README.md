@@ -158,6 +158,12 @@ O resultado real usa `source: "execution_logger_readonly"`, `timeZone` e `window
 
 O adaptador usa somente a tabela padrão `tbInfra_LogCargaExecucao` no banco DW informado. O `_PY` permite sobrescrever o nome da tabela via `ETL_EXECUTION_LOG_TABLE`; essa variante ainda não é suportada aqui e deve ser conferida antes de conectar.
 
+`reconciliation_watch.py` repete essa leitura quando há um snapshot observado pelo monitor. Ele exige `--connect`, paths absolutos para `--snapshot`, `--state` e `--out` fora do `_PY`, tenant e fuso explícitos. O padrão executa uma única passagem; `--watch --interval 60` mantém a leitura periódica. Resultados sem pareamento único ficam apenas no arquivo local. Com `--send --endpoint ...`, somente resultados pareados são enviados; o estado local evita repetir um resultado idêntico e permite reenviar quando ETL ou gateway evoluem de `unknown` para um estado confirmado. Falha de envio não marca o resultado como enviado. O endpoint também é idempotente. A chave dedicada vem de `PIPELINE_RECONCILE_AGENT_KEY`, e a conexão usa as variáveis `PIPELINE_RO_MYSQL_*` citadas acima.
+
+    python reconciliation_watch.py --connect --snapshot C:\temp\snapshot.json --state C:\temp\reconciler.state.json --out C:\temp\reconciled.json --tenant LOJAJUNTOS --time-zone America/Sao_Paulo --watch --interval 60 --send --endpoint https://<portal>/api/pipelines/agent/reconciliation
+
+O observador não inicia nem agenda cargas. A conta de leitura deve receber `SELECT` apenas nos schemas de negócio atuais; novos schemas precisam de concessão explícita. Para MySQL remoto, configure CA e verificação TLS. Um túnel em loopback pode usar a porta local configurada. Não exponha senha ou chave em argumentos ou logs.
+
 Para enviar um resultado **já pareado** ao Portal, acrescente `--send --endpoint https://<portal>/api/pipelines/agent/reconciliation` e configure `PIPELINE_RECONCILE_AGENT_KEY` no ambiente da máquina, com a chave dedicada àquele tenant. O Portal requer allowlist de tenant, chave própria e o mesmo fuso em `PIPELINE_RECONCILE_TIMEZONES`. O envio é opt-in, só para `source: execution_logger_readonly` e `match: matched`; `sqlite_fixture` e `unknown` são recusados antes da rede. HTTP exige `--allow-local-http` e loopback explícito; redirecionamentos são bloqueados. A resposta HTTP não é registrada, e a chave não aparece na CLI ou no arquivo de resultado. Se o envio falhar, o resultado saneado já foi salvo em `--out` para revisão local; não há retry automático nesta etapa.
 
 ## Leitura somente de esquema MySQL
