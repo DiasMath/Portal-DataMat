@@ -1,0 +1,36 @@
+"use client";
+
+import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
+import { nodeCatalog } from "./PipelineNodeCatalog";
+import type { DraftNodeData } from "./PipelineNodeInspector";
+
+export type PipelineDraftNode = Node<DraftNodeData, "pipeline">;
+
+const accent: Record<DraftNodeData["kind"], { icon: string; handle: string }> = {
+  source: { icon: "bg-[#87bedb]/15 text-[#87bedb]", handle: "#87bedb" },
+  job: { icon: "bg-[#ffb03f]/15 text-[#ffb03f]", handle: "#ffb03f" },
+  mapping: { icon: "bg-[#bda8f2]/15 text-[#bda8f2]", handle: "#bda8f2" },
+  stg: { icon: "bg-[#8cd7ae]/15 text-[#8cd7ae]", handle: "#8cd7ae" },
+  dw: { icon: "bg-[#6fb4ed]/15 text-[#6fb4ed]", handle: "#6fb4ed" },
+  gateway: { icon: "bg-[#ffc16a]/15 text-[#ffc16a]", handle: "#ffc16a" },
+  alert: { icon: "bg-[#f5a79c]/15 text-[#f5a79c]", handle: "#f5a79c" },
+};
+
+export function PipelineCanvasNode({ data, selected }: NodeProps<PipelineDraftNode>) {
+  const item = nodeCatalog.find((entry) => entry.kind === data.kind);
+  const Icon = item?.icon;
+  const tone = accent[data.kind];
+  return (
+    <div className="group relative flex w-[7rem] flex-col items-center text-center">
+      <div className={`relative flex size-[4.5rem] items-center justify-center rounded-[1.1rem] border bg-[#292b31] shadow-[0_10px_25px_rgba(0,0,0,0.28)] transition-[border-color,box-shadow,transform] duration-150 group-hover:-translate-y-0.5 ${selected ? "border-[#ffb03f] shadow-[0_0_0_4px_rgba(255,176,63,0.15),0_10px_25px_rgba(0,0,0,0.3)]" : "border-white/30 group-hover:border-[#ffb03f]/65"}`}>
+        <Handle type="target" position={Position.Left} className="!size-3 !border-[3px] !border-[#292b31]" style={{ background: tone.handle, left: -7 }} />
+        {Icon && <span className={`flex size-10 items-center justify-center rounded-xl ${tone.icon}`}><Icon className="size-5" aria-hidden="true" /></span>}
+        <Handle type="source" position={Position.Right} className="!size-3 !border-[3px] !border-[#292b31]" style={{ background: tone.handle, right: -7 }} />
+      </div>
+      <p className="mt-2 w-full truncate text-[.6875rem] font-medium text-[#aaa8a3]">{item?.label ?? data.kind}</p>
+      <p className="w-full truncate text-xs font-semibold text-[#f5f0e7]" title={data.label}>{data.label}</p>
+    </div>
+  );
+}
+
+export const pipelineNodeTypes = { pipeline: PipelineCanvasNode };

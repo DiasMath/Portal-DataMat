@@ -46,38 +46,42 @@ export function RunDetail({ runId }: { runId: string }) {
   }, [runId]);
 
   return (
-    <main className="brand-page min-h-screen px-4 pb-12 pt-20 md:px-7 md:pt-24">
-      <div className="space-y-5">
-        <Link href="/pipelines" className="inline-flex items-center gap-2 text-sm text-[#b9b6b1] hover:text-[#ffb03f]"><ArrowLeft className="size-4" />Voltar a Pipelines</Link>
-        <header className="brand-admin-hero">
-          <div className="relative z-10">
-            <p className="brand-admin-eyebrow">DETALHE DA EXECUÇÃO · {simulated ? "SIMULAÇÃO" : "DADOS OBSERVADOS"}</p>
-            <h1 className="mt-3 text-2xl font-semibold text-[#f5f0e7] md:text-3xl">{runId}</h1>
-            <p className="mt-3 text-sm text-[#b9b6b1]">{tenantName || "Cliente"} · {simulated ? "Esta tela não mostra cargas reais." : "Tempos observados pela ponte local."}</p>
+    <main className="brand-page min-h-[calc(100vh-4rem)] px-4 pb-8 pt-4 md:px-7 md:pt-5">
+      <div className="space-y-4">
+        <header className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#222327] px-4 py-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <Link href="/pipelines" aria-label="Voltar a Pipelines" className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-white/10 text-[#b9b6b1] transition hover:border-[#ffb03f]/50 hover:text-[#ffb03f]"><ArrowLeft className="size-4" /></Link>
+            <div className="min-w-0">
+              <p className="text-[.6875rem] font-semibold uppercase tracking-[.14em] text-[#ffb03f]">Execução · {simulated ? "dados de exemplo" : "dados observados"}</p>
+              <h1 className="truncate text-lg font-semibold text-[#f5f0e7] md:text-xl" title={runId}>{runId}</h1>
+            </div>
           </div>
-          <span className="brand-admin-hero-mark" aria-hidden="true" />
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="rounded-md border border-white/10 bg-[#1c1d21] px-2.5 py-1.5 text-[#f5f0e7]">{tenantName || "Cliente"}</span>
+            <span className="rounded-md border border-[#ffb03f]/30 bg-[#ffb03f]/10 px-2.5 py-1.5 font-medium text-[#ffb03f]">{run ? statusLabel(run.status) : loading ? "Carregando" : "Indisponível"}</span>
+          </div>
         </header>
         {loading ? <div className="brand-admin-panel p-6" role="status"><div className="brand-skeleton h-6 w-40 rounded" /><div className="brand-skeleton mt-5 h-48 w-full rounded" /></div>
           : error ? <div role="alert" className="brand-admin-panel p-6 text-sm text-[#ff9186]">{error}</div>
           : run ? (
             <>
-              <div className="grid gap-3 md:grid-cols-3">
+              <div className="grid gap-2 sm:grid-cols-3">
                 <DetailMetric icon={FlaskConical} label="Estado" value={statusLabel(run.status)} />
                 <DetailMetric icon={Clock3} label="Início" value={formatDate(run.startedAt)} />
                 <DetailMetric icon={Database} label="Fim" value={formatDate(run.endedAt)} />
               </div>
-              <section className="brand-admin-panel p-4 md:p-6">
-                <div className="mb-5"><p className="brand-admin-section-kicker">GANTT DOS JOBS</p><h2 className="mt-1 text-xl font-semibold">Duração e sequência</h2></div>
-                <JobTimeline jobs={run.jobs} />
+              <section className="brand-admin-panel p-4" aria-label="Linha do tempo da execução">
+                <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2"><h2 className="text-base font-semibold">Linha do tempo</h2><p className="text-xs text-[#b9b6b1]">{run.jobs.length} jobs · início {formatDate(run.startedAt)}</p></div>
+                <div className="max-h-[min(58vh,42rem)] overflow-y-auto pr-1"><JobTimeline jobs={run.jobs} /></div>
               </section>
               <div className="grid gap-4 xl:grid-cols-[minmax(15rem,1fr)_minmax(0,2fr)]">
-                <section className="brand-admin-panel p-4 md:p-6" aria-label="Jobs da execução">
+                <section className="brand-admin-panel p-4" aria-label="Jobs da execução">
                   <h2 className="text-lg font-semibold">Jobs</h2>
-                  <div className="mt-4 space-y-2">
-                    {run.jobs.map((job, index) => <button key={job.id ?? `${job.name}-${index}`} onClick={() => setSelected(job)} className={`w-full rounded-xl border p-3 text-left text-sm transition ${selected === job ? "border-[#ffb03f] bg-[#ffb03f]/10" : "border-white/10 bg-[#1c1d21] hover:border-white/25"}`}><span className="block font-medium">{job.name}</span><span className="mt-1 block text-xs text-[#b9b6b1]">{statusLabel(job.status)} · {formatDuration(job.totalSeconds)}</span></button>)}
+                  <div className="mt-3 max-h-[min(70vh,42rem)] space-y-2 overflow-y-auto pr-1">
+                    {run.jobs.map((job, index) => <button key={job.id ?? `${job.name}-${index}`} onClick={() => setSelected(job)} aria-pressed={selected === job} className={`w-full rounded-lg border px-3 py-2 text-left text-sm transition ${selected === job ? "border-[#ffb03f] bg-[#ffb03f]/10" : "border-white/10 bg-[#1c1d21] hover:border-white/25"}`}><span className="block font-medium">{job.name}</span><span className="mt-0.5 block text-xs text-[#b9b6b1]">{statusLabel(job.status)} · {formatDuration(job.totalSeconds)}</span></button>)}
                   </div>
                 </section>
-                <section className="brand-admin-panel p-4 md:p-6" aria-label="Detalhes do job selecionado">
+                <section className="brand-admin-panel p-4" aria-label="Detalhes do job selecionado">
                   {selected ? <>
                     <p className="brand-admin-section-kicker">JOB SELECIONADO</p>
                     <h2 className="mt-1 text-xl font-semibold">{selected.name}</h2>
@@ -98,7 +102,7 @@ export function RunDetail({ runId }: { runId: string }) {
                           const fallbackExtraction = key === "extraction" && !timing ? selected.extractSeconds : null;
                           const duration = timing?.durationSeconds ?? fallbackExtraction;
                           const basis = simulated && duration != null
-                            ? "Simulado"
+                            ? "Exemplo"
                             : timing?.basis === "measured" || fallbackExtraction != null
                               ? "Medido"
                               : timing?.basis === "log_timestamps"
@@ -119,7 +123,7 @@ export function RunDetail({ runId }: { runId: string }) {
                         })}
                       </ol>
                     </div>
-                    <p className="mt-5 rounded-xl border border-white/10 bg-[#1c1d21] p-3 text-xs leading-relaxed text-[#b9b6b1]">{simulated ? "Os tempos desta tela são simulados. Na versão conectada, o tempo total e a extração virão dos registros do _PY." : "O tempo total e a extração vêm dos registros do _PY. Outros intervalos podem ser calculados entre horários do log; confira sempre a origem indicada."}</p>
+                    <p className="mt-5 rounded-xl border border-white/10 bg-[#1c1d21] p-3 text-xs leading-relaxed text-[#b9b6b1]">{simulated ? "Tempos de exemplo para explorar a interface." : "O tempo total e a extração vêm dos registros do _PY. Outros intervalos podem ser calculados entre horários do log; confira sempre a origem indicada."}</p>
                   </> : <p className="text-sm text-[#b9b6b1]">Selecione um job para ver os detalhes.</p>}
                 </section>
               </div>
@@ -131,7 +135,7 @@ export function RunDetail({ runId }: { runId: string }) {
 }
 
 function DetailMetric({ icon: Icon, label, value }: { icon: typeof Clock3; label: string; value: string }) {
-  return <div className="brand-admin-stat"><div className="flex items-center justify-between"><p className="text-xs text-[#b9b6b1]">{label}</p><Icon className="size-5 text-[#ffb03f]" aria-hidden="true" /></div><p className="mt-4 text-lg font-semibold">{value}</p></div>;
+  return <div className="flex min-w-0 items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#222327] px-4 py-3"><div className="min-w-0"><p className="text-xs text-[#b9b6b1]">{label}</p><p className="mt-1 truncate text-sm font-semibold" title={value}>{value}</p></div><Icon className="size-4 shrink-0 text-[#ffb03f]" aria-hidden="true" /></div>;
 }
 
 function Item({ label, value }: { label: string; value: string }) {

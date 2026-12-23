@@ -1,37 +1,40 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type DragEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, CircleCheck, FlaskConical, GripVertical, Plus, RotateCcw } from "lucide-react";
+import { ArrowLeft, Check, Plus, RotateCcw, Trash2 } from "lucide-react";
 import {
   addEdge,
   Background,
+  ConnectionLineType,
   Controls,
   ReactFlow,
   ReactFlowProvider,
   useEdgesState,
+  useNodesInitialized,
   useNodesState,
   useReactFlow,
   type Connection,
   type Edge,
-  type Node,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import type { DemoFlowView } from "./model";
-import { DemoSetupForm } from "./DemoSetupForm";
+import { pipelineNodeTypes, type PipelineDraftNode } from "./PipelineCanvasNode";
+import { pipelineEdgeTypes } from "./PipelineCanvasEdge";
+import { PipelineNodeCatalog } from "./PipelineNodeCatalog";
+import { PipelineNodeInspector, createDraftData, validateDraftData, type DraftKind, type DraftNodeData } from "./PipelineNodeInspector";
 
-type DemoNode = Node<{ label: string; kind: string }>;
+const edgeStyle = { stroke: "#8b929d", strokeWidth: 2.3 };
 
-const nodeStyle = {
-  background: "#242326",
-  color: "#f5f0e7",
-  border: "1px solid rgba(255, 176, 63, 0.4)",
-  borderRadius: "12px",
-  padding: "8px 12px",
-  minWidth: "180px",
-  fontSize: "13px",
-  fontWeight: 600,
-};
+function createEdge(source: string, target: string, id: string): Edge {
+  return {
+    id,
+    source,
+    target,
+    type: "pipeline",
+  };
+}
 
 function createsCycle(edges: Edge[], source: string, target: string): boolean {
   if (source === target) return true;
@@ -49,12 +52,11 @@ function createsCycle(edges: Edge[], source: string, target: string): boolean {
   return false;
 }
 
-function validateGraph(nodes: DemoNode[], edges: Edge[]): string | null {
+function validateGraph(nodes: PipelineDraftNode[], edges: Edge[]): string | null {
   if (!nodes.length) return "Adicione pelo menos uma etapa.";
-  if (nodes.some((node) => !node.data.label.trim())) return "Todas as etapas precisam ter nome.";
-  const kinds = new Set(nodes.map((node) => node.data.kind));
-  if (!kinds.has("source") || !kinds.has("job") || !kinds.has("procedure")) {
-    return "O flow precisa de fonte, pelo menos um job e uma procedure.";
+  for (const node of nodes) {
+    const issue = validateDraftData(node.data)[0];
+    if (issue) return node.data.label + ": " + issue;
   }
   const ids = new Set(nodes.map((node) => node.id));
   if (edges.some((edge) => !ids.has(edge.source) || !ids.has(edge.target))) return "Há uma ligação com etapa inexistente.";
@@ -64,132 +66,248 @@ function validateGraph(nodes: DemoNode[], edges: Edge[]): string | null {
   const connected = new Set<string>();
   for (const edge of edges) { connected.add(edge.source); connected.add(edge.target); }
   if (nodes.length > 1 && nodes.some((node) => !connected.has(node.id))) return "Conecte todas as etapas do flow.";
-  const sources = nodes.filter((node) => node.data.kind === "source").map((node) => node.id);
-  const reachable = new Set(sources);
-  let changed = true;
-  while (changed) {
-    changed = false;
+  const reachable = new Set<string>();
+  const pending = [nodes[0].id];
+  while (pending.length) {
+    const current = pending.pop()!;
+    if (reachable.has(current)) continue;
+    reachable.add(current);
     for (const edge of edges) {
-      if (reachable.has(edge.source) && !reachable.has(edge.target)) { reachable.add(edge.target); changed = true; }
+      if (edge.source === current) pending.push(edge.target);
+      if (edge.target === current) pending.push(edge.source);
     }
   }
-  if (nodes.some((node) => !reachable.has(node.id))) return "Todas as etapas devem ser alcançáveis a partir de uma fonte.";
+  if (reachable.size !== nodes.length) return "O flow contém grupos de etapas desconectados.";
   return null;
 }
 
-function DemoEditor() {
-  const [nodes, setNodes, onNodesChange] = useNodesState<DemoNode>([]);
+function exampleData(kind: DraftKind, label: string): DraftNodeData {
+  const data = createDraftData(kind);
+  const config: Record<string, string> = { ...data.config };
+  let mappings = data.mappings;
+  if (kind === "source") { config.connection = "Conexão de exemplo"; config.object = "/pedidos"; }
+  if (kind === "job") config.source = "API REST";
+  if (kind === "mapping") mappings = [{ source: "id", target: "CodigoPedido" }, { source: "total", target: "ValorPedido" }];
+  if (kind === "stg") config.table = "tbSTG_Pedidos";
+  if (kind === "dw") config.procedure = "sp_atualizar_pedidos";
+  if (kind === "gateway") config.dataset = "Dataset de exemplo";
+  if (kind === "alert") config.recipient = "Canal de operação";
+  return { ...data, label, config, mappings };
+}
+
+function EditorCanvas() {
+  const [nodes, setNodes, onNodesChange] = useNodesState<PipelineDraftNode>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
+  const [flowName, setFlowName] = useState("Flow");
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [panel, setPanel] = useState<"catalog" | "inspector" | null>(null);
+  const [newDraft, setNewDraft] = useState<DraftNodeData | null>(null);
+  const [modalIssue, setModalIssue] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const { screenToFlowPosition, fitView } = useReactFlow<DemoNode, Edge>();
+  const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
+  const { getNodes, setViewport } = useReactFlow<PipelineDraftNode, Edge>();
+  const nodesInitialized = useNodesInitialized();
+  const canvasRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
+      setLoading(true);
+      setError(null);
+      setFeedback(null);
       try {
         const response = await fetch("/api/pipelines/demo", { cache: "no-store", signal: controller.signal });
-        if (!response.ok) throw new Error(`Não foi possível carregar o laboratório (HTTP ${response.status}).`);
+        if (!response.ok) throw new Error("Não foi possível carregar o flow (HTTP " + response.status + ").");
         const data: DemoFlowView = await response.json();
-        if (data.mode !== "demo" || !data.flow || !Array.isArray(data.flow.nodes)) throw new Error("Resposta inválida do laboratório.");
+        if (data.mode !== "demo" || !data.flow || !Array.isArray(data.flow.nodes) || !Array.isArray(data.flow.edges)) {
+          throw new Error("Resposta inválida do flow.");
+        }
+        setFlowName(data.flow.name);
         setNodes(data.flow.nodes.map((item, index) => ({
           id: item.id,
-          position: { x: 70 + (index % 3) * 250, y: 90 + Math.floor(index / 3) * 170 },
-          data: { label: item.label, kind: item.kind },
-          style: nodeStyle,
+          type: "pipeline",
+          position: { x: 85 + index * 170, y: 210 },
+          data: exampleData(item.kind, item.label),
         })));
-        setEdges(data.flow.edges.map((item, index) => ({
-          id: `demo-edge-${index}`,
-          source: item.source,
-          target: item.target,
-          animated: false,
-          style: { stroke: "#b9b6b1", strokeWidth: 2 },
-        })));
-        requestAnimationFrame(() => fitView({ padding: 0.25, duration: 250 }));
+        setEdges(data.flow.edges.map((item, index) => createEdge(item.source, item.target, "flow-edge-" + index)));
+        setSelectedId(null);
+        setPanel(null);
+        setNewDraft(null);
       } catch (cause) {
-        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Falha ao carregar o laboratório.");
+        if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Falha ao carregar o flow.");
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
     }
     void load();
     return () => controller.abort();
-  }, [setNodes, setEdges, fitView]);
+  }, [reloadToken, setNodes, setEdges]);
 
-  const selected = useMemo(() => nodes.find((node) => node.id === selectedId), [nodes, selectedId]);
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || !nodesInitialized || nodes.length === 0) return;
+    let frame = 0;
+    const refit = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const measured = getNodes();
+        if (!measured.length) return;
+        const left = Math.min(...measured.map((node) => node.position.x));
+        const top = Math.min(...measured.map((node) => node.position.y));
+        const right = Math.max(...measured.map((node) => node.position.x + (node.measured?.width ?? 112)));
+        const bottom = Math.max(...measured.map((node) => node.position.y + (node.measured?.height ?? 112)));
+        const graphWidth = Math.max(1, right - left);
+        const graphHeight = Math.max(1, bottom - top);
+        const margin = 56;
+        const zoom = Math.max(0.2, Math.min(1.15, (canvas.clientWidth - margin * 2) / graphWidth, (canvas.clientHeight - margin * 2) / graphHeight));
+        const x = (canvas.clientWidth - graphWidth * zoom) / 2 - left * zoom;
+        const y = (canvas.clientHeight - graphHeight * zoom) / 2 - top * zoom;
+        void setViewport({ x, y, zoom }, { duration: 180 });
+      });
+    };
+    const observer = new ResizeObserver(refit);
+    observer.observe(canvas);
+    refit();
+    return () => { cancelAnimationFrame(frame); observer.disconnect(); };
+  }, [getNodes, setViewport, nodesInitialized, nodes.length]);
+
+  const selected = useMemo(() => nodes.find((node) => node.id === selectedId) ?? null, [nodes, selectedId]);
   const onConnect = useCallback((connection: Connection) => {
     if (!connection.source || !connection.target) return;
-    if (connection.source === connection.target || createsCycle(edges, connection.source, connection.target)) {
-      setFeedback("Ligação recusada: o flow não pode conter ciclos nem autoligações.");
+    if (createsCycle(edges, connection.source, connection.target)) {
+      setFeedback({ ok: false, text: "Ligação recusada: o flow não pode conter ciclos." });
       return;
     }
     if (edges.some((edge) => edge.source === connection.source && edge.target === connection.target)) {
-      setFeedback("Essa ligação já existe.");
+      setFeedback({ ok: false, text: "Essa ligação já existe." });
       return;
     }
-    setEdges((current) => addEdge({ ...connection, style: { stroke: "#ffb03f", strokeWidth: 2 } }, current));
+    const edge = createEdge(connection.source, connection.target, "edge-" + crypto.randomUUID());
+    setEdges((current) => addEdge({ ...edge, ...connection }, current));
     setFeedback(null);
   }, [edges, setEdges]);
-  const onDragStart = (event: DragEvent<HTMLButtonElement>) => {
-    event.dataTransfer.setData("application/datamat-pipeline-node", "job");
-    event.dataTransfer.effectAllowed = "move";
-  };
-  const onDrop = useCallback((event: DragEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    const kind = event.dataTransfer.getData("application/datamat-pipeline-node");
-    if (kind !== "job") return;
-    const position = screenToFlowPosition({ x: event.clientX, y: event.clientY });
-    const id = `demo-job-${crypto.randomUUID()}`;
-    setNodes((current) => [...current, { id, position, data: { label: "Novo job", kind }, style: nodeStyle }]);
+
+  const addNode = (data: DraftNodeData) => {
+    const id = "node-" + crypto.randomUUID();
+    const anchor = nodes.reduce<PipelineDraftNode | null>((rightmost, node) => !rightmost || node.position.x > rightmost.position.x ? node : rightmost, null);
+    const lastX = nodes.reduce((largest, node) => Math.max(largest, node.position.x), 0);
+    const node: PipelineDraftNode = {
+      id,
+      type: "pipeline",
+      position: { x: lastX + 170, y: anchor?.position.y ?? 210 },
+      data,
+    };
+    setNodes((current) => [...current, node]);
+    if (anchor) setEdges((current) => [...current, createEdge(anchor.id, id, "edge-" + crypto.randomUUID())]);
     setSelectedId(id);
-    setFeedback(null);
-  }, [screenToFlowPosition, setNodes]);
-  const updateName = (name: string) => {
-    if (!selectedId) return;
-    setNodes((current) => current.map((node) => node.id === selectedId ? { ...node, data: { ...node.data, label: name } } : node));
+    setPanel("inspector");
+    setNewDraft(null);
     setFeedback(null);
   };
+
+  const startNewNode = (kind: DraftKind) => {
+    setNewDraft(createDraftData(kind));
+    setModalIssue(null);
+    setPanel(null);
+  };
+
+  const saveNewNode = () => {
+    if (!newDraft) return;
+    const issue = validateDraftData(newDraft)[0];
+    if (issue) { setModalIssue(issue); return; }
+    addNode(newDraft);
+  };
+
+  const updateSelected = (data: DraftNodeData) => {
+    if (!selectedId) return;
+    setNodes((current) => current.map((node) => node.id === selectedId ? { ...node, data } : node));
+    setFeedback(null);
+  };
+
+  const deleteSelected = () => {
+    if (!selectedId) return;
+    setNodes((current) => current.filter((node) => node.id !== selectedId));
+    setEdges((current) => current.filter((edge) => edge.source !== selectedId && edge.target !== selectedId));
+    setSelectedId(null);
+    setPanel(null);
+    setFeedback(null);
+  };
+
   const validate = () => {
-    const validationError = validateGraph(nodes, edges);
-    if (validationError) { setFeedback(validationError); return; }
-    setFeedback(`Simulação válida: ${nodes.length} etapa(s) e ${edges.length} ligação(ões). Nenhum arquivo ou serviço real foi alterado.`);
+    if (flowName.trim().length < 2) { setFeedback({ ok: false, text: "Informe o nome do flow." }); return; }
+    const issue = validateGraph(nodes, edges);
+    if (issue) { setFeedback({ ok: false, text: issue }); return; }
+    setFeedback({ ok: true, text: "Flow validado: " + nodes.length + " etapas e " + edges.length + " ligações. Rascunho local pronto para revisão." });
   };
 
   return (
-    <div className="space-y-5">
-      <div className="grid gap-4 xl:grid-cols-[13rem_minmax(0,1fr)_17rem]">
-        <aside className="brand-admin-panel p-4" aria-label="Paleta de etapas">
-          <p className="brand-admin-section-kicker">PALETA</p>
-          <h2 className="mt-1 text-base font-semibold">Etapas</h2>
-          <p className="mt-2 text-xs leading-relaxed text-[#b9b6b1]">Arraste um job para o canvas. Tudo nesta tela é simulado.</p>
-          <button draggable onDragStart={onDragStart} className="mt-5 flex w-full items-center gap-2 rounded-xl border border-[#ffb03f]/30 bg-[#ffb03f]/10 p-3 text-left text-sm font-medium text-[#f5f0e7] hover:border-[#ffb03f]"><GripVertical className="size-4 text-[#ffb03f]" /><Plus className="size-4" />Job de extração</button>
-          <p className="mt-5 text-xs text-[#b9b6b1]">Conecte as alças dos nós para desenhar a sequência. A publicação real não está disponível nesta fase.</p>
-        </aside>
-        <section className="brand-admin-panel min-w-0 overflow-hidden" aria-label="Canvas do flow">
-          <div className="flex items-center justify-between border-b border-white/10 px-4 py-3"><div><p className="brand-admin-section-kicker">CANVAS</p><h2 className="text-base font-semibold">Fluxo de demonstração</h2></div><span className="rounded-full border border-[#87bedb]/30 bg-[#87bedb]/10 px-3 py-1 text-xs font-semibold text-[#87bedb]">SIMULAÇÃO</span></div>
-          <div className="h-[28rem] bg-[#1b1b20] md:h-[34rem]" onDrop={onDrop} onDragOver={(event) => event.preventDefault()}>
-            {loading ? <div className="p-5" role="status"><div className="brand-skeleton h-full min-h-60 w-full rounded-xl" /></div>
-              : error ? <div role="alert" className="p-5 text-sm text-[#ff9186]">{error}</div>
-              : <ReactFlow nodes={nodes} edges={edges} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect} onNodeClick={(_, node) => setSelectedId(node.id)} fitView defaultEdgeOptions={{ style: { stroke: "#b9b6b1" } }}><Background color="#34343b" gap={20} size={1} /><Controls showInteractive={false} /></ReactFlow>}
-          </div>
-        </section>
-        <aside className="brand-admin-panel p-4" aria-label="Propriedades da etapa">
-          <p className="brand-admin-section-kicker">PROPRIEDADES</p>
-          <h2 className="mt-1 text-base font-semibold">{selected ? "Job selecionado" : "Selecione um job"}</h2>
-          {selected ? <div className="mt-5 space-y-4"><div><label htmlFor="demo-job-name" className="mb-1.5 block text-xs font-medium text-[#b9b6b1]">Nome do job</label><input id="demo-job-name" value={selected.data.label} onChange={(event) => updateName(event.target.value)} className="w-full rounded-lg border border-white/20 bg-[#1b1b20] px-3 py-2 text-sm text-[#f5f0e7] focus:border-[#ffb03f] focus:outline-none" /></div><p className="rounded-lg bg-[#1b1b20] p-3 text-xs text-[#b9b6b1]">Tipo: {selected.data.kind}. A configuração de fonte e mapping virá nas próximas telas da demo.</p></div> : <p className="mt-3 text-xs leading-relaxed text-[#b9b6b1]">Clique em um nó para editar seu nome. Há também uma lista abaixo do canvas para navegar sem usar o grafo.</p>}
-        </aside>
-      </div>
-      <section className="brand-admin-panel p-4" aria-label="Lista de etapas">
-        <h2 className="text-base font-semibold">Etapas do flow</h2>
-        <div className="mt-3 flex flex-wrap gap-2">{nodes.length ? nodes.map((node) => <button key={node.id} onClick={() => setSelectedId(node.id)} className={`rounded-lg border px-3 py-2 text-xs ${selectedId === node.id ? "border-[#ffb03f] bg-[#ffb03f]/10" : "border-white/15 hover:border-[#ffb03f]/50"}`}>{node.data.label}</button>) : <p className="text-xs text-[#b9b6b1]">Nenhuma etapa carregada.</p>}</div>
+    <div className="flex h-full min-h-0 flex-col">
+      <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-2 border-b border-white/10 bg-[#202126] px-3 py-2 md:px-4">
+        <Link href="/pipelines" aria-label="Voltar a Pipelines" className="flex size-8 shrink-0 items-center justify-center rounded-lg text-[#b9b6b1] hover:bg-white/10 hover:text-[#f5f0e7]"><ArrowLeft className="size-4" /></Link>
+        <div className="min-w-0">
+          <p className="text-[.625rem] font-semibold uppercase tracking-[.13em] text-[#ffb03f]">EDITOR DE FLOWS</p>
+          <input aria-label="Nome do flow" value={flowName} onChange={(event) => setFlowName(event.target.value)} className="min-w-0 max-w-[15rem] border-0 bg-transparent p-0 text-sm font-semibold text-[#f5f0e7] outline-none focus:text-[#ffb03f]" />
+        </div>
+        <span className="hidden rounded-full border border-white/10 px-2 py-0.5 text-[.6875rem] text-[#b9b6b1] sm:inline">Rascunho local</span>
+        <span className="hidden text-xs text-[#92918f] lg:inline">{nodes.length} etapas · {edges.length} ligações</span>
+        <div className="ml-auto flex items-center gap-1.5">
+          <button type="button" onClick={deleteSelected} disabled={!selectedId} aria-label="Excluir etapa selecionada" title="Excluir etapa selecionada" className="rounded-lg border border-white/15 p-1.5 text-[#b9b6b1] hover:text-[#ff9186] disabled:opacity-35"><Trash2 className="size-4" /></button>
+          <button type="button" onClick={validate} disabled={loading || !!error} className="inline-flex items-center gap-1.5 rounded-lg bg-[#ffb03f] px-2.5 py-1.5 text-xs font-semibold text-[#242326] hover:bg-[#ffc16a] disabled:opacity-45"><Check className="size-4" />Validar</button>
+          <button type="button" onClick={() => setReloadToken((value) => value + 1)} aria-label="Recomeçar flow" title="Recomeçar flow" className="rounded-lg border border-white/15 p-1.5 text-[#b9b6b1] hover:text-[#f5f0e7]"><RotateCcw className="size-4" /></button>
+        </div>
+      </header>
+      <section className="relative min-h-0 flex-1 bg-[#18191d]" aria-label="Canvas do flow">
+        <div ref={canvasRef} className="absolute inset-0">
+          {loading ? <div className="h-full p-5" role="status" aria-label="Carregando flow"><div className="brand-skeleton h-full rounded-xl" /></div>
+            : error ? <div role="alert" className="p-5 text-sm text-[#ff9186]">{error}</div>
+            : <ReactFlow<PipelineDraftNode, Edge>
+                nodes={nodes}
+                edges={edges}
+                nodeTypes={pipelineNodeTypes}
+                edgeTypes={pipelineEdgeTypes}
+                onNodesChange={onNodesChange}
+                onEdgesChange={onEdgesChange}
+                onConnect={onConnect}
+                onNodeClick={(_, node) => { setSelectedId(node.id); setPanel("inspector"); }}
+                onPaneClick={() => { setSelectedId(null); setPanel(null); }}
+                connectionLineType={ConnectionLineType.Bezier}
+                connectionLineStyle={edgeStyle}
+                defaultEdgeOptions={{ type: "pipeline" }}
+              ><Background color="#393a43" gap={24} size={1} /><Controls showInteractive={false} /></ReactFlow>}
+          {feedback && <div role={feedback.ok ? "status" : "alert"} className={"absolute bottom-4 left-4 z-20 max-w-md rounded-lg border px-3 py-2 text-xs shadow-xl " + (feedback.ok ? "border-[#8cd7ae]/40 bg-[#1d3028] text-[#b8e8cc]" : "border-[#ff9186]/40 bg-[#382321] text-[#ffd0ca]")}>{feedback.text}</div>}
+        </div>
+        {panel && <button type="button" className="absolute inset-0 z-10 cursor-default" aria-label="Fechar painel lateral" onClick={() => setPanel(null)} />}
+        <button type="button" onClick={() => setPanel((current) => current === "catalog" ? null : "catalog")} aria-label="Adicionar etapa" title="Adicionar etapa" className="absolute right-4 top-4 z-30 flex size-11 items-center justify-center rounded-xl bg-[#ffb03f] text-[#242326] shadow-[0_7px_20px_rgba(0,0,0,0.32)] transition hover:bg-[#ffc16a]"><Plus className="size-5" /></button>
+        {panel && <aside className="absolute bottom-4 right-4 top-16 z-20 w-[min(20rem,calc(100vw-6rem))] overflow-hidden rounded-xl border border-white/15 bg-[#1f2025] shadow-[-14px_16px_45px_rgba(0,0,0,0.38)]" aria-label={panel === "catalog" ? "Adicionar elementos" : "Configurar etapa"}>
+          {panel === "catalog" ? <PipelineNodeCatalog onAdd={startNewNode} /> : <PipelineNodeInspector data={selected?.data ?? null} onChange={updateSelected} onClose={() => setPanel(null)} />}
+        </aside>}
       </section>
-      <div className="flex flex-wrap items-center gap-3"><button onClick={validate} disabled={loading || !!error} className="inline-flex items-center gap-2 rounded-xl bg-[#ffb03f] px-4 py-2 text-sm font-semibold text-[#242326] disabled:opacity-50"><CircleCheck className="size-4" />Validar simulação</button><button onClick={() => window.location.reload()} className="inline-flex items-center gap-2 rounded-xl border border-white/20 px-4 py-2 text-sm hover:border-[#ffb03f]"><RotateCcw className="size-4" />Recomeçar</button>{feedback && <p role="status" className="text-sm text-[#f5f0e7]">{feedback}</p>}</div>
+      <Dialog open={newDraft !== null} onOpenChange={(open) => { if (!open) { setNewDraft(null); setModalIssue(null); } }}>
+        <DialogContent showCloseButton={false} className="flex h-[min(76vh,42rem)] w-[min(34rem,calc(100vw-2rem))] max-w-none flex-col gap-0 overflow-hidden border-white/15 bg-[#1e1f23] p-0 text-[#f5f0e7]">
+          <DialogTitle className="sr-only">Configurar nova etapa</DialogTitle>
+          <DialogDescription className="sr-only">Preencha os campos e salve para inserir a etapa no flow.</DialogDescription>
+          <div className="min-h-0 flex-1">
+            <PipelineNodeInspector data={newDraft} onChange={(data) => { setNewDraft(data); setModalIssue(null); }} onClose={() => { setNewDraft(null); setModalIssue(null); }} />
+          </div>
+          <div className="shrink-0 border-t border-white/10 bg-[#202126] px-4 py-3">
+            {modalIssue && <p role="alert" className="mb-2 text-xs text-[#ffb3aa]">{modalIssue}</p>}
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => { setNewDraft(null); setModalIssue(null); }} className="rounded-lg border border-white/15 px-3 py-2 text-xs text-[#d2cec7] hover:bg-white/10">Cancelar</button>
+              <button type="button" onClick={saveNewNode} className="rounded-lg bg-[#ffb03f] px-3 py-2 text-xs font-semibold text-[#242326] hover:bg-[#ffc16a]">Salvar e adicionar</button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
 
 export function PipelinesDemo() {
-  return <main className="brand-page min-h-screen px-4 pb-12 pt-20 md:px-7 md:pt-24"><div className="space-y-5"><Link href="/pipelines" className="inline-flex items-center gap-2 text-sm text-[#b9b6b1] hover:text-[#ffb03f]"><ArrowLeft className="size-4" />Voltar a Pipelines</Link><header className="brand-admin-hero"><div className="relative z-10 max-w-3xl"><p className="brand-admin-eyebrow">LABORATÓRIO · SIMULAÇÃO ISOLADA</p><h1 className="mt-3 text-3xl font-semibold text-[#f5f0e7]">Editor visual de flows</h1><p className="mt-3 text-sm leading-relaxed text-[#b9b6b1]">Experimente cliente, fonte, job, mapping e ligações com dados fictícios. Esta área não executa cargas nem grava arquivos no _PY.</p></div><span className="brand-admin-hero-mark" aria-hidden="true" /></header><DemoSetupForm /><ReactFlowProvider><DemoEditor /></ReactFlowProvider><p className="flex items-start gap-2 text-xs text-[#b9b6b1]"><FlaskConical className="size-4 shrink-0 text-[#87bedb]" />O cadastro e o canvas são rascunhos locais independentes nesta etapa. Validações de conexão real, descoberta de tabelas e agenda virão antes de qualquer publicação.</p></div></main>;
+  return (
+    <main className="h-[calc(100vh-7rem)] min-h-[28rem] overflow-hidden lg:h-[calc(100vh-4rem)]">
+      <ReactFlowProvider><EditorCanvas /></ReactFlowProvider>
+    </main>
+  );
 }

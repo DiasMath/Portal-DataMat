@@ -51,7 +51,7 @@ export interface PipelineOverviewResponse {
 export interface DemoFlowNode {
   id: string;
   label: string;
-  kind: "source" | "job" | "procedure" | "refresh" | "alert";
+  kind: "source" | "job" | "mapping" | "stg" | "dw" | "gateway" | "alert";
   status: PipelineStatus;
 }
 
