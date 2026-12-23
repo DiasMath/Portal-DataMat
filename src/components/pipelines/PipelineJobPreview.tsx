@@ -174,6 +174,21 @@ function displayCell(value: unknown): string {
   return String(value);
 }
 
+const localPreviewIssues: Record<string, string> = {
+  AUTH_EXPIRED: "O token OAuth local venceu. Renove a conexão no _PY antes de testar novamente.",
+  AUTH_UNAVAILABLE: "A credencial local desta API não está disponível.",
+  AUTH_UNSUPPORTED: "Este tipo de autenticação ainda não é compatível com a prévia local.",
+  BUDGET_EXCEEDED: "A prévia atingiu o limite de tempo ou de requisições. Tente menos linhas.",
+  CONFIG_UNAVAILABLE: "A configuração local deste job não foi encontrada.",
+  CONFIG_UNSUPPORTED: "A configuração deste job usa uma opção ainda não compatível com a prévia.",
+  JOB_UNAVAILABLE: "O job não foi encontrado na configuração local.",
+  MAPPING_UNAVAILABLE: "O mapping do job não foi encontrado ou não pode ser lido.",
+  PARENT_JOB_UNSUPPORTED: "Este job depende de registros de um job pai e ainda não pode ser testado isoladamente.",
+  REDIRECT_DENIED: "A API redirecionou a chamada para outro endereço; a prévia bloqueou o redirecionamento.",
+  RESPONSE_TOO_LARGE: "A resposta da API ultrapassou o limite seguro da prévia.",
+  UPSTREAM_ERROR: "A API não respondeu corretamente. Confira a conexão, o token e o estado do serviço.",
+};
+
 function LocalApiPreview({ tenantId, jobName, allowedJobs }: { tenantId: string; jobName: string; allowedJobs: string[] }) {
   const [selectedJob, setSelectedJob] = useState(allowedJobs.includes(jobName) ? jobName : "");
   const [rows, setRows] = useState(5);
@@ -191,7 +206,7 @@ function LocalApiPreview({ tenantId, jobName, allowedJobs }: { tenantId: string;
         body: JSON.stringify({ tenantId, jobName: selectedJob, mode, rows }),
       });
       const payload: LocalResult & { error?: string; errorCode?: string } = await response.json();
-      if (!response.ok || payload.status !== "ok") throw new Error(payload.error ?? `Prévia indisponível (HTTP ${response.status}).`);
+      if (!response.ok || payload.status !== "ok") throw new Error((payload.errorCode && localPreviewIssues[payload.errorCode]) || payload.error || `Prévia indisponível (HTTP ${response.status}).`);
       setResult(payload);
     } catch (cause) { setIssue(cause instanceof Error ? cause.message : "Falha ao testar a API."); }
     finally { setBusy(null); }
