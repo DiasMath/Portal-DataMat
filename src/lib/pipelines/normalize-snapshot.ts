@@ -86,6 +86,15 @@ function job(value: unknown, runId: string, position: number): JobTiming {
   if (![null, "measured", "log_timestamps", "failure_logged"].includes(item.durationBasis as string | null)) invalid();
   const totalSeconds = number(item.durationSeconds, true);
   const extractSeconds = number(item.extractionSeconds, true);
+  let lastStageStarted: JobTiming["lastStageStarted"] = null;
+  if (item.lastStageStarted != null) {
+    const marker = record(item.lastStageStarted);
+    if (item.status !== "running" || item.confidence !== "log_observed" || endedAt || !startedAt
+      || !STAGES.has(marker.stage as JobStageTiming["stage"])) invalid();
+    const markerAt = timestamp(marker.startedAt);
+    if (!markerAt || Date.parse(markerAt) < Date.parse(startedAt)) invalid();
+    lastStageStarted = { stage: marker.stage as JobStageTiming["stage"], startedAt: markerAt };
+  }
   let status: PipelineStatus = "unknown";
   if (item.status === "failed") status = "failed";
   else if (item.status === "succeeded" && item.confidence === "log_observed") status = "success";
@@ -105,6 +114,7 @@ function job(value: unknown, runId: string, position: number): JobTiming {
     confidence,
     // A linha de início não prova que o processo ainda esteja ativo.
     evidence: item.status === "running" ? "ambiguous" : item.confidence as JobTiming["evidence"],
+    lastStageStarted,
     stages: array(item.stages, 10).map(stage),
   };
 }

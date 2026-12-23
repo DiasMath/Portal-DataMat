@@ -11,6 +11,7 @@ export interface JobTiming {
   extractSeconds: number | null;
   confidence: TimingConfidence;
   evidence?: "log_observed" | "ambiguous";
+  lastStageStarted?: { stage: JobStageTiming["stage"]; startedAt: string } | null;
   stages?: JobStageTiming[];
 }
 

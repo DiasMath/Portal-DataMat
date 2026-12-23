@@ -45,6 +45,7 @@ STAGE_PAIRS = (
     ("validation", "validation_started", "validation_completed"),
     ("load", "load_started", "load_completed"),
 )
+STAGE_NAMES = frozenset(stage for stage, _, _ in STAGE_PAIRS)
 
 
 def iso(value: datetime | None) -> str | None:
@@ -69,6 +70,8 @@ class JobState:
     updated: int | None = None
     attempts: int | None = None
     markers: dict[str, datetime] = field(default_factory=dict)
+    last_stage: str | None = None
+    last_stage_started_at: datetime | None = None
     ambiguous: bool = False
 
     def output(self) -> dict:
@@ -98,6 +101,9 @@ class JobState:
             "updated": self.updated,
             "attempts": self.attempts,
             "confidence": "ambiguous" if self.ambiguous else "log_observed",
+            "lastStageStarted": ({"stage": self.last_stage, "startedAt": iso(self.last_stage_started_at)}
+                                 if self.status == "running" and not self.ambiguous
+                                 and self.last_stage in STAGE_NAMES and self.last_stage_started_at else None),
             "stages": intervals,
         }
 
@@ -161,11 +167,24 @@ class TenantLogParser:
             return
         when = datetime.strptime(found["when"], "%Y-%m-%d %H:%M:%S,%f")
         message = found["message"]
-        if "Iniciando execução dos jobs de STG" in message:
+        coordinator = found["logger"] == "DataMat.Main" and found["level"] == "INFO"
+        if coordinator and "Iniciando execução dos jobs de STG" in message:
             self._new_run(when)
             return
-        if "RESUMO FINAL DA CARGA" in message and self.current is not None:
+        if coordinator and "Flag '--procs-only' ativa. Pulando a execução dos jobs de STG." in message:
+            self._new_run(when)
+            return
+        summary = (found["logger"] == "core.datamat" and found["level"] == "INFO"
+                   and "RESUMO FINAL DA CARGA" in message
+                   and message.strip().endswith(f"CLIENTE: {self.tenant}"))
+        if summary and self.current is not None:
             self.current.finished = when
+            # Extract-only preview/export does not emit the normal job duration
+            # marker. A closed run cannot leave its jobs labelled as running;
+            # their individual outcome remains unknown without a terminal event.
+            for job in self.current.jobs:
+                if job.status == "running":
+                    job.status = "unknown"
             return
         starts = "Iniciando job..." in message or "Iniciando job em modo" in message
         relevant = starts or any(phrase in message for _, phrase in STAGE_PATTERNS) or any(
@@ -188,6 +207,9 @@ class TenantLogParser:
         for stage, phrase in STAGE_PATTERNS:
             if phrase in message:
                 job.markers.setdefault(stage, when)
+                if stage.endswith("_started"):
+                    job.last_stage = stage.removesuffix("_started")
+                    job.last_stage_started_at = when
         extraction = EXTRACTION.search(message)
         if extraction:
             job.raw_rows = int(extraction[1])

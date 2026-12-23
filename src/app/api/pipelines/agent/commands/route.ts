@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { adminDb } from "@/lib/firebase-admin";
 import { commandAgentTenant } from "@/lib/pipelines/command-agent";
-import { type CommandRecord } from "@/lib/pipelines/command-protocol";
+import { assertCommandRecordTenant, type CommandRecord } from "@/lib/pipelines/command-protocol";
 import { auditCommand, commandFailure, commandItem, commandQueue, commandResponse } from "@/lib/pipelines/command-store";
 
 export const runtime = "nodejs";
@@ -16,11 +16,13 @@ export async function GET(request: NextRequest) {
     if (typeof id !== "string") return commandResponse({ command: null });
     const item = commandItem(tenantId, id);
     const command = (await item.get()).data() as CommandRecord | undefined;
+    if (command) assertCommandRecordTenant(command, tenantId);
     if (!command || command.state === "finished" || command.state === "rejected" || command.state === "unknown") return commandResponse({ command: null });
     if (Date.parse(command.expiresAt) <= Date.now()) {
       await adminDb.runTransaction(async (transaction) => {
         const [snap, headNow] = await Promise.all([transaction.get(item), transaction.get(queue)]);
         const current = snap.data() as CommandRecord | undefined;
+        if (current) assertCommandRecordTenant(current, tenantId);
         if (!current || current.state === "finished" || current.state === "rejected" || current.state === "unknown" || Date.parse(current.expiresAt) > Date.now()) return;
         const now = new Date().toISOString();
         const updated: CommandRecord = { ...current, state: "unknown", outcome: "expired", finishedAt: now };

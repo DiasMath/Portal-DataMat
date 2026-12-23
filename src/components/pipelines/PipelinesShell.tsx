@@ -6,17 +6,17 @@ import { usePathname } from "next/navigation";
 import { Activity, Database, LayoutDashboard, ListTree, PanelLeftClose, PanelLeftOpen, PlayCircle, Workflow } from "lucide-react";
 
 const navigation = [
-  { href: "/pipelines", label: "Painel", icon: LayoutDashboard },
+  { href: "/pipelines/flows", label: "Flows", icon: Workflow },
+  { href: "/pipelines/overview", label: "Painel", icon: LayoutDashboard },
   { href: "/pipelines/runs", label: "Execuções", icon: Activity },
   { href: "/pipelines/jobs", label: "Jobs e mappings", icon: Database },
   { href: "/pipelines/catalog", label: "Rascunhos", icon: ListTree },
   { href: "/pipelines/manual", label: "Comandos manuais", icon: PlayCircle },
-  { href: "/pipelines/flows", label: "Editor de flows", icon: Workflow },
 ] as const;
 
 function activePath(pathname: string, href: string): boolean {
   if (href === "/pipelines/flows" && (pathname === "/pipelines/demo" || pathname.startsWith("/pipelines/demo/"))) return true;
-  return href === "/pipelines" ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
+  return pathname === href || pathname.startsWith(`${href}/`);
 }
 
 export function PipelinesShell({ children }: { children: React.ReactNode }) {

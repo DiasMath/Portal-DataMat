@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { adminDb } from "@/lib/firebase-admin";
 import { commandAgentTenant } from "@/lib/pipelines/command-agent";
-import { applyCommandEvent, CommandProtocolError, leaseMatches, normalizeCommandEvent, parseCommandId, readCommandJson, type CommandRecord } from "@/lib/pipelines/command-protocol";
+import { applyCommandEvent, assertCommandRecordTenant, CommandProtocolError, leaseMatches, normalizeCommandEvent, parseCommandId, readCommandJson, type CommandRecord } from "@/lib/pipelines/command-protocol";
 import { auditCommand, commandFailure, commandItem, commandQueue, commandResponse } from "@/lib/pipelines/command-store";
 
 export const runtime = "nodejs";
@@ -18,6 +18,7 @@ export async function POST(request: NextRequest, context: { params: Promise<{ id
     const result = await adminDb.runTransaction(async (transaction) => {
       const [head, snap] = await Promise.all([transaction.get(queue), transaction.get(item)]);
       const current = snap.data() as CommandRecord | undefined;
+      if (current) assertCommandRecordTenant(current, tenantId);
       if (!current || !leaseMatches(lease, current.leaseHash)) throw new CommandProtocolError(403, "Lease inválido.");
       if (head.data()?.activeCommandId !== id && current.state !== "finished" && current.state !== "rejected") throw new CommandProtocolError(409, "Comando não está ativo.");
       const now = new Date().toISOString();

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, Check, History, Play, Plus, RefreshCcw, RotateCcw, Save, Trash2 } from "lucide-react";
+import { ArrowLeft, Check, History, Pencil, Play, Plus, RefreshCcw, RotateCcw, Save, Trash2, X } from "lucide-react";
 import {
   addEdge,
   Background,
@@ -160,6 +160,7 @@ function EditorCanvas() {
   const [pendingSwitch, setPendingSwitch] = useState<string | "new" | "reset" | null>(null);
   const [pendingNavigation, setPendingNavigation] = useState<string | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [panel, setPanel] = useState<"catalog" | null>(null);
   const [newDraft, setNewDraft] = useState<DraftNodeData | null>(null);
@@ -222,7 +223,13 @@ function EditorCanvas() {
   const currentObservedTenant = observedTenant?.id === tenantId ? observedTenant : null;
   const candidateRun = currentObservedTenant?.monitoringEnabled === false ? null : currentObservedTenant?.lastRun;
   const observedRun = candidateRun?.tenantId === tenantId && Array.isArray(candidateRun.jobs) ? candidateRun : null;
+  const observedRunStartedAt = observedRun?.startedAt ?? null;
+  const observedRunEndedAt = observedRun?.endedAt ?? null;
   const observedNodeStates = useMemo(() => projectJobObservations(nodes, observedRun, tenantId), [nodes, observedRun, tenantId]);
+  const flowJobCount = nodes.filter((node) => node.data.kind === "job").length;
+  const finishedObservedJobs = [...observedNodeStates.values()].filter((item) => item.status === "success" || item.status === "failed").length;
+  const observedJobProgress = flowJobCount > 0 ? Math.round(100 * finishedObservedJobs / flowJobCount) : 0;
+  const operationMode = tenantId !== demoTenantId && !editing;
 
   useEffect(() => {
     if (tenantId === demoTenantId) { setObservedTenant(null); setObservationIssue(null); setObservationLoading(false); return; }
@@ -249,11 +256,18 @@ function EditorCanvas() {
 
   useEffect(() => {
     if (tenantId === demoTenantId || currentObservedTenant?.monitoringEnabled !== true) return;
+    // Poll faster only while the latest log run has no end marker and the
+    // observer is online. This is still log observation, not process liveness.
+    const recentStart = observedRunStartedAt ? Date.parse(observedRunStartedAt) : NaN;
+    const interval = currentObservedTenant.agentStatus === "online" && observedRunStartedAt && !observedRunEndedAt
+      && Number.isFinite(recentStart) && Date.now() - recentStart < 6 * 60 * 60 * 1000 ? 5_000 : 30_000;
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible" && !observationRequest.current) setObservationReload((value) => value + 1);
-    }, 30_000);
-    return () => window.clearInterval(timer);
-  }, [tenantId, currentObservedTenant?.monitoringEnabled]);
+    }, interval);
+    const onVisible = () => { if (document.visibilityState === "visible" && !observationRequest.current) setObservationReload((value) => value + 1); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
+  }, [tenantId, currentObservedTenant?.monitoringEnabled, currentObservedTenant?.agentStatus, observedRunStartedAt, observedRunEndedAt]);
 
   useEffect(() => {
     if (!simulationRun || !playing) return;
@@ -447,6 +461,7 @@ function EditorCanvas() {
   }, [edges, nodes, setEdges, markDirty]);
 
   const selectedNode = nodes.find((node) => node.id === selectedId);
+  const selectedObservation = selectedId ? observedNodeStates.get(selectedId) : undefined;
   const editDirty = Boolean(editDraft && selectedNode && JSON.stringify(editDraft) !== JSON.stringify(selectedNode.data));
   useEffect(() => {
     if (!dirty && !editDirty) return;
@@ -704,6 +719,7 @@ function EditorCanvas() {
     setPendingTenant(null);
     setFlowList([]); setFlowId(null); setRevision(null); setFlowName("Flow");
     setNodes([]); setEdges([]); setSelectedId(null); setSelectedEdgeId(null);
+    setEditing(false);
     setPanel(null); setNewDraft(null); setEditDraft(null); setSimulationRun(null);
     setSimulationDialog(false); setSimulationHistoryOpen(false); setPlaying(false);
     setInventoryHints(null); setFeedback(null); setError(null); setLoading(true);
@@ -731,10 +747,10 @@ function EditorCanvas() {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <header className="flex min-h-14 shrink-0 flex-wrap items-center gap-2 border-b border-white/10 bg-[#202126] px-3 py-2 md:px-4">
-        <Link href="/pipelines" aria-label="Voltar a Pipelines" className="flex size-8 shrink-0 items-center justify-center rounded-lg text-[#b9b6b1] hover:bg-white/10 hover:text-[#f5f0e7]"><ArrowLeft className="size-4" /></Link>
+        <Link href="/pipelines/overview" aria-label="Abrir painel de Pipelines" className="flex size-8 shrink-0 items-center justify-center rounded-lg text-[#b9b6b1] hover:bg-white/10 hover:text-[#f5f0e7]"><ArrowLeft className="size-4" /></Link>
         <div className="min-w-0">
-          <p className="text-[.625rem] font-semibold uppercase tracking-[.13em] text-[#ffb03f]">EDITOR DE FLOWS</p>
-          <input aria-label="Nome do flow" value={flowName} onChange={(event) => { setFlowName(event.target.value); markDirty(); }} className="min-w-0 max-w-[15rem] border-0 bg-transparent p-0 text-sm font-semibold text-[#f5f0e7] outline-none focus:text-[#ffb03f]" />
+          <p className="text-[.625rem] font-semibold uppercase tracking-[.13em] text-[#ffb03f]">{tenantId === demoTenantId ? "EDITOR DE FLOWS" : "OPERAÇÃO / FLOW"}</p>
+          <input aria-label="Nome do flow" value={flowName} readOnly={operationMode} onChange={(event) => { setFlowName(event.target.value); markDirty(); }} className="min-w-0 max-w-[15rem] border-0 bg-transparent p-0 text-sm font-semibold text-[#f5f0e7] outline-none focus:text-[#ffb03f]" />
         </div>
         <label className="flex items-center gap-1.5 text-[.6875rem] text-[#b9b6b1]">Cliente
           <select aria-label="Cliente do flow" value={tenantId} onChange={(event) => requestTenantSwitch(event.target.value)} className="max-w-[10rem] rounded-lg border border-white/15 bg-[#17181c] px-2 py-1.5 text-xs text-[#f5f0e7] outline-none focus:border-[#ffb03f]">
@@ -746,16 +762,19 @@ function EditorCanvas() {
           <option value="">{flowId ? "Selecionar flow" : "Novo rascunho"}</option>
           {flowList.map((flow) => <option key={flow.id} value={flow.id}>{flow.name}</option>)}
         </select>
-        <button type="button" onClick={() => requestSwitch("new")} className="rounded-lg border border-white/15 px-2.5 py-1.5 text-xs text-[#d2cec7] hover:border-[#ffb03f]/50">Novo flow</button>
+        {!operationMode && <button type="button" onClick={() => requestSwitch("new")} className="rounded-lg border border-white/15 px-2.5 py-1.5 text-xs text-[#d2cec7] hover:border-[#ffb03f]/50">Novo flow</button>}
         <span role="status" className="hidden rounded-full border border-white/10 px-2 py-0.5 text-[.6875rem] text-[#b9b6b1] sm:inline">{dirty || editDirty ? "Alterações não salvas" : flowId ? `Salvo · rev. ${revision}` : "Novo rascunho"}</span>
         <span className="hidden text-xs text-[#92918f] lg:inline">{nodes.length} etapas · {edges.length} ligações</span>
         <div className="ml-auto flex items-center gap-1.5">
+          {tenantId !== demoTenantId && <button type="button" onClick={() => { if (editing && (dirty || editDirty)) { setFeedback({ ok: false, text: "Salve ou descarte as alterações antes de voltar ao acompanhamento." }); return; } setSelectedId(null); setEditDraft(null); setEditing((value) => !value); }} className="inline-flex items-center gap-1.5 rounded-lg border border-[#ffb03f]/45 px-2.5 py-1.5 text-xs font-semibold text-[#ffcb7f] hover:bg-[#ffb03f]/10"><Pencil className="size-3.5" />{operationMode ? "Editar flow" : "Acompanhar"}</button>}
+          {!operationMode && <>
           <button type="button" onClick={() => setEditDeleteOpen(true)} disabled={!selectedId} aria-label="Excluir etapa selecionada" title="Excluir etapa selecionada" className="rounded-lg border border-white/15 p-1.5 text-[#b9b6b1] hover:text-[#ff9186] disabled:opacity-35"><Trash2 className="size-4" /></button>
           <button type="button" onClick={validate} disabled={loading || !!error} className="inline-flex items-center gap-1.5 rounded-lg bg-[#ffb03f] px-2.5 py-1.5 text-xs font-semibold text-[#242326] hover:bg-[#ffc16a] disabled:opacity-45"><Check className="size-4" />Validar</button>
           <button type="button" onClick={() => void saveFlow()} disabled={saving || loading || !!error || (!dirty && !!flowId)} className="inline-flex items-center gap-1 rounded-lg border border-[#ffb03f]/50 px-2.5 py-1.5 text-xs font-semibold text-[#ffb03f] hover:bg-[#ffb03f]/10 disabled:opacity-40"><Save className="size-3.5" />{saving ? "Salvando..." : "Salvar flow"}</button>
           {tenantId === demoTenantId && <><button type="button" onClick={openSimulationHistory} disabled={!flowId || loading || dirty || editDirty} title="Ver simulações recentes deste flow" aria-label="Histórico de simulações" className="rounded-lg border border-white/15 p-1.5 text-[#b9b6b1] hover:border-[#ffb03f]/50 hover:text-[#ffb03f] disabled:opacity-35"><History className="size-4" /></button>
           <button type="button" onClick={() => { setSimulationScenario("success"); setSimulationIssue(null); setSimulationDialog(true); }} disabled={!flowId || loading || saving || dirty || editDirty || nodes.length === 0 || simulationBusy} title={!flowId || dirty || editDirty ? "Salve o flow antes de simular" : "Simular com dados fictícios"} className="inline-flex items-center gap-1.5 rounded-lg border border-[#8cd7ae]/45 px-2.5 py-1.5 text-xs font-semibold text-[#a9e5c2] hover:bg-[#8cd7ae]/10 disabled:opacity-40"><Play className="size-3.5" />Simular</button></>}
           <button type="button" onClick={() => requestSwitch("reset")} aria-label="Descartar alterações" title="Descartar alterações" className="rounded-lg border border-white/15 p-1.5 text-[#b9b6b1] hover:text-[#f5f0e7]"><RotateCcw className="size-4" /></button>
+          </>}
         </div>
       </header>
       {tenantId !== demoTenantId && <div role="status" className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-white/10 bg-[#1d1e23] px-4 py-2 text-[.6875rem] text-[#b9b6b1]">
@@ -764,27 +783,36 @@ function EditorCanvas() {
           : observationIssue && !currentObservedTenant ? <span className="text-[#ffb3aa]">{observationIssue}</span>
           : currentObservedTenant?.monitoringEnabled === false ? <span>Ponte não habilitada. Nenhum status real de job disponível.</span>
           : !observedRun ? <span>Sem snapshot confiável deste cliente; os nós permanecem neutros.</span>
-          : <><span>Run iniciada em {formatDate(observedRun.startedAt)}</span><span>{observedNodeStates.size} de {nodes.filter((node) => node.data.kind === "job").length} jobs com evidência no log</span><span>ETL: {observedRun.evidence === "ambiguous" && !observedRun.verification ? "não confirmado; log ambíguo" : etlLabel(observedRun)}</span>{currentObservedTenant?.agentStatus === "offline" && <span className="text-[#ffcb7f]">Ponte offline; observação pode estar antiga.</span>}</>}
+          : <><span>Run iniciada em {formatDate(observedRun.startedAt)}</span><span>{observedNodeStates.size} de {flowJobCount} jobs com evidência no log</span><span>ETL: {observedRun.evidence === "ambiguous" && !observedRun.verification ? "não confirmado; log ambíguo" : etlLabel(observedRun)}</span>{currentObservedTenant?.agentStatus === "offline" && <span className="text-[#ffcb7f]">Ponte offline; observação pode estar antiga.</span>}</>}
         {observationIssue && currentObservedTenant && <span className="text-[#ffb3aa]">Atualização falhou; exibindo a última leitura.</span>}
         <button type="button" onClick={() => setObservationReload((value) => value + 1)} disabled={observationLoading} aria-label="Atualizar observação do flow" title="Atualizar observação" className="ml-auto rounded-md p-1 text-[#b9b6b1] hover:bg-white/[.05] hover:text-[#ffb03f] disabled:opacity-40"><RefreshCcw className={`size-3.5 ${observationLoading ? "animate-spin" : ""}`} /></button>
+        {observedRun && flowJobCount > 0 && <div className="flex basis-full items-center gap-3" aria-label={`${finishedObservedJobs} de ${flowJobCount} jobs com fim observado no log`}>
+          <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-[#ffb03f] transition-[width] duration-500" style={{ width: `${observedJobProgress}%` }} /></div>
+          <span className="shrink-0 font-mono tabular-nums text-[#f5d69e]">{finishedObservedJobs}/{flowJobCount} jobs</span>
+          <span className="hidden text-[#92918f] md:inline">Fins observados; não indica percentual de tempo.</span>
+        </div>}
       </div>}
       <section className="relative min-h-0 flex-1 bg-[#18191d]" aria-label="Canvas do flow">
         <div ref={canvasRef} className="absolute inset-0">
           {loading ? <div className="h-full p-5" role="status" aria-label="Carregando flow"><div className="brand-skeleton h-full rounded-xl" /></div>
             : error ? <div role="alert" className="m-5 max-w-md rounded-xl border border-[#ff9186]/30 bg-[#382321] p-4 text-sm text-[#ffd0ca]"><p>{error}</p><button type="button" onClick={() => setListReloadToken((value) => value + 1)} className="mt-3 rounded-lg border border-[#ff9186]/40 px-3 py-1.5 text-xs hover:bg-white/10">Tentar novamente</button></div>
-            : <PipelineObservationContext.Provider value={observedNodeStates}><PipelineSimulationContext.Provider value={simulatedNodeStates}><PipelineEdgeInsertContext.Provider value={(edgeId) => { setInsertEdgeId(edgeId); setSelectedEdgeId(edgeId); setSelectedId(null); setEditDraft(null); setPanel("catalog"); }}><ReactFlow<PipelineDraftNode, Edge>
+            : <PipelineObservationContext.Provider value={observedNodeStates}><PipelineSimulationContext.Provider value={simulatedNodeStates}><PipelineEdgeInsertContext.Provider value={operationMode ? null : (edgeId) => { setInsertEdgeId(edgeId); setSelectedEdgeId(edgeId); setSelectedId(null); setEditDraft(null); setPanel("catalog"); }}><ReactFlow<PipelineDraftNode, Edge>
                 nodes={nodes}
                 edges={edges}
                 nodeTypes={pipelineNodeTypes}
                 edgeTypes={pipelineEdgeTypes}
                 onNodesChange={onCanvasNodesChange}
                 onEdgesChange={onEdgesChange}
-                onNodesDelete={markDirty}
-                onEdgesDelete={markDirty}
-                onConnect={onConnect}
-                onNodeDragStop={markDirty}
-                onNodeClick={(_, node) => { setSelectedId(node.id); setSelectedEdgeId(null); setPanel(null); setEditDraft({ ...node.data, config: { ...node.data.config }, mappings: node.data.mappings.map((row) => ({ ...row })) }); setEditIssue(null); }}
-                onEdgeClick={(_, edge) => { setSelectedEdgeId(edge.id); setSelectedId(null); setEditDraft(null); setPanel(null); }}
+                onNodesDelete={operationMode ? undefined : markDirty}
+                onEdgesDelete={operationMode ? undefined : markDirty}
+                onConnect={operationMode ? undefined : onConnect}
+                onNodeDragStop={operationMode ? undefined : markDirty}
+                nodesDraggable={!operationMode}
+                nodesConnectable={!operationMode}
+                deleteKeyCode={operationMode ? null : ["Backspace", "Delete"]}
+                edgesFocusable={!operationMode}
+                onNodeClick={(_, node) => { setSelectedId(node.id); setSelectedEdgeId(null); setPanel(null); if (!operationMode) { setEditDraft({ ...node.data, config: { ...node.data.config }, mappings: node.data.mappings.map((row) => ({ ...row })) }); setEditIssue(null); } }}
+                onEdgeClick={operationMode ? undefined : (_, edge) => { setSelectedEdgeId(edge.id); setSelectedId(null); setEditDraft(null); setPanel(null); }}
                 onPaneClick={() => { setSelectedId(null); setSelectedEdgeId(null); setEditDraft(null); setPanel(null); }}
                 connectionLineType={ConnectionLineType.Bezier}
                 connectionLineStyle={edgeStyle}
@@ -794,10 +822,14 @@ function EditorCanvas() {
         </div>
         {simulationRun && <SimulationResultPanel run={simulationRun} currentRevision={revision} playbackTimeMs={playbackTimeMs} playing={playing} onClose={() => { setSimulationRun(null); setPlaying(false); }} onReplay={() => { setPlaybackTimeMs(0); setPlaying(true); }} />}
         {panel && <button type="button" className="absolute inset-0 z-10 cursor-default" aria-label="Fechar painel lateral" onClick={() => { setPanel(null); setEditDraft(null); setInsertEdgeId(null); }} />}
-        <button type="button" onClick={() => { if (editDirty) { setFeedback({ ok: false, text: "Salve ou cancele a edição da etapa antes de adicionar outra." }); return; } setEditDraft(null); setInsertEdgeId(selectedEdgeId); setPanel((current) => current === "catalog" ? null : "catalog"); }} aria-label="Adicionar etapa" title="Adicionar etapa" className="absolute right-4 top-4 z-30 flex size-11 items-center justify-center rounded-xl bg-[#ffb03f] text-[#242326] shadow-[0_7px_20px_rgba(0,0,0,0.32)] transition hover:bg-[#ffc16a]"><Plus className="size-5" /></button>
-        {panel === "catalog" && <aside className="absolute bottom-4 right-4 top-16 z-20 flex w-[min(20rem,calc(100vw-6rem))] flex-col overflow-hidden rounded-xl border border-white/15 bg-[#1f2025] shadow-[-14px_16px_45px_rgba(0,0,0,0.38)]" aria-label="Adicionar elementos"><div className="min-h-0 flex-1"><PipelineNodeCatalog onAdd={startNewNode} /></div>{insertEdgeId && <p className="border-t border-white/10 px-4 py-2 text-[.6875rem] text-[#ffb03f]">A nova etapa entrará nesta conexão.</p>}</aside>}
+        {!operationMode && <button type="button" onClick={() => { if (editDirty) { setFeedback({ ok: false, text: "Salve ou cancele a edição da etapa antes de adicionar outra." }); return; } setEditDraft(null); setInsertEdgeId(selectedEdgeId); setPanel((current) => current === "catalog" ? null : "catalog"); }} aria-label="Adicionar etapa" title="Adicionar etapa" className="absolute right-4 top-4 z-30 flex size-11 items-center justify-center rounded-xl bg-[#ffb03f] text-[#242326] shadow-[0_7px_20px_rgba(0,0,0,0.32)] transition hover:bg-[#ffc16a]"><Plus className="size-5" /></button>}
+        {!operationMode && panel === "catalog" && <aside className="absolute bottom-4 right-4 top-16 z-20 flex w-[min(20rem,calc(100vw-6rem))] flex-col overflow-hidden rounded-xl border border-white/15 bg-[#1f2025] shadow-[-14px_16px_45px_rgba(0,0,0,0.38)]" aria-label="Adicionar elementos"><div className="min-h-0 flex-1"><PipelineNodeCatalog onAdd={startNewNode} /></div>{insertEdgeId && <p className="border-t border-white/10 px-4 py-2 text-[.6875rem] text-[#ffb03f]">A nova etapa entrará nesta conexão.</p>}</aside>}
+        {operationMode && selectedNode && <aside className="absolute bottom-4 right-4 top-4 z-30 w-[min(21rem,calc(100vw-5rem))] overflow-y-auto rounded-xl border border-white/15 bg-[#1f2025] p-4 shadow-[-14px_16px_45px_rgba(0,0,0,0.38)]" aria-label="Detalhes da etapa observada">
+          <div className="flex items-start justify-between gap-3"><div><p className="text-[.6875rem] font-semibold uppercase tracking-[.1em] text-[#ffb03f]">Etapa · {selectedNode.data.kind}</p><h2 className="mt-1 text-sm font-semibold text-[#f5f0e7]">{selectedNode.data.label}</h2></div><button type="button" onClick={() => setSelectedId(null)} aria-label="Fechar detalhes" className="rounded-md p-1 text-[#b9b6b1] hover:bg-white/10"><X className="size-4" /></button></div>
+          {selectedNode.data.kind === "job" ? <div className="mt-4 space-y-3 text-xs text-[#d2cec7]"><p>Estado: <strong className="text-[#f5f0e7]">{selectedObservation?.status === "success" ? "Fim confirmado no log" : selectedObservation?.status === "failed" ? "Falha observada" : "Sem fim confirmado"}</strong></p><p>Tempo medido: <strong className="font-mono text-[#f5f0e7]">{selectedObservation?.totalSeconds != null ? `${selectedObservation.totalSeconds.toFixed(2)} s` : "—"}</strong></p>{selectedObservation?.lastStageStarted && <p>Última etapa iniciada: <strong className="text-[#f5f0e7]">{selectedObservation.lastStageStarted.stage}</strong><span className="mt-1 block text-[#92918f]">O início no log não confirma que o processo ainda está ativo.</span></p>}<Link href={`/pipelines/runs?tenantId=${encodeURIComponent(tenantId)}`} className="inline-block text-[#ffb03f] hover:underline">Abrir histórico de execuções</Link></div> : <p className="mt-4 text-xs text-[#b9b6b1]">Esta etapa compõe o flow; a telemetria atual mede jobs individualmente.</p>}
+        </aside>}
       </section>
-      <Dialog open={editDraft !== null && selectedId !== null} onOpenChange={(open) => { if (!open) closeEdit(); }}>
+      <Dialog open={!operationMode && editDraft !== null && selectedId !== null} onOpenChange={(open) => { if (!open) closeEdit(); }}>
         <DialogContent showCloseButton={false} className="flex h-[min(76vh,42rem)] w-[min(34rem,calc(100vw-2rem))] max-w-none flex-col gap-0 overflow-hidden border-white/15 bg-[#1e1f23] p-0 text-[#f5f0e7]">
           <DialogTitle className="sr-only">Configurar etapa</DialogTitle>
           <DialogDescription className="sr-only">Revise os campos da etapa selecionada e salve as alterações.</DialogDescription>

@@ -1,5 +1,5 @@
-import { PipelinesOverview } from "@/components/pipelines/PipelinesOverview";
+import { redirect } from "next/navigation";
 
 export default function PipelinesPage() {
-  return <PipelinesOverview />;
+  redirect("/pipelines/flows");
 }

@@ -89,6 +89,26 @@ test("linha de início sem evidência de processo não confirma execução ativa
   assert.equal(result.runs[0].jobs[0].evidence, "ambiguous");
 });
 
+test("preserva último início de etapa sem declarar job ativo", () => {
+  const payload = sample();
+  payload.runs[0].status = "running";
+  payload.runs[0].finishedAt = null;
+  const job = payload.runs[0].jobs[0];
+  job.status = "running";
+  job.finishedAt = null;
+  job.durationSeconds = null;
+  job.durationBasis = null;
+  job.extractionSeconds = null;
+  job.stages = [];
+  job.lastStageStarted = { stage: "extraction", startedAt: "2026-01-01T08:00:01.000" };
+  const normalized = normalizePipelineSnapshot(payload).runs[0].jobs[0];
+  assert.equal(normalized.status, "unknown");
+  assert.equal(normalized.evidence, "ambiguous");
+  assert.deepEqual(normalized.lastStageStarted, job.lastStageStarted);
+  job.confidence = "ambiguous";
+  assert.throws(() => normalizePipelineSnapshot(payload), /Snapshot de pipeline inválido/);
+});
+
 test("rejeita snapshot malformado e métricas impossíveis", () => {
   const payload = sample();
   payload.runs[0].jobs[0].durationSeconds = -1;

@@ -21,6 +21,7 @@ const accent: Record<DraftNodeData["kind"], { icon: string; handle: string }> = 
   gateway: { icon: "bg-[#ffc16a]/15 text-[#ffc16a]", handle: "#ffc16a" },
   alert: { icon: "bg-[#f5a79c]/15 text-[#f5a79c]", handle: "#f5a79c" },
 };
+const observedStageNames = { extraction: "Extração", normalization: "Normalização", mapping: "Mapping", validation: "Validação", load: "Carga" };
 
 export function PipelineCanvasNode({ id, data, selected }: NodeProps<PipelineDraftNode>) {
   const item = nodeCatalog.find((entry) => entry.kind === data.kind);
@@ -33,7 +34,8 @@ export function PipelineCanvasNode({ id, data, selected }: NodeProps<PipelineDra
       : simulated === "failed" ? "border-[#ff9186] shadow-[0_0_0_4px_rgba(255,145,134,0.18),0_10px_25px_rgba(0,0,0,0.3)]"
         : simulated === "skipped" ? "border-[#8b929d]" : null;
   const observedTone = observed ? "border-dashed border-[#8b929d]/65" : null;
-  const observedLabel = observed?.status === "success" ? "Fim no log" : observed?.status === "failed" ? "Falha no log" : "Estado incerto";
+  const observedLabel = observed?.lastStageStarted ? `${observedStageNames[observed.lastStageStarted.stage]} iniciada`
+    : observed?.status === "success" ? "Fim no log" : observed?.status === "failed" ? "Falha no log" : "Estado incerto";
   return (
     <div className="group relative flex w-[7rem] flex-col items-center text-center">
       <div className={`relative flex size-[4.5rem] items-center justify-center rounded-[1.1rem] border bg-[#292b31] shadow-[0_10px_25px_rgba(0,0,0,0.28)] transition-[border-color,box-shadow,transform] duration-150 group-hover:-translate-y-0.5 ${simulatedTone ?? (selected ? "border-[#ffb03f] shadow-[0_0_0_4px_rgba(255,176,63,0.15),0_10px_25px_rgba(0,0,0,0.3)]" : observedTone ?? "border-white/30 group-hover:border-[#ffb03f]/65")}`}>
@@ -46,7 +48,10 @@ export function PipelineCanvasNode({ id, data, selected }: NodeProps<PipelineDra
       </div>
       <p className="mt-2 w-full truncate text-[.6875rem] font-medium text-[#aaa8a3]">{item?.label ?? data.kind}</p>
       <p className="w-full truncate text-xs font-semibold text-[#f5f0e7]" title={data.label}>{data.label}</p>
-      {observed && !simulated && <span title={`Somente evidência do log; não confirma o ETL. ${observedLabel}.${observed.totalSeconds !== null ? ` Tempo ${observed.confidence === "measured" ? "medido" : "derivado"}: ${formatDuration(observed.totalSeconds)}.` : " Tempo indisponível."}`} className="max-w-full truncate rounded border border-white/20 px-1 text-[.5rem] font-medium leading-3 text-[#d2cec7]">{observedLabel}{observed.totalSeconds !== null ? ` · ${formatDuration(observed.totalSeconds)}` : ""}</span>}
+      {observed && !simulated && <span title={observed.lastStageStarted
+        ? `Último marcador do log: ${observedLabel} em ${observed.lastStageStarted.startedAt}. Isso não comprova que o processo segue ativo.`
+        : `Somente evidência do log; não confirma o ETL. ${observedLabel}.${observed.totalSeconds !== null ? ` Tempo ${observed.confidence === "measured" ? "medido" : "derivado"}: ${formatDuration(observed.totalSeconds)}.` : " Tempo indisponível."}`}
+      className={`max-w-full truncate rounded border px-1 text-[.5rem] font-medium leading-3 ${observed.lastStageStarted ? "border-[#ffb03f]/35 text-[#ffcb79]" : "border-white/20 text-[#d2cec7]"}`}>{observedLabel}{observed.totalSeconds !== null ? ` · ${formatDuration(observed.totalSeconds)}` : ""}</span>}
     </div>
   );
 }

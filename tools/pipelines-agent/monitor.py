@@ -61,6 +61,7 @@ def _job_state(job: JobState) -> dict:
     result["started"] = _encode_date(job.started)
     result["finished"] = _encode_date(job.finished)
     result["markers"] = {key: _encode_date(value) for key, value in job.markers.items()}
+    result["last_stage_started_at"] = _encode_date(job.last_stage_started_at)
     return result
 
 
@@ -86,7 +87,12 @@ def _restore_parser(tenant: str, state: dict) -> TenantLogParser:
             values["started"] = _date(values.get("started"))
             values["finished"] = _date(values.get("finished"))
             values["markers"] = {key: _date(value) for key, value in values.get("markers", {}).items()}
+            values["last_stage_started_at"] = _date(values.get("last_stage_started_at"))
             run.jobs.append(JobState(**values))
+        if run.finished is not None:
+            for job in run.jobs:
+                if job.status == "running":
+                    job.status = "unknown"
         parser.runs.append(run)
     parser.current = parser.runs[-1] if parser.runs else None
     return parser

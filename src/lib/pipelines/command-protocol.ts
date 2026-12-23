@@ -96,6 +96,10 @@ export function publicCommand(record: CommandRecord) {
   return { id, tenantId, mode, job, rows, state, createdAt, expiresAt, claimedAt, startedAt, finishedAt, outcome };
 }
 
+export function assertCommandRecordTenant(record: CommandRecord, tenantId: string): void {
+  if (record.tenantId !== tenantId) throw new CommandProtocolError(503, "Comando armazenado em tenant incorreto.");
+}
+
 export async function readCommandJson(request: Request): Promise<unknown> {
   if (!request.headers.get("content-type")?.toLowerCase().startsWith("application/json")) throw new CommandProtocolError(415, "Content-Type inválido.");
   const declared = Number(request.headers.get("content-length"));

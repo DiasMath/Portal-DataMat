@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  allowedCommandTenant, applyCommandEvent, assertCommandSameOrigin, authorizedCommandAgent,
+  allowedCommandTenant, applyCommandEvent, assertCommandRecordTenant, assertCommandSameOrigin, authorizedCommandAgent,
   commandAgentKey, commandExpiresAt, commandIdentity, commandsEnabled, leaseMatches,
   newLease, normalizeCommandEvent, normalizeCommandInput, parseCommandId, isExpiredQueued,
   parseIdempotencyKey, readCommandJson,
@@ -52,6 +52,8 @@ test("idempotência estável e lease não aceita token falso", () => {
 test("apenas transições tipadas; incerteza não libera execução", () => {
   const at = "2027-01-01T00:00:00.000Z";
   const base = { ...sample, id: "cmd-" + "a".repeat(40), fingerprint: "f", state: "claimed", createdAt: at, expiresAt: "2027-01-01T00:10:00.000Z", createdBy: "uid", claimedAt: at, startedAt: null, finishedAt: null, leaseHash: "h", outcome: null };
+  assert.doesNotThrow(() => assertCommandRecordTenant(base, "DEMO_ISOLADA"));
+  assert.throws(() => assertCommandRecordTenant({ ...base, tenantId: "OUTRO" }, "DEMO_ISOLADA"), /tenant incorreto/);
   const started = applyCommandEvent(base, normalizeCommandEvent({ state: "started" }), at);
   assert.equal(started.state, "started");
   assert.equal(applyCommandEvent(started, { state: "started", outcome: null }, at), started);

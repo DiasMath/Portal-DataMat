@@ -10,7 +10,7 @@ type Mode = "validate" | "preview" | "export_excel" | "job_stg" | "procedures_on
 type Command = {
   id: string; tenantId: string; mode: Mode; job: string | null; rows: number | null;
   state: "queued" | "claimed" | "started" | "finished" | "rejected" | "unknown";
-  createdAt: string; expiresAt: string; startedAt: string | null; finishedAt: string | null; outcome: string | null;
+  createdAt: string; expiresAt: string; claimedAt: string | null; startedAt: string | null; finishedAt: string | null; outcome: string | null;
 };
 type Queue = { tenantId: string; mode: "synthetic"; allowedJobs: string[]; activeCommandId: string | null; commands: Command[] };
 const modes: { id: Mode; label: string; impact: string; needsJob: boolean; needsRows: boolean }[] = [
@@ -22,6 +22,42 @@ const modes: { id: Mode; label: string; impact: string; needsJob: boolean; needs
   { id: "flow_full", label: "Flow completo", impact: "Em execução real, extrai e carrega STG/DW; solicita refresh Power BI se a carga concluir e o gateway estiver configurado.", needsJob: false, needsRows: false },
 ];
 const activeStates = new Set(["queued", "claimed", "started"]);
+
+function elapsed(start: string | null, end: string | null, live: boolean, now: number): string {
+  if (!start) return "—";
+  const from = Date.parse(start);
+  const to = end ? Date.parse(end) : live ? now : NaN;
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to < from) return "—";
+  const seconds = Math.floor((to - from) / 1000);
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  const remainder = seconds % 60;
+  return hours > 0
+    ? `${hours}:${String(minutes).padStart(2, "0")}:${String(remainder).padStart(2, "0")}`
+    : `${minutes}:${String(remainder).padStart(2, "0")}`;
+}
+
+function CommandTimeline({ command, now }: { command: Command; now: number }) {
+  const stages = [
+    { label: "Na fila", start: command.createdAt, end: command.claimedAt ?? (command.state === "queued" ? null : command.finishedAt), live: command.state === "queued" },
+    { label: "Agente", start: command.claimedAt, end: command.startedAt ?? (command.state === "claimed" ? null : command.finishedAt), live: command.state === "claimed" },
+    { label: "Execução", start: command.startedAt, end: command.finishedAt, live: command.state === "started" },
+  ];
+  return <div className="mt-3" aria-label="Tempo por etapa do comando">
+    <div className="mb-1.5 flex items-center justify-between text-xs"><span className="text-[#b9b6b1]">Tempo total</span><span className="font-mono tabular-nums text-[#f5f0e7]">{elapsed(command.createdAt, command.finishedAt, activeStates.has(command.state), now)}</span></div>
+    <div className="grid gap-1.5 sm:grid-cols-3">
+      {stages.map((stage) => <div key={stage.label} className="rounded-md border border-white/10 bg-[#24252a] px-2.5 py-2">
+        <div className="flex items-center gap-1.5 text-[.6875rem] text-[#b9b6b1]">
+          <span className={`size-1.5 rounded-full ${stage.live ? "animate-pulse bg-[#ffb03f]" : stage.end ? "bg-[#83b695]" : "bg-white/20"}`} />
+          {stage.label}
+        </div>
+        <p className={`mt-1 font-mono text-xs tabular-nums ${stage.live ? "text-[#ffb03f]" : "text-[#f5f0e7]"}`}>
+          {elapsed(stage.start, stage.end, stage.live, now)}
+        </p>
+      </div>)}
+    </div>
+  </div>;
+}
 
 function stateLabel(command: Command): string {
   if (command.state === "queued") return Date.parse(command.expiresAt) <= Date.now() ? "Expirado; aguardando revisão" : "Na fila";
@@ -52,6 +88,7 @@ export function ManualRun() {
   const [submitting, setSubmitting] = useState(false);
   const [reload, setReload] = useState(0);
   const [pendingKey, setPendingKey] = useState<string | null>(null);
+  const [clockNow, setClockNow] = useState(() => Date.now());
 
   useEffect(() => {
     const controller = new AbortController();
@@ -111,6 +148,14 @@ export function ManualRun() {
   const activeCommand = queue?.commands.find((item) => item.id === queue.activeCommandId);
   const hasBlocking = Boolean(queue?.activeCommandId);
   const hasActive = Boolean(activeCommand && activeStates.has(activeCommand.state));
+  useEffect(() => {
+    if (!hasActive) return;
+    const tick = () => { if (!document.hidden) setClockNow(Date.now()); };
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    document.addEventListener("visibilitychange", tick);
+    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", tick); };
+  }, [hasActive]);
   useEffect(() => {
     if (!tenantId || disabled || !hasActive || queueLoading) return;
     let timer: number | null = null;
@@ -179,7 +224,7 @@ export function ManualRun() {
           <button type="button" onClick={() => setConfirm(true)} disabled={!canSubmit} className="inline-flex items-center gap-2 rounded-lg bg-[#ffb03f] px-4 py-2.5 text-sm font-semibold text-[#242326] disabled:opacity-40"><Play className="size-4" />Solicitar teste controlado</button>
           {hasBlocking && <p className="text-xs text-[#ffb03f]">Há um comando pendente ou incerto. Aguarde o encerramento ou revisão antes de criar outro.</p>}
         </section>
-        <section className="brand-admin-panel min-w-0 p-4" aria-label="Fila de comandos"><div className="mb-3 flex items-center justify-between"><h2 className="font-semibold">Fila recente</h2><span className="text-xs text-[#b9b6b1]">Até 20 comandos</span></div>{loading || queueLoading ? <div role="status" className="brand-skeleton h-24 rounded-lg" /> : queue?.commands.length ? <div className="max-h-[min(70vh,42rem)] space-y-2 overflow-y-auto pr-1">{queue.commands.map((item) => <article key={item.id} className="rounded-lg border border-white/10 bg-[#1b1c20] p-3"><div className="flex items-start justify-between gap-2"><span className="text-xs font-semibold text-[#f5f0e7]">{modes.find((modeItem) => modeItem.id === item.mode)?.label ?? item.mode}</span><span className="text-[.6875rem] text-[#ffb03f]">{stateLabel(item)}</span></div><p className="mt-1 truncate text-[.6875rem] text-[#92918f]" title={item.id}>{item.id}</p><div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[.6875rem] text-[#b9b6b1]"><span>{formatDate(item.createdAt)}</span>{item.job && <span>Job: {item.job}</span>}{item.rows && <span>{item.rows} linhas</span>}</div>{activeStates.has(item.state) && <p className="mt-2 flex items-center gap-1 text-[.6875rem] text-[#f5d69e]"><Clock3 className="size-3" />Expira {formatDate(item.expiresAt)}</p>}{item.state === "unknown" && <p className="mt-2 text-[.6875rem] text-[#ff9186]">Resultado incerto; verifique o ledger local antes de agir.</p>}{item.state === "rejected" && <p className="mt-2 text-[.6875rem] text-[#ff9186]">O gate recusou antes de iniciar o processo.</p>}</article>)}</div> : <p className="text-sm text-[#b9b6b1]">{disabled ? "Fila indisponível." : "Nenhum comando registrado para este cliente."}</p>}</section>
+        <section className="brand-admin-panel min-w-0 p-4" aria-label="Fila de comandos"><div className="mb-3 flex items-center justify-between"><h2 className="font-semibold">Fila recente</h2><span className="text-xs text-[#b9b6b1]">Até 20 comandos</span></div>{loading || queueLoading ? <div role="status" className="brand-skeleton h-24 rounded-lg" /> : queue?.commands.length ? <div className="max-h-[min(70vh,42rem)] space-y-2 overflow-y-auto pr-1">{queue.commands.map((item) => <article key={item.id} className="rounded-lg border border-white/10 bg-[#1b1c20] p-3"><div className="flex items-start justify-between gap-2"><span className="text-xs font-semibold text-[#f5f0e7]">{modes.find((modeItem) => modeItem.id === item.mode)?.label ?? item.mode}</span><span className="text-[.6875rem] text-[#ffb03f]">{stateLabel(item)}</span></div><p className="mt-1 truncate text-[.6875rem] text-[#92918f]" title={item.id}>{item.id}</p><div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[.6875rem] text-[#b9b6b1]"><span>{formatDate(item.createdAt)}</span>{item.job && <span>Job: {item.job}</span>}{item.rows && <span>{item.rows} linhas</span>}</div>{activeStates.has(item.state) && <p className="mt-2 flex items-center gap-1 text-[.6875rem] text-[#f5d69e]"><Clock3 className="size-3" />Expira {formatDate(item.expiresAt)}</p>}{item.state === "unknown" && <p className="mt-2 text-[.6875rem] text-[#ff9186]">Resultado incerto; verifique o ledger local antes de agir.</p>}{item.state === "rejected" && <p className="mt-2 text-[.6875rem] text-[#ff9186]">O gate recusou antes de iniciar o processo.</p>}<CommandTimeline command={item} now={clockNow} /></article>)}</div> : <p className="text-sm text-[#b9b6b1]">{disabled ? "Fila indisponível." : "Nenhum comando registrado para este cliente."}</p>}</section>
       </div>
     </div>
     <Dialog open={confirm} onOpenChange={setConfirm}><DialogContent showCloseButton={false} className="max-w-md border-white/15 bg-[#202126] text-[#f5f0e7]"><DialogTitle>Confirmar teste controlado</DialogTitle><DialogDescription className="text-sm text-[#b9b6b1]">Enviar {selected.label.toLowerCase()} para {overview?.tenants.find((item) => item.id === tenantId)?.name ?? tenantId}? O agente autorizado só poderá executar um processo sintético. A solicitação expira em 10 minutos.</DialogDescription><div className="flex items-start gap-2 rounded-lg border border-[#ffb03f]/30 bg-[#ffb03f]/10 p-3 text-xs text-[#f5d69e]"><AlertTriangle className="size-4 shrink-0" />Este teste não comprova sucesso de extração, STG, DW nem Power BI.</div><div className="flex justify-end gap-2"><button type="button" onClick={() => setConfirm(false)} className="rounded-lg border border-white/15 px-3 py-2 text-xs">Cancelar</button><button type="button" onClick={() => void submit()} disabled={!canSubmit} className="rounded-lg bg-[#ffb03f] px-3 py-2 text-xs font-semibold text-[#242326] disabled:opacity-40">Enviar teste</button></div></DialogContent></Dialog>

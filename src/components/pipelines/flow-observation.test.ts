@@ -32,3 +32,11 @@ test("nomes repetidos não atribuem status ao nó errado e tempo desconhecido n�
   const result = projectJobObservations(nodes, { tenantId: "LOJAJUNTOS", jobs: [job(nodes[1].data.label, { status: "unknown", confidence: "unknown" })] }, "LOJAJUNTOS");
   assert.deepEqual(result.get("job_2"), { status: "unknown", totalSeconds: null, confidence: "unknown" });
 });
+
+test("último marcador aparece apenas com job único e continua sem estado confirmado", () => {
+  const marker = { stage: "extraction" as const, startedAt: "2026-01-01T08:00:00.000" };
+  const running = job(nodes[0].data.label, { status: "unknown", evidence: "ambiguous", confidence: "unknown", totalSeconds: null, lastStageStarted: marker });
+  const result = projectJobObservations(nodes, { tenantId: "LOJAJUNTOS", jobs: [running] }, "LOJAJUNTOS");
+  assert.deepEqual(result.get("job_1"), { status: "unknown", totalSeconds: null, confidence: "unknown", lastStageStarted: marker });
+  assert.equal(projectJobObservations(nodes, { tenantId: "LOJAJUNTOS", jobs: [running, running] }, "LOJAJUNTOS").size, 0);
+});

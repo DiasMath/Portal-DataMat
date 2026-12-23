@@ -2,11 +2,11 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Clock3, FlaskConical, RefreshCcw } from "lucide-react";
+import { ArrowRight, Clock3, RefreshCcw, Workflow } from "lucide-react";
 import { JobTimeline } from "./JobTimeline";
 import { usePipelineTenant } from "./usePipelineTenant";
 import { PipelinesHealth } from "./PipelinesHealth";
-import { ambiguousRunNotice, etlLabel, formatDate, formatDuration, gatewayLabel, runStatusLabel, statusLabel, type OverviewView } from "./model";
+import { ambiguousRunNotice, etlLabel, formatDate, formatDuration, gatewayLabel, runSourceLabel, runStatusLabel, statusLabel, type OverviewView } from "./model";
 
 function stateTone(status: string) {
   if (status === "success" || status === "online") return "bg-[#7dcc9b]";
@@ -70,6 +70,15 @@ export function PipelinesOverview() {
     ? "Ponte ativa"
     : "Ponte sem atualização";
 
+  useEffect(() => {
+    if (!data || loading || isDemo || tenant?.monitoringEnabled === false) return;
+    const refresh = () => { if (document.visibilityState === "visible") setReloadToken((value) => value + 1); };
+    const timer = window.setInterval(refresh, 30_000);
+    const onVisible = () => { if (document.visibilityState === "visible") refresh(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
+  }, [data, loading, isDemo, tenant?.monitoringEnabled]);
+
   return (
     <main className="brand-page min-h-[calc(100vh-4rem)] px-4 pb-10 pt-4 md:px-6 md:pt-5">
       <div className="space-y-4">
@@ -95,14 +104,14 @@ export function PipelinesOverview() {
               Atualizar
             </button>
             <Link href="/pipelines/flows" className="inline-flex items-center gap-2 rounded-lg bg-[#ffb03f] px-3 py-2 text-sm font-semibold text-[#242326] transition hover:bg-[#ffc16a]">
-              <FlaskConical className="size-4" aria-hidden="true" />
-              Editor de flows
+              <Workflow className="size-4" aria-hidden="true" />
+              Abrir flow
               <ArrowRight className="size-4" aria-hidden="true" />
             </Link>
           </div>
         </header>
 
-        {!loading && !error && data && data.tenants.length > 1 && (
+        {!error && data && data.tenants.length > 1 && (
           <section className="flex min-w-0 flex-wrap items-center gap-2" aria-label="Selecionar cliente">
             <span className="mr-1 text-xs font-semibold uppercase tracking-[.14em] text-[#b9b6b1]">Cliente</span>
             {data.tenants.map((item) => {
@@ -123,12 +132,12 @@ export function PipelinesOverview() {
           </section>
         )}
 
-        {!loading && !error && ambiguousNotice && <p role="status" className="rounded-lg border border-[#ffb03f]/20 bg-[#ffb03f]/[.04] px-3 py-2 text-xs text-[#d9c4a2]">{ambiguousNotice}</p>}
+        {!error && ambiguousNotice && <p role="status" className="rounded-lg border border-[#ffb03f]/20 bg-[#ffb03f]/[.04] px-3 py-2 text-xs text-[#d9c4a2]">{ambiguousNotice}</p>}
 
-        {!loading && !error && <PipelinesHealth tenantId={tenant?.id ?? null} simulated={isDemo} />}
+        {!error && data && <PipelinesHealth tenantId={tenant?.id ?? null} simulated={isDemo} />}
 
         <div className="min-w-0 space-y-4">
-            {!loading && !error && tenant?.agentStatus === "offline" && (
+            {!error && tenant?.agentStatus === "offline" && (
               <div role="status" className="flex items-start gap-3 rounded-xl border border-[#ffb03f]/30 bg-[#ffb03f]/[.06] px-4 py-3 text-sm">
                 <span className="mt-1 size-2 shrink-0 rounded-full bg-[#ff9186]" aria-hidden="true" />
                 <p><strong className="text-[#f5f0e7]">Ponte offline para {tenant.name}.</strong> <span className="text-[#b9b6b1]">A execução mostrada pode estar desatualizada.</span></p>
@@ -164,7 +173,7 @@ export function PipelinesOverview() {
                           {runStatusLabel(run, isDemo)}
                         </span>
                       </div>
-                      <p className="mt-1 text-xs text-[#b9b6b1]">Início {formatDate(run.startedAt)} · {isDemo ? "dados de exemplo" : "snapshot observado"}</p>
+                      <p className="mt-1 text-xs text-[#b9b6b1]">Início {formatDate(run.startedAt)} · {runSourceLabel(run.source)}{isDemo ? " · dados de exemplo" : ""}</p>
                       <p className="mt-1 text-xs text-[#b9b6b1]">ETL: {etlLabel(run, isDemo)} · Gateway: {gatewayLabel(run, isDemo)}</p>
                       {run.verification?.inconsistent && <p className="mt-1 text-xs text-[#ffb03f]">Evidências divergentes entre log e banco; revisar execução.</p>}
                     </div>
@@ -172,7 +181,7 @@ export function PipelinesOverview() {
                   </div>
                   <div className="grid border-t border-white/10 sm:grid-cols-2 xl:grid-cols-4">
                     <Metric label="Jobs observados" value={String(stats.count)} detail={stats.failed ? String(stats.failed) + " com falha" : "Nenhuma falha observada"} />
-                    <Metric label="Tempos dos jobs" value={formatDuration(stats.totalSeconds)} detail="Soma; não considera paralelismo" />
+                    <Metric label="Tempos dos jobs" value={formatDuration(stats.totalSeconds)} detail={`${measuredJobs.length}/${jobs.length} com tempo · soma sem paralelismo`} />
                     <Metric label="Maior duração" value={stats.slowest ? formatDuration(stats.slowest.totalSeconds) : "Não disponível"} detail={stats.slowest?.name ?? "Sem tempo registrado"} />
                     <Metric label="Próxima carga" value={tenant.nextScheduledAt ? formatDate(tenant.nextScheduledAt) : "Não configurada"} detail={tenant.agentStatus === "simulated" ? "Sem ponte conectada" : "Ponte " + statusLabel(tenant.agentStatus).toLowerCase()} />
                   </div>

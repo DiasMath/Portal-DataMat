@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { validateMasterAdmin } from "@/lib/auth-helpers";
 import { adminDb } from "@/lib/firebase-admin";
-import { allowedCommandJobs, allowedCommandTenant, assertCommandSameOrigin, commandAgentKey, commandExpiresAt, commandIdentity, CommandProtocolError, isExpiredQueued, normalizeCommandInput, parseCommandTenant, parseIdempotencyKey, publicCommand, readCommandJson, type CommandRecord } from "@/lib/pipelines/command-protocol";
+import { allowedCommandJobs, allowedCommandTenant, assertCommandRecordTenant, assertCommandSameOrigin, commandAgentKey, commandExpiresAt, commandIdentity, CommandProtocolError, isExpiredQueued, normalizeCommandInput, parseCommandTenant, parseIdempotencyKey, publicCommand, readCommandJson, type CommandRecord } from "@/lib/pipelines/command-protocol";
 import { auditCommand, commandFailure, commandItem, commandQueue, commandResponse, requireSynthetic } from "@/lib/pipelines/command-store";
 
 export const runtime = "nodejs";
@@ -21,6 +21,7 @@ export async function GET(request: NextRequest) {
       if (typeof id !== "string") return null;
       const active = await transaction.get(commandItem(tenantId, id));
       const record = active.data() as CommandRecord | undefined;
+      if (record) assertCommandRecordTenant(record, tenantId);
       if (!record || !isExpiredQueued(record)) return id;
       const now = new Date().toISOString();
       const expired: CommandRecord = { ...record, state: "unknown", outcome: "expired", finishedAt: now };
@@ -30,7 +31,11 @@ export async function GET(request: NextRequest) {
       return null;
     });
     const items = await queue.collection("items").orderBy("createdAt", "desc").limit(20).get();
-    return commandResponse({ mode: "synthetic", allowedJobs: allowedCommandJobs(tenantId), activeCommandId, commands: items.docs.map((doc) => publicCommand(doc.data() as CommandRecord)) });
+    return commandResponse({ mode: "synthetic", allowedJobs: allowedCommandJobs(tenantId), activeCommandId, commands: items.docs.map((doc) => {
+      const record = doc.data() as CommandRecord;
+      assertCommandRecordTenant(record, tenantId);
+      return publicCommand(record);
+    }) });
   } catch (error) { return commandFailure(error); }
 }
 
@@ -55,10 +60,12 @@ export async function POST(request: NextRequest) {
       const active = typeof activeId === "string" && activeId !== id ? await transaction.get(commandItem(tenantId, activeId)) : null;
       if (existing.exists) {
         const record = existing.data() as CommandRecord;
+        assertCommandRecordTenant(record, tenantId);
         if (record.fingerprint !== fingerprint) throw new CommandProtocolError(409, "Chave de idempotência já usada com outro comando.");
         return { record, created: false };
       }
       const activeRecord = active?.data() as CommandRecord | undefined;
+      if (activeRecord) assertCommandRecordTenant(activeRecord, tenantId);
       const expiredQueued = isExpiredQueued(activeRecord);
       if (activeId && !expiredQueued) throw new CommandProtocolError(409, "Já existe um comando pendente para este tenant.");
       const now = new Date().toISOString();

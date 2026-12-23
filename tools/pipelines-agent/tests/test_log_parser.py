@@ -37,6 +37,17 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(job["stages"][1]["basis"], "log_timestamps")
         self.assertNotIn("sensitive", str(job))
 
+    def test_last_started_stage_is_observed_only_while_job_is_unconfirmed(self):
+        parser = TenantLogParser("TEST")
+        parser.feed_lines(LOG[:3])
+        current = parser.snapshot()["runs"][0]["jobs"][0]
+        self.assertEqual(current["lastStageStarted"], {"stage": "extraction", "startedAt": "2026-12-22T08:43:21.816"})
+        self.assertEqual(current["status"], "running")
+        parser.feed_lines(LOG[3:])
+        finished = parser.snapshot()["runs"][0]["jobs"][0]
+        self.assertIsNone(finished["lastStageStarted"])
+        self.assertEqual(finished["status"], "succeeded")
+
     def test_incremental_complete_lines_only_and_no_duplicates(self):
         parser = TenantLogParser("TEST")
         with tempfile.TemporaryDirectory() as folder:
@@ -73,6 +84,43 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(parser.snapshot(last=2)["runs"][0]["status"], "unconfirmed")
         self.assertIsNone(parser.snapshot(last=2)["runs"][0]["finishedAt"])
         self.assertEqual(parser.snapshot(last=2)["runs"][1]["status"], "running")
+
+    def test_procedures_only_is_observed_without_inventing_job_or_success(self):
+        parser = TenantLogParser("TEST")
+        parser.feed_line(PREFIX + "Flag '--procs-only' ativa. Pulando a execução dos jobs de STG.\n")
+        running = parser.snapshot()["runs"][0]
+        self.assertEqual(running["status"], "running")
+        self.assertEqual(running["jobCount"], 0)
+        parser.feed_line("2026-12-22 08:44:00,000 - core.datamat - INFO - 📊 RESUMO FINAL DA CARGA PARA O CLIENTE: TEST\n")
+        observed = parser.snapshot()["runs"][0]
+        self.assertEqual(observed["status"], "observed")
+        self.assertEqual(observed["jobCount"], 0)
+        self.assertEqual(observed["finishedAt"], "2026-12-22T08:44:00.000")
+
+    def test_extract_only_run_closes_without_claiming_job_success_or_live_state(self):
+        parser = TenantLogParser("TEST")
+        parser.feed_lines([
+            LOG[0],
+            "2026-12-22 08:43:21,815 - DataMat.TEST_DW - INFO - ▶️  [Pedidos] Iniciando job em modo 'extract-only'...\n",
+            LOG[2],
+            "2026-12-22 08:44:00,000 - core.datamat - INFO - 📊 RESUMO FINAL DA CARGA PARA O CLIENTE: TEST\n",
+        ])
+        run = parser.snapshot()["runs"][0]
+        self.assertEqual(run["status"], "observed")
+        self.assertEqual(run["jobs"][0]["status"], "unknown")
+        self.assertIsNone(run["jobs"][0]["lastStageStarted"])
+        self.assertIsNone(run["jobs"][0]["durationSeconds"])
+
+    def test_run_boundaries_require_trusted_logger_and_matching_tenant(self):
+        parser = TenantLogParser("TEST")
+        parser.feed_line("2026-12-22 08:43:20,000 - DataMat.Other - INFO - Iniciando execução dos jobs de STG...\n")
+        self.assertEqual(parser.snapshot()["runs"], [])
+        parser.feed_line(LOG[0])
+        parser.feed_line("2026-12-22 08:44:00,000 - core.datamat - INFO - 📊 RESUMO FINAL DA CARGA PARA O CLIENTE: TEST2\n")
+        parser.feed_line("2026-12-22 08:44:01,000 - DataMat.Other - INFO - 📊 RESUMO FINAL DA CARGA PARA O CLIENTE: TEST\n")
+        self.assertIsNone(parser.snapshot()["runs"][0]["finishedAt"])
+        parser.feed_line("2026-12-22 08:44:02,000 - core.datamat - INFO - 📊 RESUMO FINAL DA CARGA PARA O CLIENTE: TEST\n")
+        self.assertEqual(parser.snapshot()["runs"][0]["finishedAt"], "2026-12-22T08:44:02.000")
 
     def test_truncated_or_replaced_log_requires_reconciliation(self):
         parser = TenantLogParser("TEST")

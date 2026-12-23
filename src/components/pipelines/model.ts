@@ -5,6 +5,16 @@ export type RunView = PipelineRun;
 export type OverviewView = PipelineOverviewResponse;
 export type DemoFlowView = DemoFlowResponse;
 
+export function runSourceLabel(source: PipelineRun["source"] | string): string {
+  switch (source) {
+    case "manual": return "Carga manual";
+    case "scheduled": return "Carga agendada";
+    case "simulation": return "Simulação";
+    case "observed": return "Observada no log";
+    default: return "Origem não identificada";
+  }
+}
+
 export function etlLabel(run: Pick<PipelineRun, "status" | "verification">, simulated = false): string {
   if (simulated) return "Exemplo";
   switch (run.verification?.etl.status) {
@@ -49,10 +59,14 @@ export function formatDate(value?: string | null): string {
 }
 
 export function formatDuration(value?: number | null): string {
-  if (value == null || !Number.isFinite(value)) return "Não disponível";
-  if (value < 60) return `${value.toFixed(1)} s`;
-  const minutes = Math.floor(value / 60);
-  const seconds = Math.round(value % 60);
+  if (value == null || !Number.isFinite(value) || value < 0) return "Não disponível";
+  const roundedTenths = Math.round(value * 10);
+  if (roundedTenths < 600) return `${(roundedTenths / 10).toFixed(1)} s`;
+  const wholeSeconds = Math.round(value);
+  const hours = Math.floor(wholeSeconds / 3600);
+  if (hours > 0) return `${hours} h ${Math.floor((wholeSeconds % 3600) / 60)} min ${wholeSeconds % 60} s`;
+  const minutes = Math.floor(wholeSeconds / 60);
+  const seconds = wholeSeconds % 60;
   return `${minutes} min ${seconds} s`;
 }
 

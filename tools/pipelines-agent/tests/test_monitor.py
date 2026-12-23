@@ -17,7 +17,7 @@ def line(time, message, logger="DataMat.TEST_DW"):
 START = line("08:00:00", "Iniciando execução dos jobs de STG...", "DataMat.Main")
 JOB = line("08:00:01", "[Pedidos] Iniciando job...")
 TOTAL = line("08:00:03", "[Pedidos] Tempo total do job: 2.0s")
-SUMMARY = line("08:00:04", "RESUMO FINAL DA CARGA", "DataMat.Main")
+SUMMARY = line("08:00:04", "📊 RESUMO FINAL DA CARGA PARA O CLIENTE: TEST", "core.datamat")
 
 
 class MonitorTests(unittest.TestCase):
@@ -39,6 +39,15 @@ class MonitorTests(unittest.TestCase):
             with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as caught:
                 monitor_main()
         self.assertEqual(caught.exception.code, 2)
+
+    def test_last_started_stage_survives_monitor_restart(self):
+        extraction = line("08:00:02", "[Pedidos] Extraindo dados brutos...")
+        self.log.write_text(START + JOB + extraction, encoding="utf-8")
+        first = PipelineMonitor(self.log, "TEST", self.state)
+        observed = first.parser.snapshot()["runs"][0]["jobs"][0]["lastStageStarted"]
+        self.assertEqual(observed, {"stage": "extraction", "startedAt": "2026-12-22T08:00:02.000"})
+        restarted = PipelineMonitor(self.log, "TEST", self.state)
+        self.assertEqual(restarted.parser.snapshot()["runs"][0]["jobs"][0]["lastStageStarted"], observed)
 
     def test_replays_rotated_segment_into_current_run(self):
         archive = self.log.with_name(self.log.name + ".1")

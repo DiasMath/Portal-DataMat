@@ -31,7 +31,7 @@ export function JobTimeline({ jobs }: { jobs: JobTimingView[] }) {
               <p className="text-xs text-[#b9b6b1]">{statusLabel(job.status)} · {job.confidence === "measured" ? "tempo medido" : job.confidence === "derived" ? "tempo calculado" : "tempo não confirmado"}</p>
             </div>
             <div className="relative h-7 overflow-hidden rounded-md bg-[#303035]" title={`${formatDate(job.startedAt)} → ${formatDate(job.endedAt)}`}>
-              {width > 0 ? <div className={`absolute top-1.5 h-4 rounded-sm ${color}`} style={{ left: `${left}%`, width: `${Math.min(width, 100 - left)}%` }} /> : <span className="absolute inset-0 flex items-center px-2 text-xs text-[#b9b6b1]">{job.status === "running" ? "Em execução" : "Horário indisponível"}</span>}
+              {width > 0 ? <div className={`absolute top-1.5 h-4 rounded-sm ${color}`} style={{ left: `${left}%`, width: `${Math.min(width, 100 - left)}%` }} /> : <span className="absolute inset-0 flex items-center px-2 text-xs text-[#b9b6b1]">{start == null ? "Início indisponível" : job.status === "running" ? "Em execução · fim ainda não observado" : "Início observado · fim não confirmado"}</span>}
             </div>
             <div className="text-left text-xs lg:text-right">
               <p className="font-semibold text-[#f5f0e7]">{formatDuration(job.totalSeconds)}</p>

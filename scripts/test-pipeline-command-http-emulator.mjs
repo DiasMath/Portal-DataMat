@@ -65,6 +65,11 @@ try {
   assert.equal((await call(poll)).data.command, null);
   assert.equal((await queue.get()).data().activeCommandId, uncertain.id);
   assert.equal((await queue.collection("items").doc(uncertain.id).get()).data().state, "unknown");
+  const foreign = { ...item(id("e")), tenantId: "OUTRO" };
+  await setActive(foreign);
+  assert.equal((await call(poll)).status, 503);
+  assert.equal((await call(commandPath(foreign.id, "claim"), "POST", { "Content-Type": "application/json" }, {})).status, 503);
+  assert.equal((await queue.collection("items").doc(foreign.id).get()).data().state, "queued");
   console.log("Fila HTTP: auth por tenant, claim, lease, transições e expiração validados no Firestore Emulator.");
 } finally {
   const docs = await queue.collection("items").get();

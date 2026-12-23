@@ -1,9 +1,10 @@
-import type { PipelineRun } from "../../lib/pipelines/types";
+import type { JobStageTiming, PipelineRun } from "../../lib/pipelines/types";
 
 export type JobObservation = {
   status: "success" | "failed" | "unknown";
   totalSeconds: number | null;
   confidence: "measured" | "derived" | "unknown";
+  lastStageStarted?: { stage: JobStageTiming["stage"]; startedAt: string };
 };
 
 type JobNode = { id: string; data: { kind: string; label: string } };
@@ -27,12 +28,14 @@ export function projectJobObservations(nodes: readonly JobNode[], run: Pick<Pipe
   for (const node of flowJobs) {
     const key = nameKey(node.data.label);
     const matches = runJobs.get(key);
-    if (flowCounts.get(key) !== 1 || matches?.length !== 1 || matches[0].evidence !== "log_observed") continue;
+    if (flowCounts.get(key) !== 1 || matches?.length !== 1) continue;
     const job = matches[0];
+    const marker = job.status === "unknown" && job.lastStageStarted && job.evidence === "ambiguous" ? job.lastStageStarted : null;
+    if (job.evidence !== "log_observed" && !marker) continue;
     const status = job.status === "success" || job.status === "failed" ? job.status : "unknown";
     const confidence = job.confidence === "measured" || job.confidence === "derived" ? job.confidence : "unknown";
     const totalSeconds = confidence !== "unknown" && typeof job.totalSeconds === "number" && Number.isFinite(job.totalSeconds) && job.totalSeconds >= 0 ? job.totalSeconds : null;
-    observed.set(node.id, { status, totalSeconds, confidence });
+    observed.set(node.id, { status, totalSeconds, confidence, ...(marker ? { lastStageStarted: marker } : {}) });
   }
   return observed;
 }

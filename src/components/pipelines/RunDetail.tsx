@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Clock3, Database, FlaskConical } from "lucide-react";
 import { JobTimeline } from "./JobTimeline";
-import { etlLabel, formatDate, formatDuration, gatewayLabel, runStatusLabel, statusLabel, type JobTimingView, type OverviewView, type RunView } from "./model";
+import { etlLabel, formatDate, formatDuration, gatewayLabel, runSourceLabel, runStatusLabel, statusLabel, type JobTimingView, type OverviewView, type RunView } from "./model";
 import { usePipelineTenant } from "./usePipelineTenant";
 
 const stages = [
@@ -26,6 +26,12 @@ export function RunDetail({ runId, initialTenantId }: { runId: string; initialTe
   const [tenantId, setTenantId] = useState(initialTenantId ?? "");
   const [reloadToken, setReloadToken] = useState(0);
   const displayedRunStatus = run ? runStatusLabel(run, simulated) : null;
+  const observedStages = selected ? stages.flatMap(({ key, label }) => {
+    const timing = selected.stages?.find((stage) => stage.stage === key);
+    const fallbackExtraction = key === "extraction" && !timing ? selected.extractSeconds : null;
+    const duration = timing?.durationSeconds ?? fallbackExtraction;
+    return duration == null ? [] : [{ key, label, timing, duration, fallbackExtraction }];
+  }) : [];
 
   useEffect(() => {
     const controller = new AbortController();
@@ -84,6 +90,7 @@ export function RunDetail({ runId, initialTenantId }: { runId: string; initialTe
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="rounded-md border border-white/10 bg-[#1c1d21] px-2.5 py-1.5 text-[#f5f0e7]">{tenantName || "Cliente"}</span>
+            {run && <span className="rounded-md border border-white/10 bg-[#1c1d21] px-2.5 py-1.5 text-[#b9b6b1]">{runSourceLabel(run.source)}</span>}
             <span className="rounded-md border border-[#ffb03f]/30 bg-[#ffb03f]/10 px-2.5 py-1.5 font-medium text-[#ffb03f]">{displayedRunStatus ?? (loading ? "Carregando" : "Indisponível")}</span>
           </div>
         </header>
@@ -126,12 +133,9 @@ export function RunDetail({ runId, initialTenantId }: { runId: string; initialTe
                     <div className="mt-6">
                       <h3 className="text-base font-semibold">Etapas do job</h3>
                       <p className="mt-1 text-xs text-[#b9b6b1]">Duração por etapa quando os registros oferecem evidência suficiente.</p>
-                      <ol className="mt-3 space-y-2">
-                        {stages.map(({ key, label }) => {
-                          const timing = selected.stages?.find((stage) => stage.stage === key);
-                          const fallbackExtraction = key === "extraction" && !timing ? selected.extractSeconds : null;
-                          const duration = timing?.durationSeconds ?? fallbackExtraction;
-                          const basis = simulated && duration != null
+                      {observedStages.length === 0 ? <p className="mt-3 rounded-xl border border-dashed border-white/15 p-4 text-sm text-[#b9b6b1]">Ainda não há duração por etapa registrada para este job.</p> : <ol className="mt-3 space-y-2">
+                        {observedStages.map(({ key, label, timing, duration, fallbackExtraction }) => {
+                          const basis = simulated
                             ? "Exemplo"
                             : timing?.basis === "measured" || fallbackExtraction != null
                               ? "Medido"
@@ -151,7 +155,7 @@ export function RunDetail({ runId, initialTenantId }: { runId: string; initialTe
                             </li>
                           );
                         })}
-                      </ol>
+                      </ol>}
                     </div>
                     <p className="mt-5 rounded-xl border border-white/10 bg-[#1c1d21] p-3 text-xs leading-relaxed text-[#b9b6b1]">{simulated ? "Tempos de exemplo para explorar a interface." : "O tempo total e a extração vêm dos registros do _PY. Outros intervalos podem ser calculados entre horários do log; confira sempre a origem indicada."}</p>
                   </> : <p className="text-sm text-[#b9b6b1]">Selecione um job para ver os detalhes.</p>}
