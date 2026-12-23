@@ -1,10 +1,13 @@
 import tempfile
+import sys
+import io
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
 from log_parser import LogResetError
-from monitor import MAX_ARCHIVES, PipelineMonitor, log_segments
+from monitor import MAX_ARCHIVES, PipelineMonitor, log_segments, main as monitor_main
 
 
 def line(time, message, logger="DataMat.TEST_DW"):
@@ -27,6 +30,15 @@ class MonitorTests(unittest.TestCase):
 
     def tearDown(self):
         self.folder.cleanup()
+
+    def test_once_send_failure_exits_nonzero(self):
+        self.log.write_text(START, encoding="utf-8")
+        argv = ["monitor.py", "--log", str(self.log), "--tenant", "TEST", "--state", str(self.state),
+                "--out", str(self.output), "--once", "--send"]
+        with patch.object(sys, "argv", argv), patch.dict("os.environ", {"PIPELINE_AGENT_URL": "", "PIPELINE_AGENT_KEY": ""}):
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as caught:
+                monitor_main()
+        self.assertEqual(caught.exception.code, 2)
 
     def test_replays_rotated_segment_into_current_run(self):
         archive = self.log.with_name(self.log.name + ".1")

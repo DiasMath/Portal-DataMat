@@ -1,9 +1,11 @@
 import json
 import tempfile
+import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from inventory import build_inventory
+from inventory import build_inventory, main
 
 
 class InventoryTests(unittest.TestCase):
@@ -60,6 +62,15 @@ class InventoryTests(unittest.TestCase):
         (self.pipeline / "jobs.py").write_text("#" * (512 * 1024 + 1), encoding="utf-8")
         with self.assertRaises(ValueError):
             build_inventory(self.root, "TEST")
+
+    def test_cli_rejects_output_inside_source_checkout(self):
+        self.write("JOBS=[]", "MAPPINGS={}")
+        output = self.root / "inventory.json"
+        argv = ["inventory.py", "--py-root", str(self.root), "--tenant", "TEST", "--out", str(output)]
+        with patch.object(sys, "argv", argv), self.assertRaises(SystemExit) as caught:
+            main()
+        self.assertEqual(caught.exception.code, 2)
+        self.assertFalse(output.exists())
 
 
 if __name__ == "__main__":

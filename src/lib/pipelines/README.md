@@ -54,6 +54,12 @@ O agente local `queue_bridge.py --once` aceita apenas projeto Python sintético 
 
 Testes: `node --experimental-strip-types scripts/test-pipeline-command-protocol.mjs`, `node scripts/test-proxy.mjs` e, dentro de `tools/pipelines-agent`, `python -m unittest discover -s tests -v`. `scripts/test-pipeline-command-http-emulator.mjs` exercita autenticação por tenant, claim, lease, estados e expiração contra Next e Firestore Emulator locais nas portas 3499/8092. Para este último, defina `FIRESTORE_EMULATOR_HOST=127.0.0.1:8092`, `NEXT_PUBLIC_FIREBASE_PROJECT_ID` e as variáveis sintéticas acima, e inicie os dois serviços no mesmo ambiente isolado.
 
+## Inventário local sanitizado
+
+`POST /api/pipelines/agent/inventory?tenantId=...` aceita somente `source: local_inventory_readonly`, chave Bearer dedicada por tenant em `PIPELINE_INVENTORY_AGENT_KEYS` (JSON) e tenant na allowlist `PIPELINE_INVENTORY_TENANTS`. Sem essas variáveis, a ponte não recebe inventário. O body tem limite de 128 KiB e schema fechado: até 200 jobs, 200 mappings e 200 nomes de campos por mapping; caminhos, URLs, código Python, SQL, valores de configuração e credenciais são recusados. A transação ignora replay idêntico e recusa captura mais antiga ou conflitante. Os metadados saneados ficam em `pipelineInventories/<tenantId>`; nenhuma configuração do `_PY` é alterada.
+
+`GET /api/pipelines/inventory` exige `master_admin` e lista os tenants permitidos para preencher o seletor da tela; com `?tenantId=...`, aplica a mesma allowlist e devolve `available`, `stale` após 24 horas, ou `unavailable`, com horário de captura e listas de jobs/mappings. A leitura é `no-store`; a regra geral do Firestore impede acesso direto do navegador. Testes: `scripts/test-pipeline-inventory.mjs` e `scripts/test-pipeline-inventory-http-emulator.mjs` com Auth e Firestore Emulators locais.
+
 ## Simulação isolada do canvas
 
 `POST /api/pipelines/demo/runs` executa apenas o grafo sintético de um rascunho salvo em `DEMO_ISOLADA`. Exige sessão `master_admin`, mesma origem, JSON de até 4 KiB, `Idempotency-Key` UUID e cenário fechado. O motor não chama `_PY`, banco, Power BI nem Telegram. Ele valida direção e conexão entre nós, produz tempos e contagens determinísticos por revisão do flow e deixa falhas e nós ignorados explícitos. `GET /api/pipelines/demo/runs?tenantId=DEMO_ISOLADA&flowId=<id>&limit=50` filtra o flow no Firestore antes do limite; a rota de detalhe lê apenas a coleção de simulações, separada das execuções reais.

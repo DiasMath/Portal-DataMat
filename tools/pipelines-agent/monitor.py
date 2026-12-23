@@ -223,6 +223,8 @@ def main() -> None:
         except (OSError, RuntimeError, ValueError) as exc:
             # Keep the cursor and retry an outbound failure at the next poll.
             print(f"Monitor retrying after {type(exc).__name__}", file=sys.stderr, flush=True)
+            if args.once:
+                raise SystemExit(2) from None
         if args.once:
             break
         time.sleep(args.interval)

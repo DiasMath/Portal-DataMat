@@ -16,6 +16,7 @@ function isPublicPath(pathname: string): boolean {
   // credencial de agente e allowlist no Route Handler.
   if (pathname === "/api/pipelines/agent/snapshot") return true;
   if (pathname === "/api/pipelines/agent/reconciliation") return true;
+  if (pathname === "/api/pipelines/agent/inventory") return true;
   if (pathname === "/api/pipelines/agent/commands") return true;
   if (/^\/api\/pipelines\/agent\/commands\/cmd-[a-f0-9]{40}\/(?:claim|events)$/.test(pathname)) return true;
   return PUBLIC_PATHS.some((path) => pathname === path || pathname.startsWith(`${path}/`));

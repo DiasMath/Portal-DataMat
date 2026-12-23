@@ -5,12 +5,14 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import os
 import re
 import unicodedata
 from pathlib import Path
 
 from command_plan import TENANT_ID
 from reconcile import _write_atomic
+from inventory_sender import send_inventory
 
 
 MAX_FILE_BYTES = 512 * 1024
@@ -129,12 +131,22 @@ def main() -> None:
     cli.add_argument("--py-root", required=True, type=Path)
     cli.add_argument("--tenant", required=True)
     cli.add_argument("--out", type=Path, help="Optional local JSON outside _PY")
+    cli.add_argument("--send", action="store_true", help="Explicitly send sanitized metadata to Portal")
+    cli.add_argument("--endpoint", help="Exact Portal inventory endpoint; required with --send")
+    cli.add_argument("--allow-local-http", action="store_true", help="Only loopback for local tests")
     args = cli.parse_args()
     try:
         result = build_inventory(args.py_root, args.tenant)
         if args.out is not None:
+            if args.out.resolve().is_relative_to(args.py_root.resolve(strict=True)):
+                raise ValueError("Inventory output must stay outside the source checkout")
             _write_atomic(args.out, result)
-    except (OSError, ValueError, SyntaxError):
+        if args.send:
+            if not args.endpoint:
+                raise ValueError("Inventory endpoint required")
+            send_inventory(result, args.endpoint, os.environ.get("PIPELINE_INVENTORY_AGENT_KEY", ""),
+                           allow_local_http=args.allow_local_http)
+    except Exception:
         cli.exit(2, "Tenant inventory unavailable; inspect source structure locally.\n")
     print(json.dumps({"schemaVersion": 1, "counts": result["counts"]}, separators=(",", ":")))
 
