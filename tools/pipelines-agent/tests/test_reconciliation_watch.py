@@ -61,6 +61,16 @@ class ReconciliationWatchTests(unittest.TestCase):
                       reconcile=lambda *_args, **_kwargs: self.result, sender=fail)
         self.assertFalse(self.state.exists())
 
+    def test_missing_send_config_does_not_open_database_or_write_result(self):
+        calls = []
+        with self.assertRaisesRegex(ValueError, "send is not configured"):
+            poll_once(self.snapshot, self.state, self.output, "CLIENT_A", {}, "America/Sao_Paulo",
+                      send=True, endpoint="", key="short",
+                      reconcile=lambda *_args, **_kwargs: calls.append("mysql") or self.result)
+        self.assertEqual(calls, [])
+        self.assertFalse(self.output.exists())
+        self.assertFalse(self.state.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

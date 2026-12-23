@@ -55,6 +55,8 @@ def poll_once(snapshot_path: Path, state_path: Path, output_path: Path, tenant: 
     output_path = _local_file(output_path, existing=False)
     if len({snapshot_path, state_path, output_path}) != 3:
         raise ValueError("Watcher paths must be different")
+    if send and (not endpoint or len(key) < 32 or "\r" in key or "\n" in key):
+        raise ValueError("Reconciliation send is not configured")
     snapshot = _read_json(snapshot_path, MAX_SNAPSHOT_BYTES)
     if snapshot.get("schemaVersion") != 1 or snapshot.get("tenantId") != tenant or not isinstance(snapshot.get("runs"), list):
         raise ValueError("Snapshot tenant or version mismatch")
@@ -74,8 +76,6 @@ def poll_once(snapshot_path: Path, state_path: Path, output_path: Path, tenant: 
         return "unknown"
     if not send:
         return "matched_local"
-    if not endpoint or len(key) < 32:
-        raise ValueError("Reconciliation send is not configured")
     if state is not None and state["resultHash"] == digest:
         return "unchanged"
     answer = sender(result, endpoint, key, allow_local_http=allow_local_http)
