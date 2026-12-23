@@ -57,11 +57,13 @@ function coverageValid(value: unknown, tenantId: string): value is CoverageView 
 export function PipelinesInventory() {
   const [selectedTenantId, setTenantId] = usePipelineTenant();
   const [tenantIds, setTenantIds] = useState<string[]>([]);
+  const [inventoryEnabledIds, setInventoryEnabledIds] = useState<string[]>([]);
   const tenantId = selectedTenantId === demoTenant || tenantIds.includes(selectedTenantId) ? selectedTenantId : tenantIds[0] ?? demoTenant;
   const [tenantsLoading, setTenantsLoading] = useState(true);
   const [tenantsError, setTenantsError] = useState<string | null>(null);
   const [tenantsReload, setTenantsReload] = useState(0);
-  const [inventory, setInventory] = useState<Inventory | null>(null);
+  const [storedInventory, setInventory] = useState<Inventory | null>(null);
+  const inventory = storedInventory?.tenantId === tenantId ? storedInventory : null;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
@@ -69,7 +71,8 @@ export function PipelinesInventory() {
   const [tab, setTab] = useState<"jobs" | "mappings">("jobs");
   const [expandedMapping, setExpandedMapping] = useState<string | null>(null);
   const [agentOnline, setAgentOnline] = useState<boolean | null>(null);
-  const [coverage, setCoverage] = useState<CoverageView | null>(null);
+  const [storedCoverage, setCoverage] = useState<CoverageView | null>(null);
+  const coverage = storedCoverage?.tenantId === tenantId ? storedCoverage : null;
   const [coverageLoading, setCoverageLoading] = useState(false);
   const [coverageError, setCoverageError] = useState<string | null>(null);
   const [coverageReload, setCoverageReload] = useState(0);
@@ -80,12 +83,19 @@ export function PipelinesInventory() {
       setTenantsLoading(true);
       setTenantsError(null);
       try {
-        const response = await fetch("/api/pipelines/inventory", { cache: "no-store", signal: controller.signal });
-        const payload: { tenants?: string[]; error?: string } = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(payload.error || `Não foi possível listar os clientes (HTTP ${response.status}).`);
-        if (!Array.isArray(payload.tenants)) throw new Error("Resposta inválida da lista de clientes.");
-        const allowed = [...new Set(payload.tenants.filter((item): item is string => typeof item === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(item) && item !== demoTenant))];
+        const [inventoryResponse, draftsResponse] = await Promise.all([
+          fetch("/api/pipelines/inventory", { cache: "no-store", signal: controller.signal }),
+          fetch("/api/pipelines/flows/tenants", { cache: "no-store", signal: controller.signal }),
+        ]);
+        const inventoryPayload: { tenants?: string[]; error?: string } = await inventoryResponse.json().catch(() => ({}));
+        const draftsPayload: { tenants?: string[]; error?: string } = await draftsResponse.json().catch(() => ({}));
+        if (!inventoryResponse.ok || !draftsResponse.ok) throw new Error(inventoryPayload.error || draftsPayload.error || "Não foi possível listar os clientes.");
+        if (!Array.isArray(inventoryPayload.tenants) || !Array.isArray(draftsPayload.tenants)) throw new Error("Resposta inválida da lista de clientes.");
+        const valid = (item: unknown): item is string => typeof item === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(item) && item !== demoTenant;
+        const enabled = inventoryPayload.tenants.filter(valid);
+        const allowed = [...new Set([...enabled, ...draftsPayload.tenants.filter(valid)])].sort();
         if (controller.signal.aborted) return;
+        setInventoryEnabledIds(enabled);
         setTenantIds(allowed);
       } catch (cause) {
         if (!controller.signal.aborted) setTenantsError(cause instanceof Error ? cause.message : "Falha ao listar os clientes.");
@@ -98,9 +108,10 @@ export function PipelinesInventory() {
   }, [tenantsReload]);
 
   useEffect(() => {
-    if (!tenantIds.includes(tenantId) || tenantsLoading) { setLoading(false); setInventory(null); setError(null); return; }
+    if (!inventoryEnabledIds.includes(tenantId) || tenantsLoading) { setLoading(false); setInventory(null); setError(null); return; }
     const controller = new AbortController();
     async function load() {
+      setInventory(null);
       setLoading(true);
       setError(null);
       try {
@@ -117,10 +128,10 @@ export function PipelinesInventory() {
     }
     void load();
     return () => controller.abort();
-  }, [tenantId, tenantIds, tenantsLoading, reload]);
+  }, [tenantId, inventoryEnabledIds, tenantsLoading, reload]);
 
   useEffect(() => {
-    if (!tenantIds.includes(tenantId) || tenantsLoading) { setCoverage(null); setCoverageLoading(false); setCoverageError(null); return; }
+    if (!inventoryEnabledIds.includes(tenantId) || tenantsLoading) { setCoverage(null); setCoverageLoading(false); setCoverageError(null); return; }
     const controller = new AbortController();
     async function loadCoverage() {
       setCoverage(null);
@@ -140,7 +151,7 @@ export function PipelinesInventory() {
     }
     void loadCoverage();
     return () => controller.abort();
-  }, [tenantId, tenantIds, tenantsLoading, reload, coverageReload]);
+  }, [tenantId, inventoryEnabledIds, tenantsLoading, reload, coverageReload]);
 
   useEffect(() => {
     if (!tenantIds.includes(tenantId) || tenantsLoading) { setAgentOnline(null); return; }
@@ -167,17 +178,17 @@ export function PipelinesInventory() {
   return <main className="brand-page min-h-[calc(100vh-4rem)] px-4 pb-6 pt-4 md:px-6">
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
       <div className="flex min-w-0 items-center gap-3"><span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-[#ffb03f]/10 text-[#ffb03f]"><Database className="size-4.5" aria-hidden="true" /></span><div><p className="text-[.625rem] font-semibold uppercase tracking-[.14em] text-[#ffb03f]">PIPELINES / INVENTÁRIO</p><h1 className="text-xl font-semibold tracking-tight text-[#f5f0e7]">Jobs e mappings</h1></div></div>
-      <div className="flex flex-wrap items-center gap-2"><label htmlFor="pipeline-inventory-tenant" className="text-xs text-[#b9b6b1]">Cliente</label><select id="pipeline-inventory-tenant" value={tenantId} disabled={tenantsLoading || !!tenantsError} onChange={(event) => { setTenantId(event.target.value); setQuery(""); setExpandedMapping(null); }} className="rounded-lg border border-white/15 bg-[#202126] px-3 py-2 text-xs text-[#f5f0e7] outline-none focus:border-[#ffb03f] disabled:opacity-50">{tenantsLoading && <option value="">Carregando clientes...</option>}{tenantIds.map((id) => <option key={id} value={id}>{id}</option>)}<option value={demoTenant}>Demonstração</option></select><button type="button" onClick={() => setReload((value) => value + 1)} disabled={loading || tenantsLoading || !tenantIds.includes(tenantId)} aria-label="Atualizar inventário" title="Atualizar inventário" className="rounded-lg border border-white/15 p-2 text-[#b9b6b1] hover:border-[#ffb03f]/50 hover:text-[#ffb03f] disabled:opacity-40"><RefreshCcw className={`size-4 ${loading ? "animate-spin" : ""}`} /></button></div>
+      <div className="flex flex-wrap items-center gap-2"><label htmlFor="pipeline-inventory-tenant" className="text-xs text-[#b9b6b1]">Cliente</label><select id="pipeline-inventory-tenant" value={tenantId} disabled={tenantsLoading || !!tenantsError} onChange={(event) => { setTenantId(event.target.value); setQuery(""); setExpandedMapping(null); }} className="rounded-lg border border-white/15 bg-[#202126] px-3 py-2 text-xs text-[#f5f0e7] outline-none focus:border-[#ffb03f] disabled:opacity-50">{tenantsLoading && <option value="">Carregando clientes...</option>}{tenantIds.map((id) => <option key={id} value={id}>{id}</option>)}<option value={demoTenant}>Demonstração</option></select><button type="button" onClick={() => setReload((value) => value + 1)} disabled={loading || tenantsLoading || !inventoryEnabledIds.includes(tenantId)} aria-label="Atualizar inventário" title="Atualizar inventário" className="rounded-lg border border-white/15 p-2 text-[#b9b6b1] hover:border-[#ffb03f]/50 hover:text-[#ffb03f] disabled:opacity-40"><RefreshCcw className={`size-4 ${loading ? "animate-spin" : ""}`} /></button></div>
     </div>
 
-    {!tenantsLoading && !tenantsError && tenantIds.includes(tenantId) && <PipelinesCoverage coverage={coverage} loading={coverageLoading} error={coverageError} onRetry={() => setCoverageReload((value) => value + 1)} />}
+    {!tenantsLoading && !tenantsError && inventoryEnabledIds.includes(tenantId) && <PipelinesCoverage coverage={coverage} loading={coverageLoading} error={coverageError} onRetry={() => setCoverageReload((value) => value + 1)} />}
 
     {tenantsLoading ? <div role="status" aria-label="Carregando clientes" className="mt-5 space-y-3"><div className="brand-skeleton h-14 rounded-xl" /><div className="brand-skeleton h-80 rounded-xl" /></div>
       : tenantsError ? <section role="alert" className="mt-5 max-w-xl rounded-xl border border-[#ff9186]/30 bg-[#382321] p-5"><h2 className="text-sm font-semibold text-[#ffd0ca]">Falha ao listar clientes</h2><p className="mt-2 text-sm text-[#ffd0ca]/80">{tenantsError}</p><button type="button" onClick={() => setTenantsReload((value) => value + 1)} className="mt-4 rounded-lg border border-[#ff9186]/40 px-3 py-2 text-xs text-[#ffd0ca] hover:bg-white/5">Tentar novamente</button></section>
       : tenantId === demoTenant ? <section className="mt-5 rounded-xl border border-white/10 bg-[#202126] p-5"><div className="flex items-start gap-3"><Workflow className="mt-0.5 size-5 shrink-0 text-[#ffb03f]" /><div><h2 className="text-sm font-semibold">Cliente de demonstração</h2><p className="mt-1 text-sm text-[#b9b6b1]">Os jobs e mappings fictícios são configurados dentro dos flows de demonstração.</p><Link href="/pipelines/flows" className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-[#ffb03f] hover:underline">Abrir editor de flows<ArrowRight className="size-3.5" /></Link></div></div></section>
       : loading && !inventory ? <div role="status" aria-label="Carregando jobs e mappings" className="mt-5 space-y-3"><div className="brand-skeleton h-14 rounded-xl" /><div className="brand-skeleton h-11 rounded-xl" /><div className="brand-skeleton h-80 rounded-xl" /></div>
         : error ? <section role="alert" className="mt-5 max-w-xl rounded-xl border border-[#ff9186]/30 bg-[#382321] p-5"><h2 className="text-sm font-semibold text-[#ffd0ca]">Falha ao carregar o inventário</h2><p className="mt-2 text-sm text-[#ffd0ca]/80">{error}</p><button type="button" onClick={() => setReload((value) => value + 1)} className="mt-4 rounded-lg border border-[#ff9186]/40 px-3 py-2 text-xs text-[#ffd0ca] hover:bg-white/5">Tentar novamente</button></section>
-          : !inventory || inventory.status === "unavailable" ? <section role="status" className="mt-5 max-w-xl rounded-xl border border-white/10 bg-[#202126] p-5"><h2 className="text-sm font-semibold">Inventário ainda não disponível</h2><p className="mt-2 text-sm text-[#b9b6b1]">O agente local ainda não enviou a lista sanitizada de jobs e mappings.</p>{agentOnline === false && <p className="mt-2 text-xs text-[#ffb3aa]">A ponte local também está sem atualização recente.</p>}</section>
+          : !inventory || inventory.status === "unavailable" ? <section role="status" className="mt-5 max-w-xl rounded-xl border border-white/10 bg-[#202126] p-5"><h2 className="text-sm font-semibold">Inventário ainda não disponível</h2><p className="mt-2 text-sm text-[#b9b6b1]">{inventoryEnabledIds.includes(tenantId) ? "O agente local ainda não enviou a lista sanitizada de jobs e mappings." : "O inventário deste cliente ainda não está habilitado. Consulte o flow e os rascunhos de configuração."}</p>{agentOnline === false && <p className="mt-2 text-xs text-[#ffb3aa]">A ponte local também está sem atualização recente.</p>}</section>
             : <>
               {agentOnline === false && <div role="status" className="mt-4 rounded-lg border border-[#ff9186]/30 bg-[#ff9186]/[.06] px-3 py-2 text-xs text-[#f0b6ae]">Ponte local sem atualização recente. O inventário salvo continua disponível para consulta, mas pode estar desatualizado.</div>}
               {inventory.status === "stale" && <div role="status" className="mt-4 rounded-lg border border-[#ffb03f]/30 bg-[#ffb03f]/[.06] px-3 py-2 text-xs text-[#e2c79c]">Inventário desatualizado: a última captura foi há mais de 24 horas. Confira a ponte local antes de usar esta lista para operar.</div>}

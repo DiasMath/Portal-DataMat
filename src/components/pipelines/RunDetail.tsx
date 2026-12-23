@@ -46,7 +46,6 @@ export function RunDetail({ runId, initialTenantId }: { runId: string; initialTe
         setSimulated(demo);
         setTenantName(tenant.name);
         setTenantId(tenant.id);
-        selectTenant(tenant.id);
         let selectedRun: RunView;
         if (demo) {
           if (!tenant.lastRun || tenant.lastRun.id !== runId) throw new Error("Execução de exemplo não encontrada.");
@@ -61,6 +60,7 @@ export function RunDetail({ runId, initialTenantId }: { runId: string; initialTe
         if (controller.signal.aborted) return;
         setRun(selectedRun);
         setSelected(selectedRun.jobs[0] ?? null);
+        selectTenant(tenant.id);
       } catch (cause) {
         if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : "Falha ao carregar execução.");
       } finally {

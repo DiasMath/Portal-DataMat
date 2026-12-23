@@ -12,7 +12,7 @@ type Command = {
   state: "queued" | "claimed" | "started" | "finished" | "rejected" | "unknown";
   createdAt: string; expiresAt: string; startedAt: string | null; finishedAt: string | null; outcome: string | null;
 };
-type Queue = { mode: "synthetic"; allowedJobs: string[]; activeCommandId: string | null; commands: Command[] };
+type Queue = { tenantId: string; mode: "synthetic"; allowedJobs: string[]; activeCommandId: string | null; commands: Command[] };
 const modes: { id: Mode; label: string; impact: string; needsJob: boolean; needsRows: boolean }[] = [
   { id: "validate", label: "Validar", impact: "Valida configurações e conexões. Não carrega STG/DW.", needsJob: false, needsRows: false },
   { id: "preview", label: "Prévia de job", impact: "Lê e mostra amostra; pode gravar log operacional. Não insere dados de negócio.", needsJob: true, needsRows: true },
@@ -38,7 +38,9 @@ export function ManualRun() {
   const [overview, setOverview] = useState<OverviewView | null>(null);
   const [selectedTenantId, setTenantId] = usePipelineTenant();
   const tenantId = overview?.tenants.some((item) => item.id === selectedTenantId) ? selectedTenantId : overview?.tenants[0]?.id ?? "";
-  const [queue, setQueue] = useState<Queue | null>(null);
+  const isDraftOnly = overview?.tenants.find((item) => item.id === tenantId)?.monitoringEnabled === false;
+  const [storedQueue, setQueue] = useState<Queue | null>(null);
+  const queue = storedQueue?.tenantId === tenantId ? storedQueue : null;
   const [mode, setMode] = useState<Mode>("validate");
   const [job, setJob] = useState("");
   const [rows, setRows] = useState("100");
@@ -72,6 +74,7 @@ export function ManualRun() {
 
   useEffect(() => {
     if (!tenantId) return;
+    if (isDraftOnly) { setQueue(null); setDisabled(true); setError(null); setQueueLoading(false); return; }
     const controller = new AbortController();
     const timeout = window.setTimeout(() => {
       if (controller.signal.aborted) return;
@@ -85,14 +88,14 @@ export function ManualRun() {
       setError(null);
       try {
         const response = await fetch(`/api/pipelines/commands?tenantId=${encodeURIComponent(tenantId)}`, { cache: "no-store", signal: controller.signal });
-        const result: Queue & { error?: string } = await response.json();
+        const result: Omit<Queue, "tenantId"> & { error?: string } = await response.json();
         if (!response.ok) {
           if (response.status === 503 || response.status === 403) setDisabled(true);
           throw new Error(result.error ?? `Fila indisponível (HTTP ${response.status}).`);
         }
         if (result.mode !== "synthetic" || !Array.isArray(result.commands) || !Array.isArray(result.allowedJobs)) throw new Error("Resposta inválida da fila.");
         setDisabled(false);
-        setQueue(result);
+        setQueue({ ...result, tenantId });
         setJob((current) => result.allowedJobs.includes(current) ? current : result.allowedJobs[0] ?? "");
       } catch (cause) {
         if (!controller.signal.aborted) { setQueue(null); setError(cause instanceof Error ? cause.message : "Falha ao consultar fila."); }
@@ -103,7 +106,7 @@ export function ManualRun() {
     }
     void loadQueue();
     return () => { window.clearTimeout(timeout); controller.abort(); };
-  }, [tenantId, reload]);
+  }, [tenantId, isDraftOnly, reload]);
 
   const activeCommand = queue?.commands.find((item) => item.id === queue.activeCommandId);
   const hasBlocking = Boolean(queue?.activeCommandId);

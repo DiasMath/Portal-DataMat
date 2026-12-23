@@ -55,11 +55,12 @@ export function RunsList({ initialTenantId }: { initialTenantId?: string }) {
   const tenant = overview?.tenants.find((item) => item.id === selectedTenantId) ?? overview?.tenants[0];
   const tenantId = tenant?.id;
   const isDemo = Boolean(overview?.simulated || tenant?.agentStatus === "simulated");
+  const isDraftOnly = tenant?.monitoringEnabled === false && !isDemo;
   const ambiguousNotice = ambiguousRunNotice(tenant?.ambiguousRunCount);
   const cursor = cursors[pageIndex] ?? null;
 
   useEffect(() => {
-    if (!tenantId || isDemo) return;
+    if (!tenantId || isDemo || isDraftOnly) return;
     const currentTenantId = tenantId;
     const controller = new AbortController();
     async function loadHistory() {
@@ -81,14 +82,14 @@ export function RunsList({ initialTenantId }: { initialTenantId?: string }) {
     }
     void loadHistory();
     return () => controller.abort();
-  }, [tenantId, isDemo, cursor, reloadToken]);
+  }, [tenantId, isDemo, isDraftOnly, cursor, reloadToken]);
 
   const rows: RunSummary[] = isDemo && tenant?.lastRun
     ? [{ id: tenant.lastRun.id, tenantId: tenant.id, status: tenant.lastRun.status, startedAt: tenant.lastRun.startedAt, endedAt: tenant.lastRun.endedAt, jobCount: tenant.lastRun.jobs.length, evidence: tenant.lastRun.evidence, source: tenant.lastRun.source, verification: tenant.lastRun.verification }]
     : page?.runs ?? [];
   const visible = rows.filter((run) => !query || run.id.toLocaleLowerCase("pt-BR").includes(query.toLocaleLowerCase("pt-BR")));
-  const loading = overviewLoading || (Boolean(tenantId) && !isDemo && (historyLoading || (!historyError && page?.tenantId !== tenantId)));
-  const error = overviewError ?? (!isDemo ? historyError : null);
+  const loading = overviewLoading || (Boolean(tenantId) && !isDemo && !isDraftOnly && (historyLoading || (!historyError && page?.tenantId !== tenantId)));
+  const error = overviewError ?? (!isDemo && !isDraftOnly ? historyError : null);
   const chooseTenant = (id: string) => { setSelectedTenantId(id); setCursors([null]); setPageIndex(0); setPage(null); setHistoryLoading(true); setHistoryError(null); setQuery(""); };
 
   return <main className="brand-page min-h-[calc(100vh-4rem)] min-w-0 px-4 pb-8 pt-4 md:px-7 md:pt-5">
@@ -103,9 +104,9 @@ export function RunsList({ initialTenantId }: { initialTenantId?: string }) {
       {loading ? <div className="brand-admin-panel space-y-3 p-4" role="status" aria-label="Carregando execuções"><div className="brand-skeleton h-8 w-full rounded" /><div className="brand-skeleton h-12 w-full rounded" /></div>
         : error ? <div className="brand-admin-panel p-4 text-sm text-[#ff9186]" role="alert">{error}<button type="button" onClick={() => setReloadToken((value) => value + 1)} className="ml-3 rounded border border-white/20 px-2 py-1 text-[#f5f0e7]">Tentar novamente</button></div>
         : !tenant ? <div className="brand-admin-panel p-5 text-sm text-[#b9b6b1]">Nenhum cliente disponível.</div>
-        : visible.length === 0 ? <div className="brand-admin-panel p-5 text-sm text-[#b9b6b1]">{query ? "Nenhuma execução nesta página corresponde à busca." : isDemo ? "Nenhuma execução de exemplo disponível." : ambiguousNotice ? "Nenhuma execução com início confiável nesta página do histórico." : "Ainda não há execuções observadas no histórico deste cliente."}</div>
+        : visible.length === 0 ? <div className="brand-admin-panel p-5 text-sm text-[#b9b6b1]">{isDraftOnly ? "O monitoramento deste cliente ainda não está habilitado. O flow e os rascunhos já podem ser consultados." : query ? "Nenhuma execução nesta página corresponde à busca." : isDemo ? "Nenhuma execução de exemplo disponível." : ambiguousNotice ? "Nenhuma execução com início confiável nesta página do histórico." : "Ainda não há execuções observadas no histórico deste cliente."}</div>
         : <section className="brand-admin-panel overflow-x-auto" aria-label="Histórico de execuções"><table className="w-full min-w-[44rem] border-collapse text-left text-sm"><thead className="border-b border-white/10 bg-[#202126] text-xs text-[#a8a7a5]"><tr><th className="px-4 py-3 font-medium">Execução</th><th className="px-4 py-3 font-medium">Estado</th><th className="px-4 py-3 font-medium">Início</th><th className="px-4 py-3 font-medium">Fim</th><th className="px-4 py-3 font-medium">Jobs</th><th className="px-4 py-3 font-medium">ETL / Gateway</th><th className="px-4 py-3 font-medium">Detalhe</th></tr></thead><tbody>{visible.map((run) => <tr key={run.id} className="border-b border-white/[.07] last:border-0 hover:bg-white/[.03]"><td className="px-4 py-3 font-medium text-[#f5f0e7]">{run.id}</td><td className="px-4 py-3">{runStatus(run, isDemo)}</td><td className="px-4 py-3 text-[#b9b6b1]">{formatDate(run.startedAt)}</td><td className="px-4 py-3 text-[#b9b6b1]">{formatDate(run.endedAt)}</td><td className="px-4 py-3">{run.jobCount}</td><td className="px-4 py-3 text-[#b9b6b1]"><span className="block">ETL: {etlLabel(run, isDemo)}</span><span className="block">Gateway: {gatewayLabel(run, isDemo)}</span>{run.verification?.inconsistent && <span className="block text-[#ffb03f]">Evidências divergentes</span>}</td><td className="px-4 py-3"><Link href={`/pipelines/runs/${encodeURIComponent(run.id)}?tenantId=${encodeURIComponent(tenant.id)}`} className="inline-flex items-center gap-1 font-medium text-[#ffb03f] hover:underline">Abrir <ArrowRight className="size-3.5" /></Link></td></tr>)}</tbody></table></section>}
-      {!isDemo && tenant && !error && !loading && <div className="flex items-center justify-between gap-3 text-xs text-[#b9b6b1]"><span>Página {pageIndex + 1} · até 20 execuções por página</span><div className="flex gap-2"><button type="button" disabled={pageIndex === 0} onClick={() => { setPage(null); setHistoryLoading(true); setPageIndex((index) => index - 1); }} className="inline-flex items-center gap-1 rounded-lg border border-white/15 px-3 py-2 disabled:opacity-40"><ChevronLeft className="size-3.5" />Anterior</button><button type="button" disabled={!page?.nextCursor} onClick={() => { if (!page?.nextCursor) return; setCursors((current) => [...current.slice(0, pageIndex + 1), page.nextCursor]); setPage(null); setHistoryLoading(true); setPageIndex((index) => index + 1); }} className="inline-flex items-center gap-1 rounded-lg border border-white/15 px-3 py-2 disabled:opacity-40">Próxima<ChevronRight className="size-3.5" /></button></div></div>}
+      {!isDemo && !isDraftOnly && tenant && !error && !loading && <div className="flex items-center justify-between gap-3 text-xs text-[#b9b6b1]"><span>Página {pageIndex + 1} · até 20 execuções por página</span><div className="flex gap-2"><button type="button" disabled={pageIndex === 0} onClick={() => { setPage(null); setHistoryLoading(true); setPageIndex((index) => index - 1); }} className="inline-flex items-center gap-1 rounded-lg border border-white/15 px-3 py-2 disabled:opacity-40"><ChevronLeft className="size-3.5" />Anterior</button><button type="button" disabled={!page?.nextCursor} onClick={() => { if (!page?.nextCursor) return; setCursors((current) => [...current.slice(0, pageIndex + 1), page.nextCursor]); setPage(null); setHistoryLoading(true); setPageIndex((index) => index + 1); }} className="inline-flex items-center gap-1 rounded-lg border border-white/15 px-3 py-2 disabled:opacity-40">Próxima<ChevronRight className="size-3.5" /></button></div></div>}
     </div>
   </main>;
 }

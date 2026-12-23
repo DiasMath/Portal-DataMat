@@ -19,7 +19,9 @@ const auth = getAuth(app);
 const base = "http://localhost:3499";
 const tenantId = "DEMO_ISOLADA";
 const flowId = "flow-demo-http";
-const flowRef = db.collection("pipelineFlowDrafts").doc(tenantId).collection("flows").doc(flowId);
+const flowRoot = db.collection("pipelineFlowDrafts").doc(tenantId);
+const flowsRef = flowRoot.collection("flows");
+const flowRef = flowsRef.doc(flowId);
 const runsRef = db.collection("pipelineDemoRuns").doc(tenantId).collection("runs");
 const email = `pipeline-demo-${Date.now()}@example.test`;
 const password = "synthetic-test-only-123456";
@@ -80,6 +82,11 @@ try {
   const reopened = await api(`/api/pipelines/flows/${flowId}?tenantId=${tenantId}`, { cookie });
   assert.equal(reopened.status, 200);
   assert.deepEqual(reopened.data.flow.nodes.find((node) => node.id === "job").position, { x: 240, y: 35 });
+  const flowUrl = `/api/pipelines/flows/${flowId}?tenantId=${tenantId}`;
+  assert.equal((await api(flowUrl, { method: "PUT", cookie, origin: base, body: moved })).status, 428);
+  assert.equal((await api(flowUrl, { method: "PUT", cookie, origin: base, ifMatch: '"rev-1"', body: moved })).status, 409);
+  assert.equal((await api(flowUrl, { method: "PUT", cookie, origin: "https://other.example", ifMatch: '"rev-2"', body: moved })).status, 403);
+  assert.equal((await flowRef.get()).get("revision"), 2);
   const body = { tenantId, flowId, scenario: "success" };
   const key = "babb1000-7c0a-4c0a-8c0a-123456789abc";
   assert.equal((await api("/api/pipelines/demo/runs", { method: "POST", cookie, origin: "https://other.example", key, body })).status, 403);
@@ -124,15 +131,32 @@ try {
   const pruned = await api("/api/pipelines/demo/runs", { method: "POST", cookie, origin: base, key: "babb1002-7c0a-4c0a-8c0a-123456789abc", body });
   assert.equal(pruned.status, 201);
   assert.equal((await runsRef.get()).size, 200);
+  const flowBatch = db.batch();
+  for (let index = 0; index < 48; index++) {
+    const id = `flow-quota-${index}`;
+    flowBatch.set(flowsRef.doc(id), { ...input, id, revision: 1, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+  }
+  await flowBatch.commit();
+  const attempts = await Promise.all([
+    api("/api/pipelines/flows", { method: "POST", cookie, origin: base, body: input }),
+    api("/api/pipelines/flows", { method: "POST", cookie, origin: base, body: input }),
+  ]);
+  assert.deepEqual(attempts.map((result) => result.status).sort(), [201, 409], JSON.stringify(attempts.map((result) => result.data)));
+  assert.equal((await flowsRef.get()).size, 50);
+  assert.equal((await api("/api/pipelines/flows", { method: "POST", cookie, origin: base, body: input })).status, 409);
   await db.collection("users").doc(uid).update({ role: "user" });
   assert.equal((await api(url, { cookie })).status, 403);
   assert.ok([401, 403].includes((await api("/api/pipelines/flows/tenants", { cookie })).status));
-  console.log("Simulação HTTP: sessão, tenant demo, origem, idempotência, histórico, retenção e revogação validados nos Emulators.");
+  assert.equal((await api(flowUrl, { cookie })).status, 403);
+  assert.equal((await api(flowUrl, { method: "PUT", cookie, origin: base, ifMatch: '"rev-2"', body: moved })).status, 403);
+  console.log("Flow e simulação HTTP: posição persistida, revisão, quota concorrente, origem, sessão, tenant demo, idempotência, histórico, retenção e revogação validados nos Emulators.");
 } finally {
   const docs = await runsRef.get();
+  const flowDocs = await flowsRef.get();
   const batch = db.batch();
   docs.docs.forEach((doc) => batch.delete(doc.ref));
-  batch.delete(flowRef);
+  flowDocs.docs.forEach((doc) => batch.delete(doc.ref));
+  batch.delete(flowRoot);
   if (uid) batch.delete(db.collection("users").doc(uid));
   await batch.commit();
   if (uid) await auth.deleteUser(uid).catch(() => {});

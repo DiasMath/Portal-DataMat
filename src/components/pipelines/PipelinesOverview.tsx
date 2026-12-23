@@ -47,6 +47,7 @@ export function PipelinesOverview() {
   }, [reloadToken]);
 
   const tenant = data?.tenants.find((item) => item.id === selectedTenantId) ?? data?.tenants[0];
+  const isDemo = tenant?.agentStatus === "simulated";
   const run = tenant?.lastRun;
   const ambiguousNotice = ambiguousRunNotice(tenant?.ambiguousRunCount);
   const jobs = run?.jobs ?? [];
@@ -61,11 +62,13 @@ export function PipelinesOverview() {
   };
   const modeLabel = !data
     ? "Carregando"
-    : data.mode === "live"
+    : isDemo
+    ? "Dados de exemplo"
+    : tenant?.monitoringEnabled === false
+    ? "Ponte não habilitada"
+    : tenant?.agentStatus === "online"
     ? "Ponte ativa"
-    : data.mode === "unavailable"
-      ? "Ponte sem atualização"
-      : "Dados de exemplo";
+    : "Ponte sem atualização";
 
   return (
     <main className="brand-page min-h-[calc(100vh-4rem)] px-4 pb-10 pt-4 md:px-6 md:pt-5">
@@ -76,7 +79,7 @@ export function PipelinesOverview() {
             <div className="mt-1 flex flex-wrap items-center gap-3">
               <h1 className="text-2xl font-semibold tracking-tight text-[#f5f0e7]">Pipelines</h1>
               <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[.04] px-2.5 py-1 text-xs text-[#d2cec7]">
-                <span className={"size-2 rounded-full " + (data?.mode === "live" ? "bg-[#7dcc9b]" : data?.mode === "unavailable" ? "bg-[#ff9186]" : "bg-[#ffb03f]")} aria-hidden="true" />
+                <span className={"size-2 rounded-full " + (isDemo ? "bg-[#ffb03f]" : tenant?.agentStatus === "online" ? "bg-[#7dcc9b]" : "bg-[#ff9186]")} aria-hidden="true" />
                 {modeLabel}
               </span>
             </div>
@@ -122,7 +125,7 @@ export function PipelinesOverview() {
 
         {!loading && !error && ambiguousNotice && <p role="status" className="rounded-lg border border-[#ffb03f]/20 bg-[#ffb03f]/[.04] px-3 py-2 text-xs text-[#d9c4a2]">{ambiguousNotice}</p>}
 
-        {!loading && !error && <PipelinesHealth tenantId={tenant?.id ?? null} simulated={Boolean(data?.simulated)} />}
+        {!loading && !error && <PipelinesHealth tenantId={tenant?.id ?? null} simulated={isDemo} />}
 
         <div className="min-w-0 space-y-4">
             {!loading && !error && tenant?.agentStatus === "offline" && (
@@ -146,7 +149,7 @@ export function PipelinesOverview() {
             ) : !tenant || !run ? (
               <div className="brand-admin-panel p-6">
                 <h2 className="text-lg font-semibold text-[#f5f0e7]">Nenhuma execução disponível</h2>
-                <p className="mt-2 text-sm text-[#b9b6b1]">{data?.simulated ? "Não há execução de exemplo para mostrar." : ambiguousNotice ? "Nenhuma execução com início confiável foi adicionada ao histórico deste cliente." : "A ponte ainda não enviou uma execução observada para este cliente."}</p>
+                <p className="mt-2 text-sm text-[#b9b6b1]">{isDemo ? "Não há execução de exemplo para mostrar." : ambiguousNotice ? "Nenhuma execução com início confiável foi adicionada ao histórico deste cliente." : "A ponte ainda não enviou uma execução observada para este cliente."}</p>
               </div>
             ) : (
               <>
@@ -158,11 +161,11 @@ export function PipelinesOverview() {
                         <h2 id="pipeline-last-run" className="truncate text-base font-semibold text-[#f5f0e7]" title={run.id}>{run.id}</h2>
                         <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 px-2 py-0.5 text-xs text-[#d2cec7]">
                           <span className={"size-1.5 rounded-full " + stateTone(run.verification?.etl.status === "success" ? "success" : run.verification?.etl.status === "failed" || run.status === "failed" ? "failed" : "unknown")} aria-hidden="true" />
-                          {runStatusLabel(run, data?.simulated)}
+                          {runStatusLabel(run, isDemo)}
                         </span>
                       </div>
-                      <p className="mt-1 text-xs text-[#b9b6b1]">Início {formatDate(run.startedAt)} · {data?.simulated ? "dados de exemplo" : "snapshot observado"}</p>
-                      <p className="mt-1 text-xs text-[#b9b6b1]">ETL: {etlLabel(run, data?.simulated)} · Gateway: {gatewayLabel(run, data?.simulated)}</p>
+                      <p className="mt-1 text-xs text-[#b9b6b1]">Início {formatDate(run.startedAt)} · {isDemo ? "dados de exemplo" : "snapshot observado"}</p>
+                      <p className="mt-1 text-xs text-[#b9b6b1]">ETL: {etlLabel(run, isDemo)} · Gateway: {gatewayLabel(run, isDemo)}</p>
                       {run.verification?.inconsistent && <p className="mt-1 text-xs text-[#ffb03f]">Evidências divergentes entre log e banco; revisar execução.</p>}
                     </div>
                     <Link href={`/pipelines/runs/${encodeURIComponent(run.id)}?tenantId=${encodeURIComponent(tenant.id)}`} className="inline-flex items-center gap-2 rounded-lg border border-[#ffb03f]/40 px-3 py-2 text-sm text-[#ffb03f] transition hover:bg-[#ffb03f]/10">Abrir execução<ArrowRight className="size-4" aria-hidden="true" /></Link>

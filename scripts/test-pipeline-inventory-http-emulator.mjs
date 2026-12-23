@@ -100,6 +100,9 @@ try {
     const overview = await call("/api/pipelines/overview");
     assert.equal(overview.status, 200);
     assert.equal(overview.data.tenants[0].lastRun, null);
+    const draftOnly = overview.data.tenants.find((tenant) => tenant.id === "DRAFT_ONLY");
+    assert.equal(draftOnly?.agentStatus, "offline");
+    assert.equal(draftOnly?.monitoringEnabled, false);
     assert.equal(JSON.stringify(overview.data).includes("Nome externo sensível"), false);
     const mismatchedHealth = await call(healthPath);
     assert.equal(mismatchedHealth.data.heartbeat.state, "missing");

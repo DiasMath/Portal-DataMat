@@ -1,6 +1,7 @@
 export const FLOW_DRAFT_MAX_NODES = 100;
 export const FLOW_DRAFT_MAX_EDGES = 200;
 export const FLOW_DRAFT_MAX_MAPPINGS = 80;
+export const FLOW_DRAFT_MAX_FLOWS = 50;
 
 export type FlowNodeKind = "schedule" | "source" | "job" | "mapping" | "stg" | "dw" | "gateway" | "alert";
 export type FlowDraftNode = {
