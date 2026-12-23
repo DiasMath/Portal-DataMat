@@ -46,6 +46,8 @@ test("tabela STG observada informa só a existência recente e não valida a car
   const schema = { schemaVersion: 1, source: "mysql_information_schema_readonly", tenantId, capturedAt, tables: [table] };
   const current = validateConfigDrafts(tenantId, [source, mapping, job], [], inventory, schema, now);
   assert.deepEqual(current.items.find((item) => item.id === "j1").stgTableObserved, { schema: "stg_demo", name: "stg_pedidos", capturedAt });
+  assert.deepEqual(current.items.find((item) => item.id === "m1").stgColumnsObserved, { schema: "stg_demo", table: "stg_pedidos", capturedAt, matched: 1, missing: 0, total: 1 });
+  assert.equal(current.items.find((item) => item.id === "m1").databaseVerified, false);
   assert.equal(current.items.find((item) => item.id === "j1").status, "unverified_database");
   assert.equal(current.items.find((item) => item.id === "j1").databaseVerified, false);
   const old = validateConfigDrafts(tenantId, [job], [], inventory, schema, now + 25 * 60 * 60 * 1000);
@@ -56,4 +58,28 @@ test("tabela STG observada informa só a existência recente e não valida a car
   assert.equal(ambiguous.items[0].stgTableObserved, undefined);
   const differentCase = validateConfigDrafts(tenantId, [{ ...job, config: { ...job.config, stgTable: "STG_PEDIDOS" } }], [], inventory, schema, now);
   assert.equal(differentCase.items[0].stgTableObserved, undefined);
+});
+
+test("mapping avisa campo de destino ausente apenas quando a tabela STG é inequívoca e recente", () => {
+  const capturedAt = "2030-01-02T11:00:00.000Z";
+  const now = Date.parse("2030-01-02T12:00:00.000Z");
+  const table = { schema: "stg_demo", name: "stg_pedidos", columns: [{ name: "pedido_id", type: "bigint", nullable: false, ordinal: 1 }] };
+  const schema = { schemaVersion: 1, source: "mysql_information_schema_readonly", tenantId, capturedAt, tables: [table] };
+  const changed = { ...mapping, config: { fields: [{ source: "id", target: "id_inexistente" }] } };
+  const current = validateConfigDrafts(tenantId, [source, changed, job], [], null, schema, now).items.find((item) => item.id === "m1");
+  assert.deepEqual(current.stgColumnsObserved, { schema: "stg_demo", table: "stg_pedidos", capturedAt, matched: 0, missing: 1, total: 1 });
+  assert.deepEqual(current.issues.map((entry) => entry.code), ["mapping_targets_not_in_stg"]);
+  assert.equal(current.status, "unverified_database");
+  assert.equal(current.databaseVerified, false);
+  const stale = validateConfigDrafts(tenantId, [source, changed, job], [], null, schema, now + 25 * 60 * 60 * 1000).items.find((item) => item.id === "m1");
+  assert.equal(stale.stgColumnsObserved, undefined);
+  assert.deepEqual(stale.issues, []);
+  const ambiguous = validateConfigDrafts(tenantId, [source, changed, job], [], null, { ...schema, tables: [table, { ...table, schema: "stg_outro" }] }, now).items.find((item) => item.id === "m1");
+  assert.equal(ambiguous.stgColumnsObserved, undefined);
+  assert.deepEqual(ambiguous.issues, []);
+  const foreign = validateConfigDrafts(tenantId, [source, changed, job], [], null, { ...schema, tenantId: "OUTRO" }, now).items.find((item) => item.id === "m1");
+  assert.equal(foreign.stgColumnsObserved, undefined);
+  const secondJob = { ...job, id: "j2", name: "Pedidos 2" };
+  const shared = validateConfigDrafts(tenantId, [source, changed, job, secondJob], [], null, schema, now).items.find((item) => item.id === "m1");
+  assert.equal(shared.stgColumnsObserved, undefined);
 });

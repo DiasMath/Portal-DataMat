@@ -13,7 +13,7 @@ const tenantId = "DEMO_ISOLADA";
 const root = db.collection("pipelineConfigDrafts").doc(tenantId);
 const schemaRef = db.collection("pipelineSchemas").doc(tenantId);
 const email = `config-draft-${Date.now()}@example.test`;
-let uid = null, itemId = null, cookie = null;
+let uid = null, itemId = null, mappingId = null, cookie = null;
 const body = { tenantId, kind: "source", name: "Pedidos", config: { type: "api", connectionRef: "Conexao Demo", objectRef: "Pedidos" } };
 
 async function call(path, { method = "GET", body: data, headers = {} } = {}) {
@@ -74,6 +74,16 @@ try {
   assert.deepEqual(observedJob.stgTableObserved, { schema: "stg_demo", name: "stg_orfa", capturedAt });
   assert.equal(observedJob.databaseVerified, false);
   assert.equal(observedJob.status, "missing_reference");
+  const mappingBody = { tenantId, kind: "mapping", name: "Inexistente", config: { fields: [{ source: "id", target: "id_ausente" }] } };
+  const createdMapping = await call(collection, { method: "POST", body: mappingBody, headers: { Origin: base, "Sec-Fetch-Site": "same-origin" } });
+  assert.equal(createdMapping.status, 201);
+  mappingId = createdMapping.data.item.id;
+  const observedMapping = (await call(validationPath)).data.items.find((item) => item.id === mappingId);
+  assert.deepEqual(observedMapping.stgColumnsObserved, { schema: "stg_demo", table: "stg_orfa", capturedAt, matched: 0, missing: 1, total: 1 });
+  assert.ok(observedMapping.issues.some((entry) => entry.code === "mapping_targets_not_in_stg"));
+  assert.equal(observedMapping.databaseVerified, false);
+  assert.equal((await call(`${collection}/${mappingId}?tenantId=${tenantId}`, { method: "DELETE", headers: { Origin: base, "Sec-Fetch-Site": "same-origin", "If-Match": '"rev-1"' } })).status, 200);
+  mappingId = null;
   assert.equal((await call(`${collection}/${badJob.data.item.id}?tenantId=${tenantId}`, { method: "DELETE", headers: { Origin: base, "Sec-Fetch-Site": "same-origin", "If-Match": '"rev-1"' } })).status, 200);
   const itemRef = root.collection("items").doc(itemId);
   const stored = (await itemRef.get()).data();
@@ -93,6 +103,7 @@ try {
   console.log("Config drafts HTTP: auth, tenant, origem, CRUD, ETag, conflito e revogação validados nos Emulators.");
 } finally {
   await schemaRef.delete();
+  if (mappingId) await root.collection("items").doc(mappingId).delete();
   if (itemId) await root.collection("items").doc(itemId).delete();
   await root.delete();
   if (uid) {

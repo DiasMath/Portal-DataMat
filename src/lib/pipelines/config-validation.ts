@@ -5,8 +5,8 @@ import { projectConfigReview, type ConfigReview } from "./config-review";
 import { schemaStatus, type PipelineSchemaInventory } from "./schema-inventory";
 
 export type ValidationStatus = "valid_draft" | "unverified_database" | "missing_reference" | "invalid_draft";
-export type ValidationIssueCode = "duplicate_name" | "source_ref_missing" | "mapping_ref_missing" | "table_mismatch" | "mapping_fields_mismatch" | "flow_invalid";
-export type ValidationItem = { id: string; kind: ConfigDraftKind | "flow"; name: string; status: ValidationStatus; databaseVerified: false; stgTableObserved?: { schema: string; name: string; capturedAt: string }; issues: Array<{ code: ValidationIssueCode; message: string }>; review?: ConfigReview };
+export type ValidationIssueCode = "duplicate_name" | "source_ref_missing" | "mapping_ref_missing" | "table_mismatch" | "mapping_fields_mismatch" | "mapping_targets_not_in_stg" | "flow_invalid";
+export type ValidationItem = { id: string; kind: ConfigDraftKind | "flow"; name: string; status: ValidationStatus; databaseVerified: false; stgTableObserved?: { schema: string; name: string; capturedAt: string }; stgColumnsObserved?: { schema: string; table: string; capturedAt: string; matched: number; missing: number; total: number }; issues: Array<{ code: ValidationIssueCode; message: string }>; review?: ConfigReview };
 export type ValidationView = { tenantId: string; summary: { validDraft: number; unverifiedDatabase: number; missingReference: number; invalidDraft: number; needsRuntimeReview: number; runtimeIssues: number }; items: ValidationItem[] };
 export type FlowCandidate = { id: string; tenantId: string; name: string; nodes: unknown; edges: unknown };
 
@@ -18,6 +18,7 @@ function issue(code: ValidationIssueCode): ValidationItem["issues"][number] {
     mapping_ref_missing: "O mapping referenciado pelo job não foi encontrado nos rascunhos ou inventário.",
     table_mismatch: "A tabela STG do rascunho difere do inventário observado; confirme antes de usar.",
     mapping_fields_mismatch: "Os campos de destino diferem do inventário observado; confirme antes de usar.",
+    mapping_targets_not_in_stg: "Alguns campos de destino não aparecem na estrutura STG observada; confira a tabela antes de usar.",
     flow_invalid: "O grafo salvo não passou na validação de etapas e ligações.",
   };
   return { code, message: messages[code] };
@@ -34,6 +35,12 @@ export function validateConfigDrafts(tenantId: string, drafts: ConfigDraft[], fl
   const observedSchema = schema?.tenantId === tenantId && schemaStatus(schema.capturedAt, now) === "available" ? schema : null;
   const sourceNames = countByName(scoped.filter((item) => item.kind === "source"));
   const mappingNames = countByName(scoped.filter((item) => item.kind === "mapping"));
+  const jobsByMapping = new Map<string, ConfigDraft[]>();
+  for (const draft of scoped) {
+    if (draft.kind !== "job") continue;
+    const mappingRef = key(String(draft.config.mappingRef ?? ""));
+    jobsByMapping.set(mappingRef, [...(jobsByMapping.get(mappingRef) ?? []), draft]);
+  }
   const inventoryMappings = countByName(observed?.mappings ?? []);
   const inventoryJobs = countByName(observed?.jobs ?? []);
   const namesByKind = new Map<ConfigDraftKind, Map<string, number>>();
@@ -41,6 +48,7 @@ export function validateConfigDrafts(tenantId: string, drafts: ConfigDraft[], fl
   const items: ValidationItem[] = scoped.map((draft) => {
     const issues: ValidationItem["issues"] = [];
     let stgTableObserved: ValidationItem["stgTableObserved"];
+    let stgColumnsObserved: ValidationItem["stgColumnsObserved"];
     if ((namesByKind.get(draft.kind)?.get(key(draft.name)) ?? 0) > 1) issues.push(issue("duplicate_name"));
     if (draft.kind === "job") {
       const sourceRef = String(draft.config.sourceRef ?? "");
@@ -66,10 +74,28 @@ export function validateConfigDrafts(tenantId: string, drafts: ConfigDraft[], fl
         if (JSON.stringify(targets) !== JSON.stringify(observedTargets)) issues.push(issue("mapping_fields_mismatch"));
       }
     }
+    if (draft.kind === "mapping" && observedSchema && mappingNames.get(key(draft.name)) === 1) {
+      const relatedJobs = jobsByMapping.get(key(draft.name)) ?? [];
+      if (relatedJobs.length === 1) {
+        const tableRef = String(relatedJobs[0].config.stgTable ?? "").trim();
+        const matches = observedSchema.tables.filter((table) => tableRef === table.name || tableRef === `${table.schema}.${table.name}`);
+        const fields = draft.config.fields;
+        if (matches.length === 1 && Array.isArray(fields)) {
+          const table = matches[0];
+          const columnNames = new Set(table.columns.map((column) => column.name));
+          const targets = fields.map((field) => (field as { target?: unknown }).target).filter((target): target is string => typeof target === "string");
+          if (targets.length === fields.length) {
+            const matched = targets.filter((target) => columnNames.has(target)).length;
+            stgColumnsObserved = { schema: table.schema, table: table.name, capturedAt: observedSchema.capturedAt, matched, missing: targets.length - matched, total: targets.length };
+            if (stgColumnsObserved.missing > 0) issues.push(issue("mapping_targets_not_in_stg"));
+          }
+        }
+      }
+    }
     const status: ValidationStatus = issues.some((entry) => entry.code === "duplicate_name") ? "invalid_draft"
       : issues.some((entry) => entry.code.endsWith("_missing")) ? "missing_reference"
       : draft.kind === "tenant" || draft.kind === "mapping" && issues.length === 0 ? "valid_draft" : "unverified_database";
-    return { id: draft.id, kind: draft.kind, name: draft.name, status, databaseVerified: false, ...(stgTableObserved ? { stgTableObserved } : {}), issues, review: projectConfigReview(draft) };
+    return { id: draft.id, kind: draft.kind, name: draft.name, status, databaseVerified: false, ...(stgTableObserved ? { stgTableObserved } : {}), ...(stgColumnsObserved ? { stgColumnsObserved } : {}), issues, review: projectConfigReview(draft) };
   });
   for (const flow of flows) {
     if (flow.tenantId !== tenantId) continue;
