@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { validateMasterAdmin } from "@/lib/auth-helpers";
 import { adminDb } from "@/lib/firebase-admin";
-import { parseHistoryCursor, parseHistoryTenant } from "@/lib/pipelines/run-history";
+import { isQuarantinedHistory, parseHistoryCursor, parseHistoryTenant } from "@/lib/pipelines/run-history";
 import type { PipelineRun } from "@/lib/pipelines/types";
 
 export const runtime = "nodejs";
@@ -24,6 +24,7 @@ export async function GET(request: NextRequest, context: Context) {
   try {
     const doc = await adminDb.collection("pipelineAgentSnapshots").doc(tenantId).collection("runs").doc(runId).get();
     if (!doc.exists) return NextResponse.json({ error: "Run não encontrada." }, { status: 404, headers: noStore });
+    if (isQuarantinedHistory(doc.data())) return NextResponse.json({ error: "Run com início ambíguo; consulte o log de origem." }, { status: 409, headers: noStore });
     const run = doc.data()?.run as PipelineRun | undefined;
     if (!run || run.id !== runId || run.tenantId !== tenantId) throw new Error("Histórico inválido");
     return NextResponse.json({ run }, { headers: noStore });

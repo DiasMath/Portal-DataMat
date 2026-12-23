@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Clock3, FlaskConical, RefreshCcw } from "lucide-react";
 import { JobTimeline } from "./JobTimeline";
-import { ambiguousRunNotice, formatDate, formatDuration, statusLabel, type OverviewView } from "./model";
+import { ambiguousRunNotice, etlLabel, formatDate, formatDuration, gatewayLabel, runStatusLabel, statusLabel, type OverviewView } from "./model";
 
 function stateTone(status: string) {
   if (status === "success" || status === "online") return "bg-[#7dcc9b]";
@@ -153,11 +153,13 @@ export function PipelinesOverview() {
                       <div className="mt-1 flex flex-wrap items-center gap-2">
                         <h2 id="pipeline-last-run" className="truncate text-base font-semibold text-[#f5f0e7]" title={run.id}>{run.id}</h2>
                         <span className="inline-flex items-center gap-1.5 rounded-full border border-white/10 px-2 py-0.5 text-xs text-[#d2cec7]">
-                          <span className={"size-1.5 rounded-full " + stateTone(run.status)} aria-hidden="true" />
-                          {statusLabel(run.status)}
+                          <span className={"size-1.5 rounded-full " + stateTone(run.verification?.etl.status === "success" ? "success" : run.verification?.etl.status === "failed" || run.status === "failed" ? "failed" : "unknown")} aria-hidden="true" />
+                          {runStatusLabel(run, data?.simulated)}
                         </span>
                       </div>
                       <p className="mt-1 text-xs text-[#b9b6b1]">Início {formatDate(run.startedAt)} · {data?.simulated ? "dados de exemplo" : "snapshot observado"}</p>
+                      <p className="mt-1 text-xs text-[#b9b6b1]">ETL: {etlLabel(run, data?.simulated)} · Gateway: {gatewayLabel(run, data?.simulated)}</p>
+                      {run.verification?.inconsistent && <p className="mt-1 text-xs text-[#ffb03f]">Evidências divergentes entre log e banco; revisar execução.</p>}
                     </div>
                     <Link href={`/pipelines/runs/${encodeURIComponent(run.id)}?tenantId=${encodeURIComponent(tenant.id)}`} className="inline-flex items-center gap-2 rounded-lg border border-[#ffb03f]/40 px-3 py-2 text-sm text-[#ffb03f] transition hover:bg-[#ffb03f]/10">Abrir execução<ArrowRight className="size-4" aria-hidden="true" /></Link>
                   </div>

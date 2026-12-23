@@ -31,6 +31,20 @@ export interface PipelineRun {
   endedAt: string | null;
   jobs: JobTiming[];
   evidence?: "log_observed" | "ambiguous";
+  verification?: PipelineRunVerification;
+}
+
+export interface PipelineRunVerification {
+  source: "execution_logger_readonly";
+  executionId: number;
+  timeZone: string;
+  windowSeconds: 180;
+  dbStartedAt: string;
+  dbFinishedAt: string | null;
+  etl: { status: "success" | "failed" | "partial" | "unknown"; evidence: "execution_logger" | "execution_not_terminal" | "terminal_status_without_valid_end" };
+  gateway: { status: "success" | "failed" | "not_configured" | "unknown"; evidence: "execution_logger" | "gateway_not_confirmed" };
+  inconsistent: boolean;
+  verifiedAt: string;
 }
 
 export interface PipelineTenantOverview {

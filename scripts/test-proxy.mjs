@@ -44,6 +44,9 @@ assert.equal(pipelineFlowWrite.status, 403);
 const pipelineAgent = proxy(request("/api/pipelines/agent/snapshot", { method: "POST" }));
 assert.equal(pipelineAgent.status, 200);
 assert.equal(pipelineAgent.headers.get("x-middleware-next"), "1");
+assert.equal(proxy(request("/api/pipelines/agent/reconciliation?tenantId=DEMO_ISOLADA", { method: "POST" })).status, 200);
+assert.equal(proxy(request("/api/pipelines/agent/reconciliation/extra", { method: "POST" })).status, 401);
+assert.equal(proxy(request("/api/pipelines/agent/reconciliation", { method: "POST", headers: { origin: "https://evil.example" } })).status, 403);
 
 const queuePoll = proxy(request("/api/pipelines/agent/commands?tenantId=DEMO_ISOLADA"));
 assert.equal(queuePoll.status, 200);

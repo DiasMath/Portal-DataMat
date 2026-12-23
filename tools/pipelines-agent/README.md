@@ -11,7 +11,7 @@ Este diretório fica no repositório do Portal e é externo a D:\DATAMAT\_PY. O 
 
 Para testar envio contra um Portal local, use `--send --allow-local-http` somente com `PIPELINE_AGENT_URL=http://127.0.0.1:<porta>/api/pipelines/agent/snapshot`. A exceção HTTP aceita apenas loopback e exige a opção explícita; destinos externos continuam exigindo HTTPS.
 
-observer.py é uma execução única. Por padrão ele apenas grava snapshot.json fora de _PY, de forma atômica. Para enviar ao Portal, configurar PIPELINE_AGENT_URL com URL HTTPS terminada em /api/pipelines/agent/snapshot e PIPELINE_AGENT_KEY com segredo de pelo menos 32 caracteres nas variáveis de ambiente locais; executar a mesma CLI com --send. O endpoint do Portal também precisa ter PIPELINE_AGENT_KEY e PIPELINE_AGENT_TENANTS. O segredo não é parâmetro de CLI, não aparece no console e não deve ser guardado no repositório. Não há daemon ou tarefa periódica nesta etapa. Quando autorizado, o observador poderá ser invocado em intervalo controlado, por exemplo 60 segundos.
+observer.py é uma execução única. Por padrão ele apenas grava snapshot.json fora de _PY, de forma atômica. Para enviar ao Portal, configurar PIPELINE_AGENT_URL com URL HTTPS terminada em /api/pipelines/agent/snapshot e PIPELINE_AGENT_KEY com segredo de pelo menos 32 caracteres nas variáveis de ambiente locais; executar a mesma CLI com --send. O endpoint do Portal também precisa ter PIPELINE_AGENT_KEY e PIPELINE_AGENT_TENANTS. O segredo não é parâmetro de CLI, não aparece no console e não deve ser guardado no repositório. Para observação contínua existe `monitor.py`, descrito abaixo; nenhum dos dois foi instalado como serviço ou tarefa periódica na máquina da carga.
 
 Em teste local, o observador enviou o snapshot do log preexistente ao Portal em loopback. O Portal gravou 26 jobs saneados no Firestore Emulator. O mesmo teste confirmou HTTP 401 sem sessão na visão geral e HTTP 401 para chave de agente inválida. O armazenamento de produção não foi usado. O script de leitura `scripts/verify-pipeline-emulator.mjs` exige explicitamente um emulador em loopback.
 
@@ -23,11 +23,11 @@ runs[].jobs[] tem name, startedAt, finishedAt, status, durationSeconds, duration
 - log_timestamps: intervalo entre marcos de log. Esse valor não é um cronômetro próprio da etapa.
 - failure_logged: duração informada na falha final.
 
-O snapshot completo usa schemaVersion: 1. O parser reconhece início, extração, normalização, mapping, validação, carga e resultado de jobs. A função read_incremental mantém um cursor por arquivo; o chamador precisa manter a instância do parser ou persistir seu estado entre reinícios. Ela verifica identidade, hash de todo o trecho já consumido e truncamento. Se detectar substituição ou rotação, lança LogResetError **sem consumir novas linhas**. Essa leitura completa para conferir o hash é apropriada ao protótipo, mas deve ser medida antes de definir a frequência de polling em produção. O chamador deverá reconciliar os segmentos rotativos antes de reiniciar a leitura; essa orquestração ainda não está implementada. Uma nova run deixa a anterior sem resumo como unconfirmed, sem inventar horário de conclusão.
+O snapshot completo usa schemaVersion: 1. O parser reconhece início, extração, normalização, mapping, validação, carga e resultado de jobs. A função read_incremental mantém um cursor por arquivo; o chamador precisa manter a instância do parser ou persistir seu estado entre reinícios. Ela verifica identidade, hash de todo o trecho já consumido e truncamento. Se detectar substituição ou rotação, lança LogResetError **sem consumir novas linhas**. O `monitor.py` já reconcilia segmentos rotativos e persiste o cursor fora do `_PY`; uma lacuna ou truncamento sem segmento correspondente interrompe a leitura para revisão manual. A leitura completa para conferir o hash ainda precisa ser medida na máquina de operação antes de definir a frequência de polling. Uma nova run deixa a anterior sem resumo como unconfirmed, sem inventar horário de conclusão.
 
 ## Integração com o Portal
 
-Este JSON é o formato de observação do parser, **não** o modelo TypeScript de apresentação. A camada de ingestão do Portal precisa normalizá-lo antes de renderizar:
+Este JSON é o formato de observação do parser, **não** o modelo TypeScript de apresentação. A ingestão do Portal já o normaliza antes de renderizar:
 
 | Parser | Modelo de apresentação |
 | --- | --- |
@@ -38,7 +38,7 @@ Este JSON é o formato de observação do parser, **não** o modelo TypeScript d
 | startedAt/finishedAt | timestamps do modelo da UI |
 | sem IDs | IDs persistidos/atribuídos pela ingestão, nunca pela posição no array |
 
-Não ligar sample_snapshot.json diretamente à UI. O normalizador deve verificar versão do contrato, tenant, duplicação, ordem, limites de tamanho e permissão; deve preservar a origem de cada duração. Os status do parser não substituem confirmação de banco/processo.
+Não ligar sample_snapshot.json diretamente à UI. O normalizador do Portal verifica versão do contrato, tenant, limites de tamanho, estrutura e estados; a rota de ingestão valida a permissão do agente. O histórico omite runs com início duplicado e preserva a origem de cada duração. Os status do parser não substituem confirmação de banco/processo.
 
 ## Resultado medido no log atual
 
@@ -56,7 +56,7 @@ Exemplo local, somente leitura e snapshot:
 
 Para enviar ao Portal, configure `PIPELINE_AGENT_URL` e `PIPELINE_AGENT_KEY` no ambiente da máquina e acrescente `--send`. HTTP exige `--allow-local-http` e URL de loopback; outros destinos exigem HTTPS. O monitor consulta o arquivo a cada 30 segundos e envia imediatamente quando a run muda; sem mudança, envia heartbeat a cada 120 segundos para atualizar a presença da ponte. Uma falha de rede não avança o horário de último envio, então a próxima leitura tenta novamente. Os arquivos de estado e snapshot contêm nomes de jobs e métricas internas e são ignorados pelo Git. Use caminhos fora do `_PY` para ambos.
 
-O heartbeat comprova apenas que a ponte está ativa, **não** que ETL, procedures ou refresh Power BI terminaram bem. `runs[].status = observed` continua `unknown` no Portal até cruzamento com `tbInfra_LogCargaExecucao`/ExecutionLogger e resultado do refresh. O código não contém credenciais de banco para essa consulta; o contrato de reconciliação ainda precisa de uma leitura limitada por tenant, run e janela de tempo com correspondência inequívoca. Se houver divergência, mantenha `unknown` e exponha a evidência, sem assumir sucesso pelo último log ou código de saída zero.
+O heartbeat comprova apenas que a ponte está ativa, **não** que ETL, procedures ou refresh Power BI terminaram bem. `runs[].status = observed` continua `unknown` no Portal até a reconciliação separada com `tbInfra_LogCargaExecucao`/ExecutionLogger. O adaptador MySQL de leitura limitada e a rota de ingestão dessa evidência já existem, mas são opt-in; ainda não houve conexão com MySQL real nem instalação na máquina da carga. Se houver divergência, mantenha o estado sem confirmação ou sinalize a inconsistência, sem assumir sucesso pelo último log ou código de saída zero.
 
 Teste: `python -m unittest discover -s tests -v` cobre rotação atravessando arquivo, retomada por cursor persistido, heartbeat, tentativa de envio após falha e interrupção em truncamento sem segmento. Leitura real em 22/12/2026: dois segmentos, 99.928 linhas, 9,02 s para reconstrução inicial e 0,05–0,07 s por poll sem novas linhas; a run das 19h ainda aparecia em andamento no log às 21h06. Esses testes não enviaram dados a produção nem executaram carga.
 
@@ -76,17 +76,17 @@ Os testes usam somente um script falso e diretórios temporários. Cobrem idempo
 
 ## Reconciliação read-only com ExecutionLogger
 
-`reconcile.py` correlaciona a última run sanitizada do log com linhas de `tbInfra_LogCargaExecucao`. A tabela do `_PY` tem `IdLogExecucao`, `IdCliente`, `DataInicio`, `DataFim`, `StatusExecucao` e `StatusGateway`; a leitura ignora `MensagemRetorno` para não vazar texto de erro ou credenciais. O pareamento exige o mesmo tenant e início dentro de 180 segundos. Zero ou mais de uma linha candidata resulta em `unknown`; nunca escolhe uma linha por proximidade quando há ambiguidade. Horários de log e banco são locais e sem fuso explícito; timestamps com offset são recusados até haver contrato de fuso.
+`reconcile.py` correlaciona a última run sanitizada do log com linhas de `tbInfra_LogCargaExecucao`. A tabela do `_PY` tem `IdLogExecucao`, `IdCliente`, `DataInicio`, `DataFim`, `StatusExecucao` e `StatusGateway`; a leitura ignora `MensagemRetorno` para não vazar texto de erro ou credenciais. O pareamento exige o mesmo tenant e início dentro de 180 segundos. Zero ou mais de uma linha candidata resulta em `unknown`; nunca escolhe uma linha por proximidade quando há ambiguidade. Horários de log e banco são locais e sem fuso explícito; o adaptador MySQL exige fuso IANA configurado e recusa horários locais ambíguos ou inexistentes. Timestamps com offset na origem continuam fora deste contrato.
 
-O resultado separa `etl.status` (`success`, `failed`, `partial`, `unknown`) de `gateway.status` (`success`, `failed`, `not_configured`, `unknown`) e traz `executionId` somente quando a identidade é inequívoca. `RUNNING` no banco ou estado terminal sem `DataFim` não confirma sucesso. `StatusGateway=OK` é evidência distinta de `StatusExecucao=OK`; o resultado também sinaliza inconsistência se ETL falhou e gateway consta OK. A função pura `reconcile_snapshot(snapshot, rows)` aceita linhas saneadas vindas de um futuro adaptador local MySQL de consulta somente leitura.
+O resultado separa `etl.status` (`success`, `failed`, `partial`, `unknown`) de `gateway.status` (`success`, `failed`, `not_configured`, `unknown`) e traz `executionId` somente quando a identidade é inequívoca. `RUNNING` no banco ou estado terminal sem `DataFim` não confirma sucesso. `StatusGateway=OK` é evidência distinta de `StatusExecucao=OK`; o resultado também sinaliza inconsistência se ETL falhou e gateway consta OK. A função pura `reconcile_snapshot(snapshot, rows)` recebe linhas saneadas da fixture SQLite ou do adaptador MySQL opt-in descrito abaixo.
 
-A CLI atual aceita **somente fixture SQLite indicada explicitamente**; não lê configuração de banco do `_PY` e não oferece URL de produção:
+A CLI de `reconcile.py` aceita **somente fixture SQLite indicada explicitamente**; não lê configuração de banco do `_PY` nem envia essa evidência ao Portal:
 
     python reconcile.py --snapshot '.\snapshot.json' --fixture-sqlite '.\execution_fixture.sqlite' --tenant LOJAJUNTOS --out '.\reconciled.json'
 
 `observer.py` e `monitor.py` aceitam opcionalmente `--reconcile-fixture-sqlite` junto com `--reconcile-out`. Os dois argumentos devem aparecer juntos. O monitor também aceita `--once` para uma leitura única pelo Agendador. Sem fixture, continuam log-only; mesmo com fixture, `--send` transmite apenas o snapshot de log normalizado, nunca o resultado de teste do SQLite. A reconciliação de teste fica em arquivo separado com `source: "sqlite_fixture"`.
 
-Contrato de saída para uma futura API TypeScript (nenhuma rota de produção o ingere hoje):
+Exemplo do contrato de saída da fixture; a rota TypeScript aceita apenas a fonte MySQL autenticada, nunca `sqlite_fixture`:
 
 ```json
 {
@@ -105,9 +105,27 @@ Contrato de saída para uma futura API TypeScript (nenhuma rota de produção o 
 }
 ```
 
-`source: "sqlite_fixture"` jamais deve atualizar status real no Portal. O adaptador MySQL futuro, com usuário somente leitura e identidade autenticada do agente, poderá emitir uma fonte distinta (`execution_logger_readonly`) após validar fuso, tenant e `IdLogExecucao`. `match: "unknown"` devolve `executionId: null`, motivo e estados `unknown`, sem escolher entre candidatos ambíguos.
+`source: "sqlite_fixture"` jamais atualiza status real no Portal. O adaptador MySQL opt-in emite `execution_logger_readonly` após validar fuso, tenant e `IdLogExecucao`; o envio usa chave própria do tenant e requer `match: "matched"`. `match: "unknown"` devolve `executionId: null`, motivo e estados `unknown`, sem escolher entre candidatos ambíguos, e não é enviado à rota.
 
 O adaptador SQLite abre a fixture em `mode=ro`, seleciona apenas seis colunas necessárias e limita candidatos. O JSON de saída é atômico e deve ficar fora do `_PY`. Testes por fixture cobrem sucesso, parcial, andamento, ausência de fim, ambiguidade, tenant alheio, janela de tempo, fuso, ETL OK com gateway ERROR e as CLIs integradas sem texto sensível. A integração real ainda exige conta de banco somente leitura, localização da tabela por tenant, fuso definido e teste de correspondência com execuções manuais/automáticas antes de alterar o status no Portal.
+
+### Adaptador MySQL opt-in
+
+`mysql_reconcile.py` prepara a leitura real sem abrir conexão no import ou por padrão. A CLI exige `--connect`, snapshot e tenant explícitos, zona IANA declarada e as variáveis `PIPELINE_RO_MYSQL_HOST`, `PIPELINE_RO_MYSQL_PORT`, `PIPELINE_RO_MYSQL_DATABASE`, `PIPELINE_RO_MYSQL_USER`, `PIPELINE_RO_MYSQL_PASSWORD` (opcionalmente `PIPELINE_RO_MYSQL_SSL_CA`). Use uma conta MySQL **exclusiva, com somente SELECT** na tabela de execução e sem permissão de escrita. Não reutilize a conta do ETL. Para host remoto, o driver exige verificação TLS de certificado e identidade; loopback é aceito sem TLS para teste local. Instale `PyMySQL==1.1.1` no ambiente do agente quando for validar a conexão.
+
+A consulta fixa seleciona apenas `IdLogExecucao`, `IdCliente`, `DataInicio`, `DataFim`, `StatusExecucao` e `StatusGateway`, filtrando tenant e início em ±180 segundos com parâmetros, limite 21, transação `READ ONLY`, rollback e fechamento. O nome do banco admite só identificador SQL simples; nome da tabela e colunas não são configuráveis. Mais de 20 candidatos, horário inválido, origem duplicada ou pareamento ambíguo falham sem confirmar sucesso. Não lê `MensagemRetorno`, arquivos de configuração do `_PY` nem o conteúdo dos jobs.
+
+Como `DataInicio`/`DataFim` e o log não guardam offset, a zona IANA precisa corresponder ao horário local usado pelas duas fontes. O adaptador verifica ida e volta por UTC nos dois valores possíveis de `fold`: horas inexistentes na entrada do horário de verão e horas repetidas na saída resultam em `unknown`, sem confirmação de ETL ou gateway. Essa checagem vale para o início da run e os horários da linha MySQL pareada.
+
+Exemplo para **validação futura**, após criar a conta de leitura e conferir que log e banco usam o mesmo horário local (não executar sem essa preparação):
+
+    python mysql_reconcile.py --connect --snapshot C:\temp\snapshot.json --tenant LOJAJUNTOS --time-zone America/Sao_Paulo --out C:\temp\reconciled.json
+
+O resultado real usa `source: "execution_logger_readonly"`, `timeZone` e `windowSeconds`. A fonte `sqlite_fixture` permanece exclusivamente de teste; nenhum resultado é enviado ao Portal automaticamente. O backend aceita somente `match: "matched"` com `executionId` inequívoco e vincula ao run de mesmo tenant/início. Compare manualmente execuções noturnas e manuais antes de habilitar ingestão automática. Os testes do adaptador usam driver falso e nunca abrem MySQL.
+
+O adaptador usa somente a tabela padrão `tbInfra_LogCargaExecucao` no banco DW informado. O `_PY` permite sobrescrever o nome da tabela via `ETL_EXECUTION_LOG_TABLE`; essa variante ainda não é suportada aqui e deve ser conferida antes de conectar.
+
+Para enviar um resultado **já pareado** ao Portal, acrescente `--send --endpoint https://<portal>/api/pipelines/agent/reconciliation` e configure `PIPELINE_RECONCILE_AGENT_KEY` no ambiente da máquina, com a chave dedicada àquele tenant. O Portal requer allowlist de tenant, chave própria e o mesmo fuso em `PIPELINE_RECONCILE_TIMEZONES`. O envio é opt-in, só para `source: execution_logger_readonly` e `match: matched`; `sqlite_fixture` e `unknown` são recusados antes da rede. HTTP exige `--allow-local-http` e loopback explícito; redirecionamentos são bloqueados. A resposta HTTP não é registrada, e a chave não aparece na CLI ou no arquivo de resultado. Se o envio falhar, o resultado saneado já foi salvo em `--out` para revisão local; não há retry automático nesta etapa.
 
 ## Ponte sintética de comandos
 

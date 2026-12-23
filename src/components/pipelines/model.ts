@@ -5,9 +5,39 @@ export type RunView = PipelineRun;
 export type OverviewView = PipelineOverviewResponse;
 export type DemoFlowView = DemoFlowResponse;
 
+export function etlLabel(run: Pick<PipelineRun, "status" | "verification">, simulated = false): string {
+  if (simulated) return "Exemplo";
+  switch (run.verification?.etl.status) {
+    case "success": return "Concluído · confirmado no banco";
+    case "failed": return "Falhou · confirmado no banco";
+    case "partial": return "Parcial · confirmado no banco";
+    default: return run.status === "running" ? "Em andamento · observado no log" : "Não confirmado · observado no log";
+  }
+}
+
+export function gatewayLabel(run: Pick<PipelineRun, "status" | "verification">, simulated = false): string {
+  if (simulated) return "Exemplo";
+  switch (run.verification?.gateway.status) {
+    case "success": return "Concluído · confirmado no banco";
+    case "failed": return "Falhou · confirmado no banco";
+    case "not_configured": return "Não configurado";
+    default: return "Não confirmado";
+  }
+}
+
+export function runStatusLabel(run: Pick<PipelineRun, "status" | "verification">, simulated = false): string {
+  if (simulated) return statusLabel(run.status);
+  if (run.verification?.etl.status === "success") return "ETL concluído · confirmado";
+  if (run.verification?.etl.status === "failed") return "Falha de ETL confirmada";
+  if (run.verification?.etl.status === "partial") return "ETL parcial";
+  if (run.status === "failed") return "Falha observada no log";
+  if (run.status === "running") return "Em execução · log";
+  return "Não confirmado";
+}
+
 export function ambiguousRunNotice(count?: number): string | null {
   if (!count || count < 1) return null;
-  return `${count} ${count === 1 ? "execução com início ambíguo omitida" : "execuções com inícios ambíguos omitidas"} do histórico; consulte os logs de origem.`;
+  return `${count} ${count === 1 ? "início ambíguo" : "inícios ambíguos"}; as execuções correspondentes foram omitidas do histórico. Consulte os logs de origem.`;
 }
 
 export function formatDate(value?: string | null): string {

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Clock3, Database, FlaskConical } from "lucide-react";
 import { JobTimeline } from "./JobTimeline";
-import { formatDate, formatDuration, statusLabel, type JobTimingView, type OverviewView, type RunView } from "./model";
+import { etlLabel, formatDate, formatDuration, gatewayLabel, runStatusLabel, statusLabel, type JobTimingView, type OverviewView, type RunView } from "./model";
 
 const stages = [
   { key: "extraction", label: "Extração" },
@@ -23,7 +23,7 @@ export function RunDetail({ runId, initialTenantId }: { runId: string; initialTe
   const [error, setError] = useState<string | null>(null);
   const [tenantId, setTenantId] = useState(initialTenantId ?? "");
   const [reloadToken, setReloadToken] = useState(0);
-  const displayedRunStatus = run && !simulated && run.status === "success" && run.evidence !== "log_observed" ? "unknown" : run?.status;
+  const displayedRunStatus = run ? runStatusLabel(run, simulated) : null;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -81,19 +81,22 @@ export function RunDetail({ runId, initialTenantId }: { runId: string; initialTe
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="rounded-md border border-white/10 bg-[#1c1d21] px-2.5 py-1.5 text-[#f5f0e7]">{tenantName || "Cliente"}</span>
-            <span className="rounded-md border border-[#ffb03f]/30 bg-[#ffb03f]/10 px-2.5 py-1.5 font-medium text-[#ffb03f]">{displayedRunStatus ? statusLabel(displayedRunStatus) : loading ? "Carregando" : "Indisponível"}</span>
+            <span className="rounded-md border border-[#ffb03f]/30 bg-[#ffb03f]/10 px-2.5 py-1.5 font-medium text-[#ffb03f]">{displayedRunStatus ?? (loading ? "Carregando" : "Indisponível")}</span>
           </div>
         </header>
         {loading ? <div className="brand-admin-panel p-6" role="status"><div className="brand-skeleton h-6 w-40 rounded" /><div className="brand-skeleton mt-5 h-48 w-full rounded" /></div>
           : error ? <div role="alert" className="brand-admin-panel p-6 text-sm text-[#ff9186]">{error}<button type="button" onClick={() => setReloadToken((value) => value + 1)} className="ml-3 rounded border border-white/20 px-2 py-1 text-[#f5f0e7]">Tentar novamente</button></div>
           : run ? (
             <>
-              <div className="grid gap-2 sm:grid-cols-3">
-                <DetailMetric icon={FlaskConical} label="Estado" value={statusLabel(displayedRunStatus ?? "unknown")} />
+              <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
+                <DetailMetric icon={FlaskConical} label="Estado" value={displayedRunStatus ?? "Não confirmado"} />
                 <DetailMetric icon={Clock3} label="Início" value={formatDate(run.startedAt)} />
                 <DetailMetric icon={Database} label="Fim" value={formatDate(run.endedAt)} />
+                <DetailMetric icon={Database} label="ETL" value={etlLabel(run, simulated)} />
+                <DetailMetric icon={Database} label="Gateway Power BI" value={gatewayLabel(run, simulated)} />
               </div>
-              {!simulated && <p className="text-xs text-[#b9b6b1]">{run.evidence === "log_observed" ? "Estado baseado em log observado." : "Evidência incompleta: confirme o resultado nos logs antes de considerar a carga concluída."}</p>}
+              {!simulated && <p className="text-xs text-[#b9b6b1]">{run.verification ? `Verificação somente de leitura no ExecutionLogger · ID ${run.verification.executionId} · ${formatDate(run.verification.verifiedAt)}.` : "Somente observação de log; conclusão do ETL e do gateway não confirmadas."}</p>}
+              {run.verification?.inconsistent && <p role="status" className="rounded-lg border border-[#ffb03f]/30 bg-[#ffb03f]/[.06] p-3 text-xs text-[#f5d69e]">Evidências divergentes entre log e banco. Revise esta execução antes de agir.</p>}
               <section className="brand-admin-panel p-4" aria-label="Linha do tempo da execução">
                 <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2"><h2 className="text-base font-semibold">Linha do tempo</h2><p className="text-xs text-[#b9b6b1]">{run.jobs.length} jobs · início {formatDate(run.startedAt)}</p></div>
                 <div className="max-h-[min(58vh,42rem)] overflow-y-auto pr-1"><JobTimeline jobs={run.jobs} /></div>

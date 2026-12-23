@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebase-admin";
 import { normalizePipelineSnapshot } from "@/lib/pipelines/normalize-snapshot";
-import { ambiguousRunCount, historicalRuns, historyDigest, MAX_HISTORY_PER_TENANT, shouldKeepLastRun, shouldReplaceHistoricalRun } from "@/lib/pipelines/run-history";
+import { ambiguousRunStarts, historicalRunId, historicalRuns, historyDigest, isQuarantinedHistory, MAX_HISTORY_PER_TENANT, mergeAmbiguousStarts, shouldKeepLastRun, shouldReplaceHistoricalRun } from "@/lib/pipelines/run-history";
 import type { PipelineRun } from "@/lib/pipelines/types";
 
 export const runtime = "nodejs";
@@ -80,6 +80,7 @@ export async function POST(request: NextRequest) {
   const latestCandidate = histories.at(-1)?.run ?? null;
   const latestRun = latestCandidate && Date.parse(latestCandidate.startedAt) === latestObservedStart ? latestCandidate : null;
   const digest = historyDigest(histories);
+  const incomingAmbiguous = ambiguousRunStarts(snapshot.runs);
   const receivedAt = new Date().toISOString();
   try {
     const ref = adminDb.collection("pipelineAgentSnapshots").doc(snapshot.tenantId);
@@ -88,6 +89,11 @@ export async function POST(request: NextRequest) {
     const historyState = await adminDb.runTransaction(async (transaction) => {
       const previous = await transaction.get(ref);
       const previousRun = previous.data()?.lastRun as PipelineRun | null | undefined;
+      const previousAmbiguous = previous.data()?.ambiguousStartedAtMillis;
+      const ambiguousStarts = mergeAmbiguousStarts(previousAmbiguous, incomingAmbiguous);
+      const previousStarts = Array.isArray(previousAmbiguous) ? previousAmbiguous : [];
+      const quarantineStarts = incomingAmbiguous.filter((start) => previous.data()?.ambiguityQuarantineVersion !== 1 || !previousStarts.includes(start));
+      const quarantineRefs = quarantineStarts.map((start) => history.doc(historicalRunId(snapshot.tenantId, new Date(start).toISOString())));
       const previousLines = previous.data()?.linesRead;
       const keepPrevious = shouldKeepLastRun(previousRun, previousLines, latestRun, snapshot.linesRead);
       const updateHistory = !keepPrevious && previous.data()?.historyDigest !== digest;
@@ -96,19 +102,36 @@ export async function POST(request: NextRequest) {
       const existingHistory = updateHistory
         ? await Promise.all(historyRefs.map((item) => transaction.get(item)))
         : [];
+      const quarantineDocs = await Promise.all(quarantineRefs.map((item) => transaction.get(item)));
+      const selectedLastRun = keepPrevious ? previousRun : latestRun;
+      const visibleLastRun = selectedLastRun && !ambiguousStarts.includes(Date.parse(selectedLastRun.startedAt)) ? selectedLastRun : null;
       transaction.set(ref, {
         schemaVersion: 1,
         tenantId: snapshot.tenantId,
         source: snapshot.source,
         linesRead: keepPrevious && typeof previousLines === "number" ? previousLines : snapshot.linesRead,
         receivedAt,
-        lastRun: keepPrevious ? previousRun : latestRun,
+        lastRun: visibleLastRun,
         historyDigest: effectiveDigest,
         historyPrunePending: needsPrune,
-        ambiguousRunCount: ambiguousRunCount(snapshot.runs),
+        ambiguousRunCount: ambiguousStarts.length,
+        ambiguousStartedAtMillis: ambiguousStarts,
+        ambiguityQuarantineVersion: 1,
+        historyHasQuarantine: previous.data()?.historyHasQuarantine === true || quarantineStarts.length > 0,
+      });
+      quarantineDocs.forEach((doc) => {
+        if (doc.exists && !isQuarantinedHistory(doc.data())) {
+          transaction.update(doc.ref, { ambiguous: true, ambiguityDetectedAt: receivedAt });
+          transaction.set(adminDb!.collection("auditLogs").doc(), {
+            action: "PIPELINE_RUN_AMBIGUOUS", actorUid: "agent:" + snapshot.tenantId,
+            targetType: "pipeline_run", targetId: doc.id,
+            details: { tenantId: snapshot.tenantId }, createdAt: receivedAt,
+          });
+        }
       });
       if (updateHistory) {
         histories.forEach((item, index) => {
+          if (ambiguousStarts.includes(item.startedAtMillis) || isQuarantinedHistory(existingHistory[index].data())) return;
           const existing = existingHistory[index].data()?.run as PipelineRun | undefined;
           if (!shouldReplaceHistoricalRun(existing ?? null, item.run) || (existing && JSON.stringify(existing) === JSON.stringify(item.run))) return;
           transaction.set(historyRefs[index], {

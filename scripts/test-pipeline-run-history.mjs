@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  ambiguousRunCount, historicalRuns, historyDigest, historyPageSize, MAX_INGEST_HISTORY_RUNS, parseHistoryCursor,
+  ambiguousRunCount, ambiguousRunStarts, historicalRuns, historyDigest, historyPageSize, isQuarantinedHistory, MAX_INGEST_HISTORY_RUNS, mergeAmbiguousStarts, parseHistoryCursor,
   parseHistoryTenant, shouldKeepLastRun, shouldReplaceHistoricalRun, summarizeHistoricalRun,
 } from "../src/lib/pipelines/run-history.ts";
 
@@ -46,8 +46,13 @@ test("inícios duplicados são omitidos antes do recorte, sem ID dependente da p
   assert.equal(selected.length, 50);
   assert.equal(selected.some((item) => item.run.startedAt === duplicate.startedAt), false);
   assert.equal(new Set(selected.map((item) => item.id)).size, 50);
-  assert.equal(ambiguousRunCount([duplicate, { ...duplicate, id: "outro" }, ...unique]), 2);
+  assert.equal(ambiguousRunCount([duplicate, { ...duplicate, id: "outro" }, ...unique]), 1);
   assert.equal(ambiguousRunCount(unique), 0);
+  assert.deepEqual(ambiguousRunStarts([duplicate, { ...duplicate, id: "outro" }, ...unique]), [Date.parse(duplicate.startedAt)]);
+  const sticky = mergeAmbiguousStarts([], ambiguousRunStarts([duplicate, { ...duplicate, id: "outro" }]));
+  assert.deepEqual(mergeAmbiguousStarts(sticky, []), sticky);
+  assert.equal(isQuarantinedHistory({ ambiguous: true }), true);
+  assert.equal(isQuarantinedHistory({ ambiguous: false }), false);
 });
 
 test("snapshot antigo não regride run concluída ou falha confirmada", () => {

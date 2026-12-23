@@ -54,6 +54,8 @@ def reconcile_snapshot(snapshot: Mapping, rows: Sequence[Mapping], *, window_sec
     run_start = _time(run_start_raw)
     if run_start is None:
         return _unknown(tenant, run_start_raw if isinstance(run_start_raw, str) else None, "log_run_has_no_valid_start", source)
+    if any(isinstance(run, Mapping) and _time(run.get("startedAt")) == run_start for run in runs[:-1]):
+        return _unknown(tenant, run_start_raw, "duplicate_log_run_start", source)
     matching: list[Mapping] = []
     for row in rows:
         if row.get("IdCliente") != tenant:

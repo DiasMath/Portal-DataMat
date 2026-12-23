@@ -3,16 +3,16 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, ChevronLeft, ChevronRight, RefreshCcw, Search } from "lucide-react";
-import { ambiguousRunNotice, formatDate, statusLabel, type OverviewView } from "./model";
+import { ambiguousRunNotice, etlLabel, formatDate, gatewayLabel, runStatusLabel, type OverviewView, type RunView } from "./model";
 
 type RunSummary = {
-  id: string; tenantId: string; status: string; startedAt: string; endedAt: string | null;
-  jobCount: number; evidence?: "log_observed" | "ambiguous"; source: string;
+  id: string; tenantId: string; status: RunView["status"]; startedAt: string; endedAt: string | null;
+  jobCount: number; evidence?: "log_observed" | "ambiguous"; source: string; verification?: RunView["verification"];
 };
 type HistoryPage = { tenantId: string; runs: RunSummary[]; nextCursor: string | null };
 
 function runStatus(run: RunSummary, isDemo: boolean): string {
-  return statusLabel(!isDemo && run.status === "success" && run.evidence !== "log_observed" ? "unknown" : run.status);
+  return runStatusLabel(run, isDemo);
 }
 
 export function RunsList({ initialTenantId }: { initialTenantId?: string }) {
@@ -81,7 +81,7 @@ export function RunsList({ initialTenantId }: { initialTenantId?: string }) {
   }, [tenantId, isDemo, cursor, reloadToken]);
 
   const rows: RunSummary[] = isDemo && tenant?.lastRun
-    ? [{ id: tenant.lastRun.id, tenantId: tenant.id, status: tenant.lastRun.status, startedAt: tenant.lastRun.startedAt, endedAt: tenant.lastRun.endedAt, jobCount: tenant.lastRun.jobs.length, evidence: tenant.lastRun.evidence, source: tenant.lastRun.source }]
+    ? [{ id: tenant.lastRun.id, tenantId: tenant.id, status: tenant.lastRun.status, startedAt: tenant.lastRun.startedAt, endedAt: tenant.lastRun.endedAt, jobCount: tenant.lastRun.jobs.length, evidence: tenant.lastRun.evidence, source: tenant.lastRun.source, verification: tenant.lastRun.verification }]
     : page?.runs ?? [];
   const visible = rows.filter((run) => !query || run.id.toLocaleLowerCase("pt-BR").includes(query.toLocaleLowerCase("pt-BR")));
   const loading = overviewLoading || (Boolean(tenantId) && !isDemo && (historyLoading || (!historyError && page?.tenantId !== tenantId)));
@@ -101,7 +101,7 @@ export function RunsList({ initialTenantId }: { initialTenantId?: string }) {
         : error ? <div className="brand-admin-panel p-4 text-sm text-[#ff9186]" role="alert">{error}<button type="button" onClick={() => setReloadToken((value) => value + 1)} className="ml-3 rounded border border-white/20 px-2 py-1 text-[#f5f0e7]">Tentar novamente</button></div>
         : !tenant ? <div className="brand-admin-panel p-5 text-sm text-[#b9b6b1]">Nenhum cliente disponível.</div>
         : visible.length === 0 ? <div className="brand-admin-panel p-5 text-sm text-[#b9b6b1]">{query ? "Nenhuma execução nesta página corresponde à busca." : isDemo ? "Nenhuma execução de exemplo disponível." : ambiguousNotice ? "Nenhuma execução com início confiável nesta página do histórico." : "Ainda não há execuções observadas no histórico deste cliente."}</div>
-        : <section className="brand-admin-panel overflow-x-auto" aria-label="Histórico de execuções"><table className="w-full min-w-[44rem] border-collapse text-left text-sm"><thead className="border-b border-white/10 bg-[#202126] text-xs text-[#a8a7a5]"><tr><th className="px-4 py-3 font-medium">Execução</th><th className="px-4 py-3 font-medium">Estado</th><th className="px-4 py-3 font-medium">Início</th><th className="px-4 py-3 font-medium">Fim</th><th className="px-4 py-3 font-medium">Jobs</th><th className="px-4 py-3 font-medium">Evidência</th><th className="px-4 py-3 font-medium">Detalhe</th></tr></thead><tbody>{visible.map((run) => <tr key={run.id} className="border-b border-white/[.07] last:border-0 hover:bg-white/[.03]"><td className="px-4 py-3 font-medium text-[#f5f0e7]">{run.id}</td><td className="px-4 py-3">{runStatus(run, isDemo)}</td><td className="px-4 py-3 text-[#b9b6b1]">{formatDate(run.startedAt)}</td><td className="px-4 py-3 text-[#b9b6b1]">{formatDate(run.endedAt)}</td><td className="px-4 py-3">{run.jobCount}</td><td className="px-4 py-3 text-[#b9b6b1]">{isDemo ? "Exemplo" : run.evidence === "log_observed" ? "Log observado" : "Não confirmada"}</td><td className="px-4 py-3"><Link href={`/pipelines/runs/${encodeURIComponent(run.id)}?tenantId=${encodeURIComponent(tenant.id)}`} className="inline-flex items-center gap-1 font-medium text-[#ffb03f] hover:underline">Abrir <ArrowRight className="size-3.5" /></Link></td></tr>)}</tbody></table></section>}
+        : <section className="brand-admin-panel overflow-x-auto" aria-label="Histórico de execuções"><table className="w-full min-w-[44rem] border-collapse text-left text-sm"><thead className="border-b border-white/10 bg-[#202126] text-xs text-[#a8a7a5]"><tr><th className="px-4 py-3 font-medium">Execução</th><th className="px-4 py-3 font-medium">Estado</th><th className="px-4 py-3 font-medium">Início</th><th className="px-4 py-3 font-medium">Fim</th><th className="px-4 py-3 font-medium">Jobs</th><th className="px-4 py-3 font-medium">ETL / Gateway</th><th className="px-4 py-3 font-medium">Detalhe</th></tr></thead><tbody>{visible.map((run) => <tr key={run.id} className="border-b border-white/[.07] last:border-0 hover:bg-white/[.03]"><td className="px-4 py-3 font-medium text-[#f5f0e7]">{run.id}</td><td className="px-4 py-3">{runStatus(run, isDemo)}</td><td className="px-4 py-3 text-[#b9b6b1]">{formatDate(run.startedAt)}</td><td className="px-4 py-3 text-[#b9b6b1]">{formatDate(run.endedAt)}</td><td className="px-4 py-3">{run.jobCount}</td><td className="px-4 py-3 text-[#b9b6b1]"><span className="block">ETL: {etlLabel(run, isDemo)}</span><span className="block">Gateway: {gatewayLabel(run, isDemo)}</span>{run.verification?.inconsistent && <span className="block text-[#ffb03f]">Evidências divergentes</span>}</td><td className="px-4 py-3"><Link href={`/pipelines/runs/${encodeURIComponent(run.id)}?tenantId=${encodeURIComponent(tenant.id)}`} className="inline-flex items-center gap-1 font-medium text-[#ffb03f] hover:underline">Abrir <ArrowRight className="size-3.5" /></Link></td></tr>)}</tbody></table></section>}
       {!isDemo && tenant && !error && !loading && <div className="flex items-center justify-between gap-3 text-xs text-[#b9b6b1]"><span>Página {pageIndex + 1} · até 20 execuções por página</span><div className="flex gap-2"><button type="button" disabled={pageIndex === 0} onClick={() => { setPage(null); setHistoryLoading(true); setPageIndex((index) => index - 1); }} className="inline-flex items-center gap-1 rounded-lg border border-white/15 px-3 py-2 disabled:opacity-40"><ChevronLeft className="size-3.5" />Anterior</button><button type="button" disabled={!page?.nextCursor} onClick={() => { if (!page?.nextCursor) return; setCursors((current) => [...current.slice(0, pageIndex + 1), page.nextCursor]); setPage(null); setHistoryLoading(true); setPageIndex((index) => index + 1); }} className="inline-flex items-center gap-1 rounded-lg border border-white/15 px-3 py-2 disabled:opacity-40">Próxima<ChevronRight className="size-3.5" /></button></div></div>}
     </div>
   </main>;

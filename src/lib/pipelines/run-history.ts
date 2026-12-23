@@ -15,19 +15,37 @@ export type HistoricalRunSummary = {
   jobCount: number;
   evidence: PipelineRun["evidence"];
   source: PipelineRun["source"];
+  verification?: PipelineRun["verification"];
 };
+
+export function historicalRunId(tenantId: string, startedAt: string): string {
+  return "log-" + createHash("sha256").update(`${tenantId}\0${Date.parse(startedAt)}`).digest("hex").slice(0, 40);
+}
 
 export function historyDigest(items: HistoricalRun[]): string {
   return createHash("sha256").update(JSON.stringify(items.map((item) => item.run))).digest("hex");
 }
 
 export function ambiguousRunCount(runs: PipelineRun[]): number {
+  return ambiguousRunStarts(runs).length;
+}
+
+export function ambiguousRunStarts(runs: PipelineRun[]): number[] {
   const counts = new Map<number, number>();
   for (const run of runs) {
     const start = Date.parse(run.startedAt);
     counts.set(start, (counts.get(start) ?? 0) + 1);
   }
-  return runs.reduce((count, run) => count + (counts.get(Date.parse(run.startedAt))! > 1 ? 1 : 0), 0);
+  return [...counts].filter(([, count]) => count > 1).map(([start]) => start);
+}
+
+export function mergeAmbiguousStarts(previous: unknown, incoming: number[]): number[] {
+  const kept = Array.isArray(previous) ? previous.filter((value): value is number => Number.isSafeInteger(value) && value >= 0) : [];
+  return [...new Set([...kept, ...incoming])].sort((a, b) => b - a).slice(0, MAX_HISTORY_PER_TENANT);
+}
+
+export function isQuarantinedHistory(data: { ambiguous?: unknown } | undefined): boolean {
+  return data?.ambiguous === true;
 }
 
 export function historicalRuns(tenantId: string, runs: PipelineRun[]): HistoricalRun[] {
@@ -42,7 +60,7 @@ export function historicalRuns(tenantId: string, runs: PipelineRun[]): Historica
     .filter((run) => startCounts.get(Date.parse(run.startedAt)) === 1)
     .slice(-MAX_INGEST_HISTORY_RUNS).map((run) => {
       // Apenas chave estável para leitura. Não é ID de comando nem de execução do _PY.
-      const id = "log-" + createHash("sha256").update(`${tenantId}\0${Date.parse(run.startedAt)}`).digest("hex").slice(0, 40);
+      const id = historicalRunId(tenantId, run.startedAt);
       const stable: PipelineRun = {
         ...run,
         id,
@@ -54,6 +72,7 @@ export function historicalRuns(tenantId: string, runs: PipelineRun[]): Historica
 
 export function shouldReplaceHistoricalRun(previous: PipelineRun | null, incoming: PipelineRun): boolean {
   if (!previous) return true;
+  if (previous.verification && !incoming.verification) return false;
   if (incoming.status === "failed" && previous.status !== "failed") return true;
   if (previous.status === "failed" && incoming.status !== "failed") return false;
   if (previous.endedAt && !incoming.endedAt) return false;
@@ -83,6 +102,7 @@ export function summarizeHistoricalRun(run: PipelineRun): HistoricalRunSummary {
     jobCount: run.jobs.length,
     evidence: run.evidence,
     source: run.source,
+    verification: run.verification,
   };
 }
 
