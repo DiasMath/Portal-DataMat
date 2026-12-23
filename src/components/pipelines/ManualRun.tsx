@@ -15,10 +15,10 @@ type Queue = { mode: "synthetic"; allowedJobs: string[]; activeCommandId: string
 const modes: { id: Mode; label: string; impact: string; needsJob: boolean; needsRows: boolean }[] = [
   { id: "validate", label: "Validar", impact: "Valida configurações e conexões. Não carrega STG/DW.", needsJob: false, needsRows: false },
   { id: "preview", label: "Prévia de job", impact: "Lê e mostra amostra; pode gravar log operacional. Não insere dados de negócio.", needsJob: true, needsRows: true },
-  { id: "export_excel", label: "Exportar Excel", impact: "Extrai amostra para arquivo; pode gravar log operacional. Não insere STG/DW.", needsJob: true, needsRows: true },
+  { id: "export_excel", label: "Exportar Excel", impact: "Em execução real, grava XLSX na pasta de dados do tenant e pode gravar log. Não insere STG/DW.", needsJob: true, needsRows: true },
   { id: "job_stg", label: "Job para STG", impact: "Em execução real, extrai um job e grava STG; sem refresh Power BI.", needsJob: true, needsRows: false },
   { id: "procedures_only", label: "Só procedures", impact: "Em execução real, atualiza DW via procedures; sem extração.", needsJob: false, needsRows: false },
-  { id: "flow_full", label: "Flow completo", impact: "Em execução real, extrai, carrega STG/DW e atualiza Power BI.", needsJob: false, needsRows: false },
+  { id: "flow_full", label: "Flow completo", impact: "Em execução real, extrai e carrega STG/DW; solicita refresh Power BI se a carga concluir e o gateway estiver configurado.", needsJob: false, needsRows: false },
 ];
 const activeStates = new Set(["queued", "claimed", "started"]);
 
