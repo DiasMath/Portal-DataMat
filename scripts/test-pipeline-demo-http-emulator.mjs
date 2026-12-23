@@ -1,0 +1,125 @@
+import assert from "node:assert/strict";
+import { initializeApp, deleteApp } from "firebase-admin/app";
+import { getAuth } from "firebase-admin/auth";
+import { getFirestore } from "firebase-admin/firestore";
+import { normalizeFlowDraft } from "../src/lib/pipelines/flow-draft.ts";
+
+if (process.env.FIRESTORE_EMULATOR_HOST !== "127.0.0.1:8080" || process.env.FIREBASE_AUTH_EMULATOR_HOST !== "127.0.0.1:9099") {
+  throw new Error("Emulators locais Firestore 8080 e Auth 9099 são obrigatórios.");
+}
+await Promise.all([
+  fetch("http://127.0.0.1:8080/", { signal: AbortSignal.timeout(3000) }),
+  fetch("http://127.0.0.1:9099/", { signal: AbortSignal.timeout(3000) }),
+]);
+const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID;
+if (!projectId) throw new Error("NEXT_PUBLIC_FIREBASE_PROJECT_ID é obrigatório.");
+const app = initializeApp({ projectId }, "pipeline-demo-http-test");
+const db = getFirestore(app);
+const auth = getAuth(app);
+const base = "http://localhost:3499";
+const tenantId = "DEMO_ISOLADA";
+const flowId = "flow-demo-http";
+const flowRef = db.collection("pipelineFlowDrafts").doc(tenantId).collection("flows").doc(flowId);
+const runsRef = db.collection("pipelineDemoRuns").doc(tenantId).collection("runs");
+const email = `pipeline-demo-${Date.now()}@example.test`;
+const password = "synthetic-test-only-123456";
+let uid = null;
+const input = normalizeFlowDraft({
+  tenantId, name: "Flow HTTP isolado",
+  nodes: [
+    { id: "source", kind: "source", label: "Fonte", position: { x: 0, y: 0 }, config: { type: "api", connection: "demo", object: "/pedidos" }, mappings: [] },
+    { id: "job", kind: "job", label: "Job", position: { x: 200, y: 0 }, config: { mode: "extract_load", source: "Fonte" }, mappings: [] },
+    { id: "mapping", kind: "mapping", label: "Mapping", position: { x: 400, y: 0 }, config: {}, mappings: [{ source: "id", target: "pedido_id" }] },
+    { id: "stg", kind: "stg", label: "STG", position: { x: 600, y: 0 }, config: { table: "stg_demo", writeMode: "upsert" }, mappings: [] },
+  ],
+  edges: [
+    { id: "e1", source: "source", target: "job" }, { id: "e2", source: "job", target: "mapping" }, { id: "e3", source: "mapping", target: "stg" },
+  ],
+});
+
+async function api(path, { method = "GET", cookie, origin, key, body } = {}) {
+  const response = await fetch(base + path, {
+    method, headers: {
+      ...(cookie ? { Cookie: cookie } : {}),
+      ...(origin ? { Origin: origin, "Sec-Fetch-Site": origin === base ? "same-origin" : "cross-site" } : {}),
+      ...(key ? { "Idempotency-Key": key } : {}),
+      ...(body ? { "Content-Type": "application/json" } : {}),
+    },
+    body: body ? JSON.stringify(body) : undefined,
+    signal: AbortSignal.timeout(20_000),
+  });
+  return { status: response.status, data: await response.json(), response };
+}
+
+try {
+  await flowRef.set({ ...input, schemaVersion: 1, id: flowId, revision: 1, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
+  const url = "/api/pipelines/demo/runs?tenantId=DEMO_ISOLADA&limit=50";
+  assert.equal((await api(url)).status, 401);
+  const signUp = await fetch(`http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=fake`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password, returnSecureToken: true }), signal: AbortSignal.timeout(10_000),
+  });
+  const authData = await signUp.json();
+  assert.equal(signUp.status, 200);
+  uid = authData.localId;
+  await db.collection("users").doc(uid).set({ role: "master_admin", authorized: true });
+  const session = await api("/api/auth/session", { method: "POST", body: { idToken: authData.idToken } });
+  assert.equal(session.status, 200);
+  const cookie = session.response.headers.get("set-cookie")?.split(";")[0];
+  assert.ok(cookie?.startsWith("session="));
+  const body = { tenantId, flowId, scenario: "success" };
+  const key = "babb1000-7c0a-4c0a-8c0a-123456789abc";
+  assert.equal((await api("/api/pipelines/demo/runs", { method: "POST", cookie, origin: "https://other.example", key, body })).status, 403);
+  const missingKey = await api("/api/pipelines/demo/runs", { method: "POST", cookie, origin: base, body });
+  assert.equal(missingKey.status, 428, JSON.stringify(missingKey.data));
+  assert.equal((await api("/api/pipelines/demo/runs", { method: "POST", cookie, origin: base, key, body: { ...body, tenantId: "LOJAJUNTOS" } })).status, 403);
+  assert.equal((await api("/api/pipelines/demo/runs", { method: "POST", cookie, origin: base, key, body: { ...body, flowId: "missing-flow" } })).status, 404);
+  assert.equal((await api("/api/pipelines/demo/runs", { method: "POST", cookie, origin: base, key, body: { ...body, scenario: "procedure_error" } })).status, 422);
+  const first = await api("/api/pipelines/demo/runs", { method: "POST", cookie, origin: base, key, body });
+  assert.equal(first.status, 201);
+  assert.equal(first.data.run.source, "demo_simulation");
+  assert.equal(first.data.run.status, "success");
+  const replay = await api("/api/pipelines/demo/runs", { method: "POST", cookie, origin: base, key, body });
+  assert.equal(replay.status, 200);
+  assert.equal(replay.data.run.id, first.data.run.id);
+  assert.equal((await api("/api/pipelines/demo/runs", { method: "POST", cookie, origin: base, key, body: { ...body, scenario: "mapping_error" } })).status, 409);
+  const failed = await api("/api/pipelines/demo/runs", { method: "POST", cookie, origin: base, key: "babb1001-7c0a-4c0a-8c0a-123456789abc", body: { ...body, scenario: "mapping_error" } });
+  assert.equal(failed.status, 201);
+  assert.equal(failed.data.run.nodes.find((node) => node.kind === "mapping").status, "failed");
+  assert.equal(failed.data.run.nodes.find((node) => node.kind === "stg").status, "skipped");
+  const unrelated = db.batch();
+  for (let index = 0; index < 60; index++) {
+    const otherId = `demo-${(1000 + index).toString(16).padStart(40, "0")}`;
+    const otherRun = { ...first.data.run, id: otherId, flowId: "other-flow", startedAt: new Date(Date.UTC(2030, 0, 1) + index * 1000).toISOString() };
+    unrelated.set(runsRef.doc(otherId), { schemaVersion: 1, tenantId, startedAt: otherRun.startedAt, flowId: "other-flow", run: otherRun });
+  }
+  await unrelated.commit();
+  const list = await api(url + `&flowId=${flowId}`, { cookie });
+  assert.equal(list.status, 200);
+  assert.equal(list.data.runs.length, 2);
+  assert.equal((await api(url, { cookie })).data.runs.length, 50);
+  assert.equal((await api(url + "&flowId=bad%2Fid", { cookie })).status, 400);
+  assert.equal((await api(`/api/pipelines/demo/runs/${first.data.run.id}?tenantId=DEMO_ISOLADA`, { cookie })).data.run.id, first.data.run.id);
+  assert.equal((await api(`/api/pipelines/demo/runs/${first.data.run.id}?tenantId=LOJAJUNTOS`, { cookie })).status, 403);
+  const older = db.batch();
+  for (let index = 0; index < 201; index++) {
+    const oldId = `demo-${index.toString(16).padStart(40, "0")}`;
+    const oldRun = { ...first.data.run, id: oldId, startedAt: new Date(Date.UTC(2020, 0, 1) + index * 1000).toISOString() };
+    older.set(runsRef.doc(oldId), { schemaVersion: 1, tenantId, startedAt: oldRun.startedAt, flowId, run: oldRun });
+  }
+  await older.commit();
+  const pruned = await api("/api/pipelines/demo/runs", { method: "POST", cookie, origin: base, key: "babb1002-7c0a-4c0a-8c0a-123456789abc", body });
+  assert.equal(pruned.status, 201);
+  assert.equal((await runsRef.get()).size, 200);
+  await db.collection("users").doc(uid).update({ role: "user" });
+  assert.equal((await api(url, { cookie })).status, 403);
+  console.log("Simulação HTTP: sessão, tenant demo, origem, idempotência, histórico, retenção e revogação validados nos Emulators.");
+} finally {
+  const docs = await runsRef.get();
+  const batch = db.batch();
+  docs.docs.forEach((doc) => batch.delete(doc.ref));
+  batch.delete(flowRef);
+  if (uid) batch.delete(db.collection("users").doc(uid));
+  await batch.commit();
+  if (uid) await auth.deleteUser(uid).catch(() => {});
+  await deleteApp(app);
+}

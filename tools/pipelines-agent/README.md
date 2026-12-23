@@ -60,6 +60,14 @@ O heartbeat comprova apenas que a ponte está ativa, **não** que ETL, procedure
 
 Teste: `python -m unittest discover -s tests -v` cobre rotação atravessando arquivo, retomada por cursor persistido, heartbeat, tentativa de envio após falha e interrupção em truncamento sem segmento. Leitura real em 22/12/2026: dois segmentos, 99.928 linhas, 9,02 s para reconstrução inicial e 0,05–0,07 s por poll sem novas linhas; a run das 19h ainda aparecia em andamento no log às 21h06. Esses testes não enviaram dados a produção nem executaram carga.
 
+### Diagnóstico local sem rede
+
+Antes de ativar o monitor em outra máquina, `diagnose.py` verifica tenant, fuso IANA, presença e leitura dos segmentos, restauração da estrutura real do parser, identidade do arquivo e hash do trecho consumido sem mostrar linhas de log. Estado truncado ou link simbólico é bloqueado antes de seguir o caminho. Com `--check-send`, confere apenas o formato de `PIPELINE_AGENT_URL` e `PIPELINE_AGENT_KEY` do ambiente; não abre conexão. HTTP só é considerado válido para loopback com `--allow-local-http`. Exemplo:
+
+    python diagnose.py --log 'D:\DATAMAT\_PY\logs\LOJAJUNTOS.log' --tenant LOJAJUNTOS --state 'C:\datamat-agent\monitor_state.json' --time-zone America/Sao_Paulo --check-send
+
+A saída é uma única linha JSON saneada, sem URL, chave, caminho ou conteúdo do log. Códigos de saída: `0` pronto, `1` cursor ainda não inicializado ou rotação pendente, `2` bloqueado por configuração/arquivo/cursor inválido. O diagnóstico é opt-in e somente leitura: não cria cursor, não instala serviço, não envia snapshot e não conecta ao banco. Uma checagem pronta confirma apenas a configuração local naquele instante, não o êxito da carga.
+
 ## Planejamento de carga manual, sem execução
 
 `command_plan.py` monta apenas um vetor de argumentos para o `core/main.py` já existente: `validate`, `preview`, `export_excel`, `job_stg`, `procedures_only` e `flow_full`. Ele exige tenant e job vindos de allowlists confiáveis, rejeita combinações de flags e limita preview/export a 1–100.000 linhas. Não recebe caminho de script, interpretador, shell nem flags livres. `writes_database` indica gravação de tabelas de negócio; preview/export não devem gravar STG/DW, mas `may_write_operational_log` explicita que podem escrever erros ou estado no DW/ExecutionLogger. Isso permite testar os formulários e a aprovação de cada modo antes de criar qualquer mecanismo que execute o `_PY`. O executor futuro ainda terá de validar versão publicada, permissões, máquina local, concorrência e confirmação de resultado via ExecutionLogger; código de saída zero não basta. `--update-pbi` fica fora do plano porque altera `Model.bim` e não é refresh do gateway.
@@ -138,5 +146,13 @@ A CLI faz exatamente um poll com `--once`; não instala daemon nem serviço. Exi
     python queue_bridge.py --once --tenant TEST --endpoint http://127.0.0.1:3200/api/pipelines/agent/commands --synthetic-project C:\temp\datamat-synthetic --ledger C:\temp\pipeline-ledger.sqlite --jobs-allowlist-file C:\temp\jobs.json --nightly-active-marker C:\temp\nightly.active --blocked-start 19:00 --blocked-end 22:00 --allow-local-http
 
 O arquivo `nightly.active` existente bloqueia a execução sintética. **A ausência desse arquivo não prova que a carga real não esteja rodando**: nesta etapa ele é apenas um gate de teste, não exclusão forte com o Agendador do Windows. O modo real permanece bloqueado independentemente do marcador. Não use esta CLI na máquina de produção nem aponte para `_PY`.
+
+## Inventário estático de jobs e mappings
+
+`inventory.py` lê somente `tenants/<tenant>/pipelines/jobs.py` e `mappings.py` como AST. Não importa nem executa os arquivos e não abre `.env`, `.secrets` ou outros arquivos do tenant. Reconhece a lista `JOBS` de chamadas `Job(...)` e o dicionário `MAPPINGS` de `MappingSpec(...)`. Exporta apenas tenant, nome/tipo/map_id/tabela dos jobs, IDs dos mappings e nomes seguros de campos de destino. Expressões dinâmicas ou nomes sensíveis aparecem como indisponíveis, sem `eval` ou texto da expressão. Endpoint, URL, autenticação, parâmetros, valores, regras e campos de origem são excluídos.
+
+    python inventory.py --py-root D:\DATAMAT\_PY --tenant LOJAJUNTOS --out C:\temp\inventory.json
+
+`--out` é opcional e precisa ficar fora do `_PY`; a saída no console traz somente contagens. Há limite de 512 KiB por arquivo, 500 jobs/mappings e 500 campos por mapping; links simbólicos nos arquivos e no caminho do tenant são recusados. Nomes de jobs aceitam letras Unicode, inclusive acentos do português, números, espaço, `_`, `.` e `-`; caracteres de controle, URLs e termos sensíveis são recusados. A leitura real apenas estrutural encontrou 26 jobs e 27 mappings no tenant existente, todos com os metadados permitidos disponíveis. Isso não confirma que os jobs executem corretamente. Testes sintéticos verificam que código malicioso presente no arquivo não roda e que valores sensíveis não entram no JSON.
 
 `tests/test_queue_bridge.py` usa servidor HTTP falso de loopback e projeto Python falso em pasta temporária. Cobre chave/lease, ordem dos eventos, repetição idempotente, tenant alheio, expiração, falha de confirmação antes do processo, redirecionamento bloqueado e CLI `--once` com marcador. Nenhum teste usa o serviço em produção.

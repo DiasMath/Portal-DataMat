@@ -54,6 +54,12 @@ O agente local `queue_bridge.py --once` aceita apenas projeto Python sintético 
 
 Testes: `node --experimental-strip-types scripts/test-pipeline-command-protocol.mjs`, `node scripts/test-proxy.mjs` e, dentro de `tools/pipelines-agent`, `python -m unittest discover -s tests -v`. `scripts/test-pipeline-command-http-emulator.mjs` exercita autenticação por tenant, claim, lease, estados e expiração contra Next e Firestore Emulator locais nas portas 3499/8092. Para este último, defina `FIRESTORE_EMULATOR_HOST=127.0.0.1:8092`, `NEXT_PUBLIC_FIREBASE_PROJECT_ID` e as variáveis sintéticas acima, e inicie os dois serviços no mesmo ambiente isolado.
 
+## Simulação isolada do canvas
+
+`POST /api/pipelines/demo/runs` executa apenas o grafo sintético de um rascunho salvo em `DEMO_ISOLADA`. Exige sessão `master_admin`, mesma origem, JSON de até 4 KiB, `Idempotency-Key` UUID e cenário fechado. O motor não chama `_PY`, banco, Power BI nem Telegram. Ele valida direção e conexão entre nós, produz tempos e contagens determinísticos por revisão do flow e deixa falhas e nós ignorados explícitos. `GET /api/pipelines/demo/runs?tenantId=DEMO_ISOLADA&flowId=<id>&limit=50` filtra o flow no Firestore antes do limite; a rota de detalhe lê apenas a coleção de simulações, separada das execuções reais.
+
+O histórico retém as 200 simulações mais recentes. A repetição segura da mesma `Idempotency-Key` vale **enquanto o documento daquela execução estiver retido**; após a exclusão por retenção, a mesma chave pode criar nova simulação. O cliente deve gerar uma chave nova para cada intenção de execução e nunca usá-la como identidade permanente. Testes: `node --experimental-strip-types scripts/test-pipeline-demo-simulation.mjs` e, com Auth/Firestore Emulators locais, `scripts/test-pipeline-demo-http-emulator.mjs`.
+
 ## Reconciliação ETL e gateway
 
 `POST /api/pipelines/agent/reconciliation?tenantId=...` recebe somente o resultado saneado do adaptador MySQL de leitura (`source: execution_logger_readonly`, `match: matched`). A rota exige chave Bearer exclusiva do tenant em `PIPELINE_RECONCILE_AGENT_KEYS`, allowlist `PIPELINE_RECONCILE_TENANTS` e fuso IANA configurado por tenant em `PIPELINE_RECONCILE_TIMEZONES`. A chave não pode ser a `PIPELINE_AGENT_KEY` usada nos snapshots. As três variáveis não têm valor padrão; sem configuração, não há promoção de estados.

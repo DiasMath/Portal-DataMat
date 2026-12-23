@@ -54,7 +54,7 @@ test("não persiste URL, token nem chaves de configuração desconhecidas", () =
 test("rejeita ciclos, IDs duplicados e ligações com nó inexistente", () => {
   const cycle = sample();
   cycle.edges.push({ id: "e3", source: "job", target: "schedule" });
-  assert.throws(() => normalizeFlowDraft(cycle), /ciclos/);
+  assert.throws(() => normalizeFlowDraft(cycle), /ordem do pipeline|ciclos/);
   const duplicate = sample();
   duplicate.nodes[2].id = "source";
   assert.throws(() => normalizeFlowDraft(duplicate), /duplicados/);

@@ -31,6 +31,11 @@ export class FlowDraftValidationError extends Error {}
 const idPattern = /^[A-Za-z0-9_-]{1,64}$/;
 const referencePattern = /^[\p{L}\p{N} _./-]+$/u;
 const kinds = new Set<FlowNodeKind>(["schedule", "source", "job", "mapping", "stg", "dw", "gateway", "alert"]);
+export const flowSuccessors: Record<FlowNodeKind, readonly FlowNodeKind[]> = {
+  schedule: ["source"], source: ["job"], job: ["mapping", "stg", "dw"],
+  mapping: ["stg"], stg: ["dw", "gateway", "alert"],
+  dw: ["gateway", "alert"], gateway: ["alert"], alert: [],
+};
 const configFields: Record<FlowNodeKind, readonly string[]> = {
   schedule: ["mode", "time", "timezone"],
   source: ["type", "connection", "object"],
@@ -188,12 +193,24 @@ export function normalizeFlowDraft(value: unknown): FlowDraftInput {
   if (nodeIds.size !== nodes.length || edgeIds.size !== edges.length) fail("IDs duplicados no flow.");
   const pairs = new Set<string>();
   const outgoing = new Map<string, string[]>();
+  const incoming = new Map<string, string[]>();
+  const neighbors = new Map(nodes.map((node) => [node.id, [] as string[]]));
+  const nodesById = new Map(nodes.map((node) => [node.id, node]));
   for (const edge of edges) {
     if (!nodeIds.has(edge.source) || !nodeIds.has(edge.target) || edge.source === edge.target) fail("Ligação aponta para etapa inexistente ou para si mesma.");
+    const sourceKind = nodesById.get(edge.source)!.kind;
+    const targetKind = nodesById.get(edge.target)!.kind;
+    if (!flowSuccessors[sourceKind].includes(targetKind)) fail(`Ligação ${sourceKind} → ${targetKind} não segue a ordem do pipeline.`);
     const pair = `${edge.source}\u0000${edge.target}`;
     if (pairs.has(pair)) fail("Ligação duplicada.");
     pairs.add(pair);
     outgoing.set(edge.source, [...(outgoing.get(edge.source) ?? []), edge.target]);
+    incoming.set(edge.target, [...(incoming.get(edge.target) ?? []), edge.source]);
+    neighbors.get(edge.source)!.push(edge.target);
+    neighbors.get(edge.target)!.push(edge.source);
+  }
+  for (const node of nodes) {
+    if (node.kind !== "schedule" && node.kind !== "source" && !incoming.has(node.id)) fail(`Conecte a etapa ${node.label} a uma etapa anterior.`);
   }
   const visited = new Set<string>();
   const visiting = new Set<string>();
@@ -206,5 +223,16 @@ export function normalizeFlowDraft(value: unknown): FlowDraftInput {
     visited.add(id);
   };
   for (const node of nodes) walk(node.id);
+  if (nodes.length) {
+    const connected = new Set<string>();
+    const pending = [nodes[0].id];
+    while (pending.length) {
+      const id = pending.pop()!;
+      if (connected.has(id)) continue;
+      connected.add(id);
+      pending.push(...neighbors.get(id)!);
+    }
+    if (connected.size !== nodes.length) fail("Conecte todas as etapas antes de salvar o flow.");
+  }
   return { tenantId, name, nodes, edges };
 }

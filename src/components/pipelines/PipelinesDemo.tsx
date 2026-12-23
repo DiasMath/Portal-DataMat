@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Check, Plus, RotateCcw, Save, Trash2 } from "lucide-react";
+import { ArrowLeft, Check, History, Play, Plus, RotateCcw, Save, Trash2 } from "lucide-react";
 import {
   addEdge,
   Background,
@@ -24,9 +24,21 @@ import { pipelineNodeTypes, type PipelineDraftNode } from "./PipelineCanvasNode"
 import { PipelineEdgeInsertContext, pipelineEdgeTypes } from "./PipelineCanvasEdge";
 import { PipelineNodeCatalog } from "./PipelineNodeCatalog";
 import { PipelineNodeInspector, createDraftData, validateDraftData, type DraftKind, type DraftNodeData } from "./PipelineNodeInspector";
+import { PipelineSimulationContext, type SimulatedNodeState } from "./PipelineSimulationContext";
+import { SimulationHistoryDialog, SimulationResultPanel, SimulationSetupDialog, type SimulatedRun, type SimulatedRunSummary, type SimulationScenario } from "./PipelineSimulationUI";
 
 const edgeStyle = { stroke: "#8b929d", strokeWidth: 2.3 };
 const tenantId = "DEMO_ISOLADA";
+const allowedNext: Record<DraftKind, readonly DraftKind[]> = {
+  schedule: ["source"],
+  source: ["job"],
+  job: ["mapping", "stg", "dw"],
+  mapping: ["stg"],
+  stg: ["dw", "gateway", "alert"],
+  dw: ["gateway", "alert"],
+  gateway: ["alert"],
+  alert: [],
+};
 
 type FlowSummary = { id: string; tenantId: string; name: string; revision: number; updatedAt: string };
 type StoredFlow = FlowSummary & {
@@ -73,6 +85,12 @@ function createsCycle(edges: Edge[], source: string, target: string): boolean {
   return false;
 }
 
+function canConnect(nodes: PipelineDraftNode[], source: string, target: string): boolean {
+  const from = nodes.find((node) => node.id === source);
+  const to = nodes.find((node) => node.id === target);
+  return Boolean(from && to && allowedNext[from.data.kind].includes(to.data.kind));
+}
+
 function validateGraph(nodes: PipelineDraftNode[], edges: Edge[]): string | null {
   if (!nodes.length) return "Adicione pelo menos uma etapa.";
   for (const node of nodes) {
@@ -81,6 +99,8 @@ function validateGraph(nodes: PipelineDraftNode[], edges: Edge[]): string | null
   }
   const ids = new Set(nodes.map((node) => node.id));
   if (edges.some((edge) => !ids.has(edge.source) || !ids.has(edge.target))) return "Há uma ligação com etapa inexistente.";
+  if (edges.some((edge) => !canConnect(nodes, edge.source, edge.target))) return "Há uma ligação fora da ordem operacional. Confira os tipos das etapas conectadas.";
+  if (nodes.some((node) => node.data.kind !== "schedule" && node.data.kind !== "source" && !edges.some((edge) => edge.target === node.id))) return "Conecte cada etapa à sua origem operacional.";
   if (edges.some((edge) => edge.source === edge.target || createsCycle(edges.filter((item) => item.id !== edge.id), edge.source, edge.target))) {
     return "O flow contém um ciclo ou uma autoligação.";
   }
@@ -139,6 +159,17 @@ function EditorCanvas() {
   const [listReloadToken, setListReloadToken] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [simulationDialog, setSimulationDialog] = useState(false);
+  const [simulationScenario, setSimulationScenario] = useState<SimulationScenario>("success");
+  const [simulationBusy, setSimulationBusy] = useState(false);
+  const [simulationIssue, setSimulationIssue] = useState<string | null>(null);
+  const [simulationRun, setSimulationRun] = useState<SimulatedRun | null>(null);
+  const [playbackTimeMs, setPlaybackTimeMs] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [simulationHistoryOpen, setSimulationHistoryOpen] = useState(false);
+  const [simulationHistory, setSimulationHistory] = useState<SimulatedRunSummary[]>([]);
+  const [simulationHistoryBusy, setSimulationHistoryBusy] = useState(false);
+  const [simulationHistoryIssue, setSimulationHistoryIssue] = useState<string | null>(null);
   const { getNodes, setViewport } = useReactFlow<PipelineDraftNode, Edge>();
   const nodesInitialized = useNodesInitialized();
   const canvasRef = useRef<HTMLDivElement>(null);
@@ -146,13 +177,47 @@ function EditorCanvas() {
   const editVersion = useRef(0);
   const savingNow = useRef(false);
   const blankFlow = useRef(false);
-  const markDirty = useCallback(() => { editVersion.current += 1; setDirty(true); }, []);
+  const historySequence = useRef(0);
+  const simulationSequence = useRef(0);
+  const pendingSimulation = useRef<{ fingerprint: string; key: string } | null>(null);
+  const markDirty = useCallback(() => { editVersion.current += 1; setDirty(true); setSimulationRun(null); setPlaying(false); pendingSimulation.current = null; }, []);
+  const availableKinds = useMemo(() => new Set(nodes.map((node) => node.data.kind)), [nodes]);
+  const simulatedNodeStates = useMemo(() => {
+    const states = new Map<string, SimulatedNodeState>();
+    if (!simulationRun || simulationRun.flowRevision !== revision) return states;
+    simulationRun.nodes.forEach((node) => {
+      const end = node.startOffsetMs + node.durationMs;
+      if (playbackTimeMs >= end) states.set(node.nodeId, node.status);
+      else if (playing && playbackTimeMs >= node.startOffsetMs) states.set(node.nodeId, "running");
+    });
+    return states;
+  }, [simulationRun, playbackTimeMs, playing, revision]);
+
+  useEffect(() => {
+    if (!simulationRun || !playing) return;
+    const started = performance.now();
+    const animationDuration = Math.min(7000, Math.max(2400, simulationRun.nodes.length * 180));
+    const timer = window.setInterval(() => {
+      const progress = Math.min(1, (performance.now() - started) / animationDuration);
+      setPlaybackTimeMs(Math.round(simulationRun.totalDurationMs * progress));
+      if (progress >= 1) { window.clearInterval(timer); setPlaying(false); }
+    }, 80);
+    return () => window.clearInterval(timer);
+  }, [simulationRun, playing]);
 
   const openFlow = useCallback(async (targetId: string | null) => {
     const sequence = ++loadSequence.current;
+    historySequence.current += 1;
+    simulationSequence.current += 1;
+    pendingSimulation.current = null;
     setLoading(true);
     setError(null);
     setFeedback(null);
+    setSimulationRun(null);
+    setPlaying(false);
+    setSimulationBusy(false);
+    setSimulationDialog(false);
+    setSimulationHistoryOpen(false);
     try {
       if (targetId) {
         const response = await fetch(`/api/pipelines/flows/${encodeURIComponent(targetId)}?tenantId=${tenantId}`, { cache: "no-store" });
@@ -247,6 +312,7 @@ function EditorCanvas() {
 
   const onConnect = useCallback((connection: Connection) => {
     if (!connection.source || !connection.target) return;
+    if (!canConnect(nodes, connection.source, connection.target)) { setFeedback({ ok: false, text: "Ligação recusada: estes tipos de etapa não seguem a ordem operacional." }); return; }
     if (edges.length >= 200) { setFeedback({ ok: false, text: "Limite de 200 ligações por flow." }); return; }
     if (createsCycle(edges, connection.source, connection.target)) {
       setFeedback({ ok: false, text: "Ligação recusada: o flow não pode conter ciclos." });
@@ -260,7 +326,7 @@ function EditorCanvas() {
     setEdges((current) => addEdge({ ...edge, ...connection }, current));
     setFeedback(null);
     markDirty();
-  }, [edges, setEdges, markDirty]);
+  }, [edges, nodes, setEdges, markDirty]);
 
   const selectedNode = nodes.find((node) => node.id === selectedId);
   const editDirty = Boolean(editDraft && selectedNode && JSON.stringify(editDraft) !== JSON.stringify(selectedNode.data));
@@ -271,7 +337,8 @@ function EditorCanvas() {
     const id = "node-" + crypto.randomUUID();
     const insertion = edges.find((edge) => edge.id === insertEdgeId);
     const target = insertion && nodes.find((node) => node.id === insertion.target);
-    if (insertion && target) {
+    const validInsertion = Boolean(insertion && target && canConnect([...nodes, { id, type: "pipeline", position: target.position, data }], insertion.source, id) && canConnect([...nodes, { id, type: "pipeline", position: target.position, data }], id, insertion.target));
+    if (insertion && target && validInsertion) {
       const position = { ...target.position };
       setNodes((current) => [...current.map((node) => node.position.x >= position.x ? { ...node, position: { ...node.position, x: node.position.x + 170 } } : node), { id, type: "pipeline", position, data }]);
       setEdges((current) => [...current.filter((edge) => edge.id !== insertion.id), createEdge(insertion.source, id, "edge-" + crypto.randomUUID()), createEdge(id, insertion.target, "edge-" + crypto.randomUUID())]);
@@ -279,7 +346,7 @@ function EditorCanvas() {
       const anchor = nodes.reduce<PipelineDraftNode | null>((rightmost, node) => !rightmost || node.position.x > rightmost.position.x ? node : rightmost, null);
       const lastX = nodes.reduce((largest, node) => Math.max(largest, node.position.x), 0);
       setNodes((current) => [...current, { id, type: "pipeline", position: { x: lastX + 170, y: anchor?.position.y ?? 210 }, data }]);
-      if (anchor) setEdges((current) => [...current, createEdge(anchor.id, id, "edge-" + crypto.randomUUID())]);
+      if (anchor && canConnect([...nodes, { id, type: "pipeline", position: { x: lastX + 170, y: anchor.position.y }, data }], anchor.id, id)) setEdges((current) => [...current, createEdge(anchor.id, id, "edge-" + crypto.randomUUID())]);
     }
     setSelectedId(id);
     setSelectedEdgeId(null);
@@ -287,7 +354,7 @@ function EditorCanvas() {
     setEditDraft(null);
     setNewDraft(null);
     setInsertEdgeId(null);
-    setFeedback(null);
+    setFeedback(insertion && !validInsertion ? { ok: false, text: "Etapa adicionada sem substituir a conexão: ligue tipos compatíveis na ordem do flow." } : null);
     markDirty();
   };
 
@@ -369,6 +436,85 @@ function EditorCanvas() {
     }
   }, [editDirty, flowName, nodes, edges, flowId, revision]);
 
+  const runSimulation = async () => {
+    if (simulationBusy || !flowId || revision == null || dirty || editDirty || loading) {
+      setSimulationIssue("Salve o flow e todas as alterações antes de simular.");
+      return;
+    }
+    setSimulationBusy(true);
+    setSimulationIssue(null);
+    const sequence = ++simulationSequence.current;
+    const fingerprint = `${flowId}\0${revision}\0${simulationScenario}`;
+    if (pendingSimulation.current?.fingerprint !== fingerprint) pendingSimulation.current = { fingerprint, key: crypto.randomUUID() };
+    try {
+      const response = await fetch("/api/pipelines/demo/runs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Idempotency-Key": pendingSimulation.current.key },
+        body: JSON.stringify({ tenantId, flowId, scenario: simulationScenario }),
+      });
+      const payload: { run?: SimulatedRun; error?: string } | null = await response.json().catch(() => null);
+      if (sequence !== simulationSequence.current) return;
+      if (!response.ok || !payload?.run) throw new Error(readError(payload, `Não foi possível simular (HTTP ${response.status}).`));
+      if (payload.run.flowId !== flowId || !Array.isArray(payload.run.nodes)) throw new Error("Resultado de simulação inválido.");
+      setSimulationRun(payload.run);
+      setPlaybackTimeMs(0);
+      setPlaying(payload.run.nodes.length > 0);
+      setSimulationDialog(false);
+      setPanel(null);
+      setFeedback(null);
+      pendingSimulation.current = null;
+    } catch (cause) {
+      if (sequence === simulationSequence.current) setSimulationIssue(cause instanceof Error ? cause.message : "Falha ao simular o flow.");
+    } finally {
+      if (sequence === simulationSequence.current) setSimulationBusy(false);
+    }
+  };
+
+  const loadSimulationHistory = useCallback(async (targetFlowId: string) => {
+    const sequence = ++historySequence.current;
+    setSimulationHistoryBusy(true);
+    setSimulationHistoryIssue(null);
+    try {
+      const response = await fetch(`/api/pipelines/demo/runs?tenantId=${tenantId}&flowId=${encodeURIComponent(targetFlowId)}&limit=50`, { cache: "no-store" });
+      const payload: { runs?: SimulatedRunSummary[]; error?: string } | null = await response.json().catch(() => null);
+      if (!response.ok || !Array.isArray(payload?.runs)) throw new Error(readError(payload, `Não foi possível carregar as simulações (HTTP ${response.status}).`));
+      if (sequence === historySequence.current) setSimulationHistory(payload.runs);
+    } catch (cause) {
+      if (sequence === historySequence.current) setSimulationHistoryIssue(cause instanceof Error ? cause.message : "Falha ao carregar as simulações.");
+    } finally {
+      if (sequence === historySequence.current) setSimulationHistoryBusy(false);
+    }
+  }, []);
+
+  const openSimulationHistory = () => {
+    if (!flowId) return;
+    setSimulationHistoryOpen(true);
+    void loadSimulationHistory(flowId);
+  };
+
+  const openSimulationRun = async (runId: string) => {
+    const currentFlowId = flowId;
+    const sequence = historySequence.current;
+    if (!currentFlowId) return;
+    setSimulationHistoryBusy(true);
+    setSimulationHistoryIssue(null);
+    try {
+      const response = await fetch(`/api/pipelines/demo/runs/${encodeURIComponent(runId)}?tenantId=${tenantId}`, { cache: "no-store" });
+      const payload: { run?: SimulatedRun; error?: string } | null = await response.json().catch(() => null);
+      if (sequence !== historySequence.current) return;
+      if (!response.ok || !payload?.run) throw new Error(readError(payload, `Não foi possível abrir a simulação (HTTP ${response.status}).`));
+      if (payload.run.flowId !== currentFlowId || !Array.isArray(payload.run.nodes)) throw new Error("Esta simulação pertence a outro flow.");
+      setSimulationRun(payload.run);
+      setPlaybackTimeMs(payload.run.totalDurationMs);
+      setPlaying(false);
+      setSimulationHistoryOpen(false);
+    } catch (cause) {
+      if (sequence === historySequence.current) setSimulationHistoryIssue(cause instanceof Error ? cause.message : "Falha ao abrir a simulação.");
+    } finally {
+      if (sequence === historySequence.current) setSimulationHistoryBusy(false);
+    }
+  };
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
@@ -388,6 +534,9 @@ function EditorCanvas() {
       setFlowId(null); setRevision(null); setFlowName("Novo flow"); setNodes([]); setEdges([]);
       setSelectedId(null); setSelectedEdgeId(null); setPanel(null); setNewDraft(null); setEditDraft(null);
       editVersion.current = 0; setDirty(false); setError(null); setFeedback(null); setLoading(false);
+      simulationSequence.current += 1; historySequence.current += 1;
+      pendingSimulation.current = null;
+      setSimulationRun(null); setPlaying(false); setSimulationHistoryOpen(false);
       return;
     }
     await openFlow(target === "reset" ? flowId : target);
@@ -395,6 +544,7 @@ function EditorCanvas() {
 
   const requestSwitch = (target: string | "new" | "reset") => {
     if (savingNow.current) { setFeedback({ ok: false, text: "Aguarde o salvamento terminar antes de trocar de flow." }); return; }
+    if (simulationBusy) { setFeedback({ ok: false, text: "Aguarde a simulação terminar antes de trocar de flow." }); return; }
     if (dirty || editDirty) { setPendingSwitch(target); return; }
     void performSwitch(target);
   };
@@ -418,6 +568,8 @@ function EditorCanvas() {
           <button type="button" onClick={deleteSelected} disabled={!selectedId} aria-label="Excluir etapa selecionada" title="Excluir etapa selecionada" className="rounded-lg border border-white/15 p-1.5 text-[#b9b6b1] hover:text-[#ff9186] disabled:opacity-35"><Trash2 className="size-4" /></button>
           <button type="button" onClick={validate} disabled={loading || !!error} className="inline-flex items-center gap-1.5 rounded-lg bg-[#ffb03f] px-2.5 py-1.5 text-xs font-semibold text-[#242326] hover:bg-[#ffc16a] disabled:opacity-45"><Check className="size-4" />Validar</button>
           <button type="button" onClick={() => void saveFlow()} disabled={saving || loading || !!error || (!dirty && !!flowId)} className="inline-flex items-center gap-1 rounded-lg border border-[#ffb03f]/50 px-2.5 py-1.5 text-xs font-semibold text-[#ffb03f] hover:bg-[#ffb03f]/10 disabled:opacity-40"><Save className="size-3.5" />{saving ? "Salvando..." : "Salvar flow"}</button>
+          <button type="button" onClick={openSimulationHistory} disabled={!flowId || loading || dirty || editDirty} title="Ver simulações recentes deste flow" aria-label="Histórico de simulações" className="rounded-lg border border-white/15 p-1.5 text-[#b9b6b1] hover:border-[#ffb03f]/50 hover:text-[#ffb03f] disabled:opacity-35"><History className="size-4" /></button>
+          <button type="button" onClick={() => { setSimulationScenario("success"); setSimulationIssue(null); setSimulationDialog(true); }} disabled={!flowId || loading || saving || dirty || editDirty || nodes.length === 0 || simulationBusy} title={!flowId || dirty || editDirty ? "Salve o flow antes de simular" : "Simular com dados fictícios"} className="inline-flex items-center gap-1.5 rounded-lg border border-[#8cd7ae]/45 px-2.5 py-1.5 text-xs font-semibold text-[#a9e5c2] hover:bg-[#8cd7ae]/10 disabled:opacity-40"><Play className="size-3.5" />Simular</button>
           <button type="button" onClick={() => requestSwitch("reset")} aria-label="Descartar alterações" title="Descartar alterações" className="rounded-lg border border-white/15 p-1.5 text-[#b9b6b1] hover:text-[#f5f0e7]"><RotateCcw className="size-4" /></button>
         </div>
       </header>
@@ -425,7 +577,7 @@ function EditorCanvas() {
         <div ref={canvasRef} className="absolute inset-0">
           {loading ? <div className="h-full p-5" role="status" aria-label="Carregando flow"><div className="brand-skeleton h-full rounded-xl" /></div>
             : error ? <div role="alert" className="m-5 max-w-md rounded-xl border border-[#ff9186]/30 bg-[#382321] p-4 text-sm text-[#ffd0ca]"><p>{error}</p><button type="button" onClick={() => setListReloadToken((value) => value + 1)} className="mt-3 rounded-lg border border-[#ff9186]/40 px-3 py-1.5 text-xs hover:bg-white/10">Tentar novamente</button></div>
-            : <PipelineEdgeInsertContext.Provider value={(edgeId) => { setInsertEdgeId(edgeId); setSelectedEdgeId(edgeId); setSelectedId(null); setEditDraft(null); setPanel("catalog"); }}><ReactFlow<PipelineDraftNode, Edge>
+            : <PipelineSimulationContext.Provider value={simulatedNodeStates}><PipelineEdgeInsertContext.Provider value={(edgeId) => { setInsertEdgeId(edgeId); setSelectedEdgeId(edgeId); setSelectedId(null); setEditDraft(null); setPanel("catalog"); }}><ReactFlow<PipelineDraftNode, Edge>
                 nodes={nodes}
                 edges={edges}
                 nodeTypes={pipelineNodeTypes}
@@ -442,9 +594,10 @@ function EditorCanvas() {
                 connectionLineType={ConnectionLineType.Bezier}
                 connectionLineStyle={edgeStyle}
                 defaultEdgeOptions={{ type: "pipeline" }}
-              ><Background color="#393a43" gap={24} size={1} /><Controls showInteractive={false} /></ReactFlow></PipelineEdgeInsertContext.Provider>}
+              ><Background color="#393a43" gap={24} size={1} /><Controls showInteractive={false} /></ReactFlow></PipelineEdgeInsertContext.Provider></PipelineSimulationContext.Provider>}
           {feedback && <div role={feedback.ok ? "status" : "alert"} className={"absolute bottom-4 left-4 z-20 max-w-md rounded-lg border px-3 py-2 text-xs shadow-xl " + (feedback.ok ? "border-[#8cd7ae]/40 bg-[#1d3028] text-[#b8e8cc]" : "border-[#ff9186]/40 bg-[#382321] text-[#ffd0ca]")}>{feedback.text}</div>}
         </div>
+        {simulationRun && <SimulationResultPanel run={simulationRun} currentRevision={revision} playbackTimeMs={playbackTimeMs} playing={playing} onClose={() => { setSimulationRun(null); setPlaying(false); }} onReplay={() => { setPlaybackTimeMs(0); setPlaying(true); }} />}
         {panel && <button type="button" className="absolute inset-0 z-10 cursor-default" aria-label="Fechar painel lateral" onClick={() => { setPanel(null); setEditDraft(null); setInsertEdgeId(null); }} />}
         <button type="button" onClick={() => { if (editDirty) { setFeedback({ ok: false, text: "Salve ou cancele a edição da etapa antes de adicionar outra." }); return; } setEditDraft(null); setInsertEdgeId(selectedEdgeId); setPanel((current) => current === "catalog" ? null : "catalog"); }} aria-label="Adicionar etapa" title="Adicionar etapa" className="absolute right-4 top-4 z-30 flex size-11 items-center justify-center rounded-xl bg-[#ffb03f] text-[#242326] shadow-[0_7px_20px_rgba(0,0,0,0.32)] transition hover:bg-[#ffc16a]"><Plus className="size-5" /></button>
         {panel && <aside className="absolute bottom-4 right-4 top-16 z-20 flex w-[min(20rem,calc(100vw-6rem))] flex-col overflow-hidden rounded-xl border border-white/15 bg-[#1f2025] shadow-[-14px_16px_45px_rgba(0,0,0,0.38)]" aria-label={panel === "catalog" ? "Adicionar elementos" : "Configurar etapa"}>
@@ -467,6 +620,8 @@ function EditorCanvas() {
           </div>
         </DialogContent>
       </Dialog>
+      <SimulationSetupDialog open={simulationDialog} flowName={flowName} availableKinds={availableKinds} scenario={simulationScenario} onScenario={(scenario) => { setSimulationScenario(scenario); setSimulationIssue(null); pendingSimulation.current = null; }} busy={simulationBusy} issue={simulationIssue} onClose={() => setSimulationDialog(false)} onRun={() => void runSimulation()} />
+      <SimulationHistoryDialog open={simulationHistoryOpen} runs={simulationHistory} loading={simulationHistoryBusy} issue={simulationHistoryIssue} onClose={() => setSimulationHistoryOpen(false)} onRetry={() => { if (flowId) void loadSimulationHistory(flowId); }} onOpenRun={(id) => void openSimulationRun(id)} />
       <Dialog open={pendingSwitch !== null} onOpenChange={(open) => { if (!open) setPendingSwitch(null); }}>
         <DialogContent showCloseButton={false} className="max-w-md border-white/15 bg-[#202126] text-[#f5f0e7]">
           <DialogTitle>Descartar alterações?</DialogTitle>
