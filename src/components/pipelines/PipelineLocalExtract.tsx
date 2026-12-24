@@ -1,0 +1,148 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { PipelineJobPreview } from "./PipelineJobPreview";
+
+type Target = { type: "job"; jobName: string } | { type: "flow"; flowId: string };
+type Event = { seq: number; at: string; type: string; jobName?: string; rowCount?: number; timingsMs?: Record<string, number>; sourcePrevalidation?: { state: "observed" | "unverified"; sourceFields: string[]; missingSource: string[]; nullableTargets: string[] }; errorCode?: string };
+type Run = { id: string; tenantId: string; target: Target; operation: "preflight" | "run"; rows: number; state: string; createdAt: string; finishedAt: string | null; skippedSteps: string[]; events: Event[] };
+type Capability = { tenantId: string; enabled: boolean; allowedJobs: string[] };
+type Flow = { id: string; name: string };
+const active = new Set(["running", "queued", "cancelling"]);
+
+function errorMessage(code: string | undefined): string {
+  if (!code) return "Erro sem detalhe público. Confira o log local.";
+  const hints: Record<string, string> = {
+    UPSTREAM_ERROR: "A API não respondeu corretamente.", AUTH_EXPIRED: "A autenticação local expirou.",
+    AUTH_UNAVAILABLE: "Credencial local indisponível.", JOB_UNAVAILABLE: "Job não encontrado no agente local.",
+    CONFIG_UNSUPPORTED: "Configuração ainda não compatível com esta leitura.", BUDGET_EXCEEDED: "Tempo ou limite da amostra excedido.",
+  };
+  return hints[code] ?? `Falha informada pelo agente: ${code}`;
+}
+
+function eventLabel(event: Event): string {
+  if (event.type === "started") return "Agente iniciou a leitura";
+  if (event.type === "job_started") return `${event.jobName ?? "Job"}: iniciou`;
+  if (event.type === "job_finished") return `${event.jobName ?? "Job"}: terminou${Number.isSafeInteger(event.rowCount) ? ` · ${event.rowCount} linhas observadas` : ""}`;
+  if (event.type === "job_failed") return `${event.jobName ?? "Job"}: ${errorMessage(event.errorCode)}`;
+  if (event.type === "finished") return "Leitura encerrada pelo agente";
+  if (event.type === "cancelled") return "Cancelamento confirmado";
+  if (event.type === "unknown") return "Resultado incerto; verifique o agente local";
+  return `Evento recebido: ${event.type}`;
+}
+
+function elapsed(start: string, end: string | null, now: number): string {
+  const from = Date.parse(start), to = end ? Date.parse(end) : now;
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to < from) return "—";
+  const seconds = Math.floor((to - from) / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+export function PipelineLocalExtract({ tenantId }: { tenantId: string }) {
+  const [capability, setCapability] = useState<Capability | null>(null);
+  const [flows, setFlows] = useState<Flow[]>([]);
+  const [kind, setKind] = useState<"job" | "flow">("job");
+  const [selection, setSelection] = useState("");
+  const [rows, setRows] = useState(5);
+  const [run, setRun] = useState<Run | null>(null);
+  const [validated, setValidated] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [issue, setIssue] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState(false);
+  const [clock, setClock] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!tenantId) return;
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const [capabilityResponse, flowsResponse] = await Promise.all([
+          fetch(`/api/pipelines/local-extract?tenantId=${encodeURIComponent(tenantId)}`, { cache: "no-store", signal: controller.signal }),
+          fetch(`/api/pipelines/flows?tenantId=${encodeURIComponent(tenantId)}`, { cache: "no-store", signal: controller.signal }),
+        ]);
+        const cap: Partial<Capability> = await capabilityResponse.json().catch(() => ({}));
+        const flowPayload: { flows?: Flow[] } = await flowsResponse.json().catch(() => ({}));
+        if (controller.signal.aborted) return;
+        setCapability({ tenantId, enabled: capabilityResponse.ok && cap.enabled === true, allowedJobs: Array.isArray(cap.allowedJobs) ? cap.allowedJobs : [] });
+        setFlows(flowsResponse.ok && Array.isArray(flowPayload.flows) ? flowPayload.flows : []);
+      } catch { if (!controller.signal.aborted) setCapability({ tenantId, enabled: false, allowedJobs: [] }); }
+    }
+    void load();
+    return () => controller.abort();
+  }, [tenantId]);
+
+  useEffect(() => {
+    const requestedFlowId = new URLSearchParams(window.location.search).get("flowId");
+    if (requestedFlowId && flows.some((flow) => flow.id === requestedFlowId)) { setKind("flow"); setSelection(requestedFlowId); }
+  }, [flows]);
+
+  const enabled = capability?.tenantId === tenantId && capability.enabled;
+  const choices = kind === "job" ? capability?.allowedJobs ?? [] : flows;
+  const selected = kind === "job" ? (choices as string[]).includes(selection) : flows.some((flow) => flow.id === selection);
+  const target: Target = kind === "job" ? { type: "job", jobName: selection } : { type: "flow", flowId: selection };
+  const signature = JSON.stringify({ tenantId, target, rows });
+  const isRunning = Boolean(run && active.has(run.state));
+  const canRun = Boolean(enabled && selected && !busy && !isRunning && validated === signature);
+  const runId = run?.id;
+  const runState = run?.state;
+
+  useEffect(() => {
+    if (!runId || !runState || !active.has(runState)) return;
+    const timer = window.setInterval(() => { if (!document.hidden) setClock(Date.now()); }, 1000);
+    const poll = window.setInterval(async () => {
+      if (document.hidden) return;
+      try {
+        const response = await fetch(`/api/pipelines/local-extract/${encodeURIComponent(runId)}?tenantId=${encodeURIComponent(tenantId)}`, { cache: "no-store" });
+        const payload: { run?: Run } = await response.json();
+        if (response.ok && payload.run?.id === runId && payload.run.tenantId === tenantId) {
+          setRun((current) => current?.id === runId ? payload.run! : current);
+          if (payload.run.operation === "preflight" && payload.run.state === "succeeded" && !payload.run.events.some((event) => event.type === "job_failed")) setValidated(JSON.stringify({ tenantId: payload.run.tenantId, target: payload.run.target, rows: payload.run.rows }));
+        }
+      } catch { /* A próxima leitura pode recuperar o estado. */ }
+    }, 2500);
+    return () => { window.clearInterval(timer); window.clearInterval(poll); };
+  }, [runId, runState, tenantId]);
+
+  async function start(operation: "preflight" | "run") {
+    if (!enabled || !selected || busy || isRunning || operation === "run" && !canRun) return;
+    setBusy(true); setIssue(null); setConfirm(false);
+    if (operation === "preflight") setValidated("");
+    try {
+      const response = await fetch("/api/pipelines/local-extract", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tenantId, target, operation, rows }) });
+      const payload: { runId?: string; state?: string; error?: string } = await response.json();
+      if (!response.ok || !payload.runId) throw new Error(payload.error ?? `Não foi possível iniciar (HTTP ${response.status}).`);
+      if (operation === "run" && target.type === "flow") window.sessionStorage.setItem(`pipeline-local-run:${tenantId}:${target.flowId}`, payload.runId);
+      setRun({ id: payload.runId, tenantId, target, operation, rows, state: payload.state ?? "running", createdAt: "", finishedAt: null, skippedSteps: [], events: [] });
+    } catch (cause) { setIssue(cause instanceof Error ? cause.message : "Falha ao iniciar a leitura."); }
+    finally { setBusy(false); }
+  }
+
+  async function cancel() {
+    if (!run || !isRunning || busy) return;
+    setBusy(true); setIssue(null);
+    try {
+      const response = await fetch(`/api/pipelines/local-extract/${encodeURIComponent(run.id)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tenantId }) });
+      const payload: { run?: Run; error?: string } = await response.json();
+      if (!response.ok || !payload.run) throw new Error(payload.error ?? "Cancelamento não confirmado.");
+      setRun(payload.run);
+    } catch (cause) { setIssue(cause instanceof Error ? cause.message : "Falha ao solicitar cancelamento."); }
+    finally { setBusy(false); }
+  }
+
+  return <section aria-label="Leitura local sem STG" className="brand-admin-panel space-y-4 p-4">
+    <div><div className="flex flex-wrap items-center gap-2"><h2 className="font-semibold">Leitura local de job ou flow</h2><span className="rounded-full border border-[#8cd7ae]/30 px-2 py-0.5 text-[.6875rem] text-[#a7dbb9]">Sem STG/DW</span></div><p className="mt-1 text-xs text-[#b9b6b1]">Testa a conexão da API e lê até 20 linhas por job. O flow usa apenas jobs API autorizados; não executa uma carga completa nem refresh Power BI.</p></div>
+    {!enabled ? <p role="status" className="rounded-lg border border-white/10 p-3 text-xs text-[#b9b6b1]">{capability ? "Leitura local não habilitada para este cliente ou ambiente." : "Verificando disponibilidade da leitura local..."}</p> : <>
+      <div className="grid gap-3 sm:grid-cols-[8rem_minmax(0,1fr)_8rem]"><label className="space-y-1 text-xs text-[#b9b6b1]">Alvo<select value={kind} onChange={(event) => { setKind(event.target.value as typeof kind); setSelection(""); setValidated(""); }} className="mt-1 w-full rounded-lg border border-white/15 bg-[#17181c] px-2 py-2 text-sm text-[#f5f0e7]"><option value="job">Job</option><option value="flow">Flow</option></select></label><label className="space-y-1 text-xs text-[#b9b6b1]">{kind === "job" ? "Job autorizado" : "Flow salvo"}<select value={selection} onChange={(event) => { setSelection(event.target.value); setValidated(""); }} className="mt-1 w-full rounded-lg border border-white/15 bg-[#17181c] px-2 py-2 text-sm text-[#f5f0e7]"><option value="">Selecione...</option>{kind === "job" ? (choices as string[]).map((name) => <option key={name} value={name}>{name}</option>) : flows.map((flow) => <option key={flow.id} value={flow.id}>{flow.name}</option>)}</select></label><label className="space-y-1 text-xs text-[#b9b6b1]">Linhas por job<select value={rows} onChange={(event) => { setRows(Number(event.target.value)); setValidated(""); }} className="mt-1 w-full rounded-lg border border-white/15 bg-[#17181c] px-2 py-2 text-sm text-[#f5f0e7]"><option value={5}>5</option><option value={10}>10</option><option value={20}>20</option></select></label></div>
+      {kind === "flow" && !flows.length && <p className="text-xs text-[#ffcb7f]">Nenhum flow salvo disponível para este cliente.</p>}
+      <div className="flex flex-wrap gap-2"><button type="button" onClick={() => void start("preflight")} disabled={!selected || busy || isRunning} className="rounded-lg border border-[#ffb03f]/45 px-3 py-2 text-xs font-semibold text-[#ffcb7f] disabled:opacity-40">{busy ? "Aguarde..." : "Testar conexão"}</button><button type="button" onClick={() => setConfirm(true)} disabled={!canRun} className="rounded-lg bg-[#ffb03f] px-3 py-2 text-xs font-semibold text-[#242326] disabled:opacity-40">Executar amostra</button>{isRunning && <button type="button" onClick={() => void cancel()} disabled={busy} className="rounded-lg border border-[#ff9186]/40 px-3 py-2 text-xs text-[#ffb3aa] disabled:opacity-40">Cancelar leitura</button>}</div>
+      {selected && validated !== signature && !isRunning && <p className="text-xs text-[#92918f]">Teste a conexão desta seleção antes de executar a amostra.</p>}
+      {issue && <p role="alert" className="rounded-lg border border-[#ff9186]/30 bg-[#ff9186]/[.05] p-3 text-xs text-[#ffb3aa]">{issue}</p>}
+      {run && <div role="status" className="rounded-lg border border-white/10 bg-[#19191d] p-3 text-xs"><div className="flex flex-wrap items-center justify-between gap-2"><p className="font-semibold text-[#f5f0e7]">{run.operation === "preflight" ? "Teste de conexão" : "Leitura da amostra"} · {run.state === "succeeded" ? "concluída" : run.state === "failed" ? "com falha" : run.state === "cancelled" ? "cancelada" : run.state === "unknown" ? "resultado incerto" : "em andamento"}</p><p className="font-mono tabular-nums text-[#ffcb7f]">{elapsed(run.createdAt, run.finishedAt, clock)}</p></div><p className="mt-1 text-[#92918f]">{run.events.length} eventos recebidos do agente. Sem estimativa de percentual.</p>{run.skippedSteps.length > 0 && <p className="mt-1 text-[#b9b6b1]">Etapas não executadas: {run.skippedSteps.join(", ")}</p>}<ol className="mt-3 max-h-64 space-y-2 overflow-y-auto border-l border-white/15 pl-3">{run.events.map((event) => <li key={event.seq} className="relative text-[#d2cec7]"><span className="absolute -left-[.98rem] top-1 size-1.5 rounded-full bg-[#ffb03f]" /><span className="font-mono text-[#92918f]">{new Date(event.at).toLocaleTimeString("pt-BR")}</span> · {eventLabel(event)}{event.timingsMs && <span className="mt-0.5 block text-[#92918f]">{Object.entries(event.timingsMs).filter(([, value]) => Number.isFinite(value)).map(([stage, value]) => `${stage}: ${(value / 1000).toFixed(2)} s`).join(" · ")}</span>}{event.sourcePrevalidation?.missingSource.length ? <span className="mt-0.5 block text-[#ffcb7f]">Campos não observados nesta amostra: {event.sourcePrevalidation.missingSource.join(", ")}. Podem existir em outros registros.</span> : null}{event.sourcePrevalidation?.nullableTargets.length ? <span className="mt-0.5 block text-[#b9b6b1]">Colunas que podem ficar vazias: {event.sourcePrevalidation.nullableTargets.join(", ")}</span> : null}</li>)}</ol>{run.operation === "preflight" && run.state === "succeeded" && !run.events.some((event) => event.type === "job_failed") && <p className="mt-3 text-[#a7dbb9]">Conexão testada nesta seleção. O mapping será testado apenas na leitura da amostra.</p>}</div>}
+      {kind === "job" && selected && <div className="rounded-lg border border-white/10 bg-[#19191d] p-3"><p className="mb-2 text-xs text-[#b9b6b1]">Para ver as células do DataFrame deste job, use a prévia abaixo. O diário acima registra apenas metadados da leitura.</p><PipelineJobPreview key={`${tenantId}:${selection}`} tenantId={tenantId} jobName={selection} /></div>}
+      {kind === "flow" && run?.target.type === "flow" && run.operation === "run" && <Link href="/pipelines/flows" className="inline-block text-xs font-semibold text-[#ffcb7f] hover:underline">Acompanhar jobs desta leitura no canvas do flow</Link>}
+    </>}
+    <Dialog open={confirm} onOpenChange={setConfirm}><DialogContent showCloseButton={false} className="max-w-md border-white/15 bg-[#202126] text-[#f5f0e7]"><DialogTitle>Executar leitura de amostra?</DialogTitle><DialogDescription className="text-sm text-[#b9b6b1]">Ler até {rows} linhas por job em {kind === "job" ? `“${selection}”` : "todo o flow selecionado"}? A conectividade foi pré-validada nesta seleção. O mapping ainda não foi testado. O agente não deve inserir STG/DW nem atualizar Power BI.</DialogDescription><div className="flex justify-end gap-2"><button type="button" onClick={() => setConfirm(false)} className="rounded-lg border border-white/15 px-3 py-2 text-xs">Voltar</button><button type="button" onClick={() => void start("run")} disabled={!canRun} className="rounded-lg bg-[#ffb03f] px-3 py-2 text-xs font-semibold text-[#242326] disabled:opacity-40">Confirmar leitura</button></div></DialogContent></Dialog>
+  </section>;
+}

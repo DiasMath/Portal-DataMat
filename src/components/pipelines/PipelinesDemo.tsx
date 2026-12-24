@@ -29,6 +29,7 @@ import { PipelineJobPreview } from "./PipelineJobPreview";
 import { PipelineNodeInspector, createDraftData, validateDraftData, type DraftKind, type DraftNodeData, type InspectorInventory } from "./PipelineNodeInspector";
 import { PipelineSimulationContext, type SimulatedNodeState } from "./PipelineSimulationContext";
 import { PipelineObservationContext } from "./PipelineObservationContext";
+import { PipelineLocalRunContext, type LocalJobState } from "./PipelineLocalRunContext";
 import { projectJobObservations } from "./flow-observation";
 import { SimulationHistoryDialog, SimulationResultPanel, SimulationSetupDialog, type SimulatedRun, type SimulatedRunSummary, type SimulationScenario } from "./PipelineSimulationUI";
 import { usePipelineTenant } from "./usePipelineTenant";
@@ -51,6 +52,7 @@ type StoredFlow = FlowSummary & {
   nodes: Array<{ id: string; kind: DraftKind; label: string; position: { x: number; y: number }; config: Record<string, string>; mappings: DraftNodeData["mappings"] }>;
   edges: Array<{ id: string; source: string; target: string }>;
 };
+type LocalRunView = { id: string; tenantId: string; target: { type: string; flowId?: string }; operation: string; state: string; events: Array<{ seq: number; type: string; jobName?: string }> };
 
 function readError(value: unknown, fallback: string): string {
   if (value && typeof value === "object" && "error" in value && typeof value.error === "string") return value.error;
@@ -191,6 +193,7 @@ function EditorCanvas() {
   const [observedTenant, setObservedTenant] = useState<OverviewView["tenants"][number] | null>(null);
   const [observationLoading, setObservationLoading] = useState(false);
   const [observationIssue, setObservationIssue] = useState<string | null>(null);
+  const [localRun, setLocalRun] = useState<LocalRunView | null>(null);
   const [observationReload, setObservationReload] = useState(0);
   const { getNodes, setViewport } = useReactFlow<PipelineDraftNode, Edge>();
   const nodesInitialized = useNodesInitialized();
@@ -236,6 +239,45 @@ function EditorCanvas() {
   const finishedObservedJobs = [...observedNodeStates.values()].filter((item) => item.status === "success" || item.status === "failed").length;
   const observedJobProgress = flowJobCount > 0 ? Math.round(100 * finishedObservedJobs / flowJobCount) : 0;
   const operationMode = tenantId !== demoTenantId && !editing;
+
+  useEffect(() => {
+    if (!flowId || tenantId === demoTenantId) return;
+    const runId = window.sessionStorage.getItem(`pipeline-local-run:${tenantId}:${flowId}`);
+    if (!runId) return;
+    const controller = new AbortController();
+    async function load() {
+      if (document.hidden) return;
+      try {
+        const response = await fetch(`/api/pipelines/local-extract/${encodeURIComponent(runId!)}?tenantId=${encodeURIComponent(tenantId)}`, { cache: "no-store", signal: controller.signal });
+        const payload: { run?: LocalRunView } = await response.json();
+        if (response.ok && payload.run?.id === runId && payload.run.tenantId === tenantId && payload.run.target.flowId === flowId && payload.run.operation === "run" && !controller.signal.aborted) {
+          setLocalRun(payload.run);
+          if (payload.run.state !== "running") window.clearInterval(timer);
+        }
+      } catch { /* Mantém a última leitura até o próximo polling. */ }
+    }
+    const timer = window.setInterval(() => void load(), 2500);
+    void load();
+    return () => { controller.abort(); window.clearInterval(timer); };
+  }, [tenantId, flowId]);
+
+  const currentLocalRun = localRun?.tenantId === tenantId && localRun.target.flowId === flowId ? localRun : null;
+  const localJobStates = useMemo(() => {
+    const states = new Map<string, LocalJobState>();
+    if (!currentLocalRun) return states;
+    const jobNodes = nodes.filter((node) => node.data.kind === "job");
+    const names = jobNodes.map((node) => (node.data.config.jobRef || node.data.label).trim());
+    for (const node of jobNodes) {
+      const name = (node.data.config.jobRef || node.data.label).trim();
+      if (!name || names.filter((candidate) => candidate === name).length !== 1) continue;
+      const events = currentLocalRun.events.filter((event) => event.jobName === name).sort((left, right) => left.seq - right.seq);
+      const last = events.at(-1);
+      if (last?.type === "job_started") states.set(node.id, "running");
+      else if (last?.type === "job_finished") states.set(node.id, "finished");
+      else if (last?.type === "job_failed") states.set(node.id, "failed");
+    }
+    return states;
+  }, [currentLocalRun, nodes]);
 
   useEffect(() => {
     if (tenantId === demoTenantId) { setObservedTenant(null); setObservationIssue(null); setObservationLoading(false); return; }
@@ -772,6 +814,7 @@ function EditorCanvas() {
         <span role="status" className="hidden rounded-full border border-white/10 px-2 py-0.5 text-[.6875rem] text-[#b9b6b1] sm:inline">{dirty || editDirty ? "Alterações não salvas" : flowId ? `Salvo · rev. ${revision}` : "Novo rascunho"}</span>
         <span className="hidden text-xs text-[#92918f] lg:inline">{nodes.length} etapas · {edges.length} ligações</span>
         <div className="ml-auto flex items-center gap-1.5">
+          {operationMode && flowId && <Link href={`/pipelines/manual?tenantId=${encodeURIComponent(tenantId)}&flowId=${encodeURIComponent(flowId)}`} className="rounded-lg border border-[#8cd7ae]/40 px-2.5 py-1.5 text-xs font-semibold text-[#a9e5c2] hover:bg-[#8cd7ae]/10">Pré-validar flow</Link>}
           {tenantId !== demoTenantId && <button type="button" onClick={() => { if (editing && (dirty || editDirty)) { setFeedback({ ok: false, text: "Salve ou descarte as alterações antes de voltar ao acompanhamento." }); return; } setSelectedId(null); setEditDraft(null); setEditing((value) => !value); }} className="inline-flex items-center gap-1.5 rounded-lg border border-[#ffb03f]/45 px-2.5 py-1.5 text-xs font-semibold text-[#ffcb7f] hover:bg-[#ffb03f]/10"><Pencil className="size-3.5" />{operationMode ? "Editar flow" : "Acompanhar"}</button>}
           {!operationMode && <>
           <button type="button" onClick={() => setEditDeleteOpen(true)} disabled={!selectedId} aria-label="Excluir etapa selecionada" title="Excluir etapa selecionada" className="rounded-lg border border-white/15 p-1.5 text-[#b9b6b1] hover:text-[#ff9186] disabled:opacity-35"><Trash2 className="size-4" /></button>
@@ -799,11 +842,12 @@ function EditorCanvas() {
           <span className="hidden text-[#92918f] md:inline">Fins observados; não indica percentual de tempo.</span>
         </div>}
       </div>}
+      {currentLocalRun && <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-[#8cd7ae]/25 bg-[#8cd7ae]/[.05] px-4 py-2 text-[.6875rem] text-[#d2cec7]"><strong className="text-[#a9e5c2]">Leitura local de amostra · {currentLocalRun.state === "running" ? "em andamento" : currentLocalRun.state === "succeeded" ? "encerrada" : currentLocalRun.state === "failed" ? "com falha" : currentLocalRun.state === "cancelled" ? "cancelada" : "resultado incerto"}</strong><span>{localJobStates.size} jobs com evento recebido</span><span>Somente eventos do agente; sem percentual estimado.</span><Link href={`/pipelines/manual?tenantId=${encodeURIComponent(tenantId)}&flowId=${encodeURIComponent(flowId ?? "")}`} className="ml-auto text-[#ffcb7f] hover:underline">Abrir diário da leitura</Link></div>}
       <section className="relative min-h-0 flex-1 bg-[#18191d]" aria-label="Canvas do flow">
         <div ref={canvasRef} className="absolute inset-0">
           {loading ? <div className="h-full p-5" role="status" aria-label="Carregando flow"><div className="brand-skeleton h-full rounded-xl" /></div>
             : error ? <div role="alert" className="m-5 max-w-md rounded-xl border border-[#ff9186]/30 bg-[#382321] p-4 text-sm text-[#ffd0ca]"><p>{error}</p><button type="button" onClick={() => setListReloadToken((value) => value + 1)} className="mt-3 rounded-lg border border-[#ff9186]/40 px-3 py-1.5 text-xs hover:bg-white/10">Tentar novamente</button></div>
-            : <PipelineObservationContext.Provider value={observedNodeStates}><PipelineSimulationContext.Provider value={simulatedNodeStates}><PipelineEdgeInsertContext.Provider value={operationMode ? null : (edgeId) => { setInsertEdgeId(edgeId); setSelectedEdgeId(edgeId); setSelectedId(null); setEditDraft(null); setPanel("catalog"); }}><ReactFlow<PipelineDraftNode, Edge>
+            : <PipelineLocalRunContext.Provider value={localJobStates}><PipelineObservationContext.Provider value={observedNodeStates}><PipelineSimulationContext.Provider value={simulatedNodeStates}><PipelineEdgeInsertContext.Provider value={operationMode ? null : (edgeId) => { setInsertEdgeId(edgeId); setSelectedEdgeId(edgeId); setSelectedId(null); setEditDraft(null); setPanel("catalog"); }}><ReactFlow<PipelineDraftNode, Edge>
                 nodes={nodes}
                 edges={edges}
                 nodeTypes={pipelineNodeTypes}
@@ -824,7 +868,7 @@ function EditorCanvas() {
                 connectionLineType={ConnectionLineType.Bezier}
                 connectionLineStyle={edgeStyle}
                 defaultEdgeOptions={{ type: "pipeline" }}
-              ><Background color="#393a43" gap={24} size={1} /><Controls showInteractive={false} /></ReactFlow></PipelineEdgeInsertContext.Provider></PipelineSimulationContext.Provider></PipelineObservationContext.Provider>}
+              ><Background color="#393a43" gap={24} size={1} /><Controls showInteractive={false} /></ReactFlow></PipelineEdgeInsertContext.Provider></PipelineSimulationContext.Provider></PipelineObservationContext.Provider></PipelineLocalRunContext.Provider>}
           {feedback && <div role={feedback.ok ? "status" : "alert"} className={"absolute bottom-4 left-4 z-20 max-w-md rounded-lg border px-3 py-2 text-xs shadow-xl " + (feedback.ok ? "border-[#8cd7ae]/40 bg-[#1d3028] text-[#b8e8cc]" : "border-[#ff9186]/40 bg-[#382321] text-[#ffd0ca]")}>{feedback.text}</div>}
         </div>
         {simulationRun && <SimulationResultPanel run={simulationRun} currentRevision={revision} playbackTimeMs={playbackTimeMs} playing={playing} onClose={() => { setSimulationRun(null); setPlaying(false); }} onReplay={() => { setPlaybackTimeMs(0); setPlaying(true); }} />}

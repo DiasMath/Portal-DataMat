@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
-import { LocalPreviewError, type LocalPreviewMode } from "./local-api-preview";
+import { LocalPreviewError, validateLocalPreviewResult, type LocalPreviewMode, type LocalPreviewResult } from "./local-api-preview";
 
 export type DraftApiConfig = {
   jobName: string; baseUrl: string; endpointPath: string; authKind: "none" | "oauth2_generic" | "api_key";
@@ -11,6 +11,7 @@ export type DraftApiConfig = {
 };
 export type DraftPreviewInput = { tenantId: string; mode: LocalPreviewMode; rows: number; config: DraftApiConfig };
 export type DraftPreviewConfig = { root: string; python: string; worker: string };
+export type DraftPreviewResult = LocalPreviewResult & { sourcePrevalidation?: { state: "observed" | "unverified"; sourceFields: string[]; missingSource: string[]; nullableTargets: string[] } };
 
 const tenantPattern = /^[A-Za-z0-9_-]{1,64}$/;
 const jobPattern = /^[\p{L}\p{N} _.-]{1,100}$/u;
@@ -117,4 +118,23 @@ export function normalizeDraftPreviewInput(value: unknown, env: NodeJS.ProcessEn
     out.metaCols = config.metaCols.map(field);
   }
   return { tenantId: input.tenantId, mode: input.mode, rows: input.rows as number, config: out };
+}
+
+export function validateDraftPreviewResult(value: unknown, input: DraftPreviewInput): DraftPreviewResult {
+  const row = record(value);
+  const { sourcePrevalidation, ...base } = row;
+  const checked = validateLocalPreviewResult(base, { tenantId: input.tenantId, jobName: input.config.jobName, rows: input.rows, mode: input.mode });
+  if (input.mode === "probe") {
+    if (sourcePrevalidation !== undefined) throw new LocalPreviewError(502, "Resposta inválida do agente de prévia.");
+    return checked;
+  }
+  const observation = record(sourcePrevalidation);
+  only(observation, ["state", "sourceFields", "missingSource", "nullableTargets"]);
+  if (Object.keys(observation).length !== 4 || observation.state !== "observed" && observation.state !== "unverified" ||
+      !Array.isArray(observation.sourceFields) || observation.sourceFields.length > 100 ||
+      !Array.isArray(observation.missingSource) || observation.missingSource.length > 50 ||
+      !Array.isArray(observation.nullableTargets) || observation.nullableTargets.length !== observation.missingSource.length) throw new LocalPreviewError(502, "Resposta inválida do agente de prévia.");
+  const sourceFields = observation.sourceFields.map(field), missingSource = observation.missingSource.map(field), nullableTargets = observation.nullableTargets.map(field);
+  if (missingSource.some((name) => sourceFields.includes(name))) throw new LocalPreviewError(502, "Resposta inválida do agente de prévia.");
+  return { ...checked, sourcePrevalidation: { state: observation.state, sourceFields, missingSource, nullableTargets } };
 }

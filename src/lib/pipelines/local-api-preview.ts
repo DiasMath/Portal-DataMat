@@ -10,6 +10,7 @@ export type LocalPreviewResult = {
   rows: Record<string, string | number | boolean | null>[];
   rowCount: number; truncated: boolean;
   timingsMs: { total: number; extraction?: number; mapping?: number };
+  sourcePrevalidation?: { state: "observed" | "unverified"; sourceFields: string[]; missingSource: string[]; nullableTargets: string[] };
 };
 
 export class LocalPreviewError extends Error {
@@ -77,7 +78,8 @@ function plainRecord(value: unknown): value is Record<string, unknown> {
 
 export function validateLocalPreviewResult(value: unknown, input: LocalPreviewInput): LocalPreviewResult {
   const invalid = () => new LocalPreviewError(502, "Resposta inválida do agente de prévia.");
-  if (!plainRecord(value) || Object.keys(value).sort().join(",") !== "columns,jobName,mode,rowCount,rows,sourceType,status,timingsMs,truncated") throw invalid();
+  if (!plainRecord(value) || Object.keys(value).some((key) => !["columns", "jobName", "mode", "rowCount", "rows", "sourceType", "status", "timingsMs", "truncated", "sourcePrevalidation"].includes(key))
+      || ["columns", "jobName", "mode", "rowCount", "rows", "sourceType", "status", "timingsMs", "truncated"].some((key) => !Object.hasOwn(value, key))) throw invalid();
   if (value.status !== "ok" || value.mode !== input.mode || value.jobName !== input.jobName || value.sourceType !== "api" || typeof value.truncated !== "boolean") throw invalid();
   if (!Array.isArray(value.columns) || value.columns.length > 50 || !Array.isArray(value.rows) || value.rows.length > input.rows) throw invalid();
   if (!Number.isSafeInteger(value.rowCount) || value.rowCount !== value.rows.length) throw invalid();
@@ -87,6 +89,20 @@ export function validateLocalPreviewResult(value: unknown, input: LocalPreviewIn
     names.add(column.name);
   }
   if (input.mode === "probe" && (value.columns.length || value.rows.length || value.truncated)) throw invalid();
+  if (input.mode === "probe" && value.sourcePrevalidation !== undefined) throw invalid();
+  if (value.sourcePrevalidation !== undefined) {
+    const observed = value.sourcePrevalidation;
+    if (!plainRecord(observed) || Object.keys(observed).sort().join(",") !== "missingSource,nullableTargets,sourceFields,state"
+        || observed.state !== "observed" && observed.state !== "unverified"
+        || !Array.isArray(observed.sourceFields) || observed.sourceFields.length > 100
+        || !Array.isArray(observed.missingSource) || observed.missingSource.length > 50
+        || !Array.isArray(observed.nullableTargets) || observed.nullableTargets.length !== observed.missingSource.length) throw invalid();
+    for (const field of [...observed.sourceFields, ...observed.missingSource, ...observed.nullableTargets]) {
+      if (typeof field !== "string" || !/^[A-Za-z_][A-Za-z0-9_.-]{0,79}$/.test(field)) throw invalid();
+    }
+    const sourceFields = observed.sourceFields as string[];
+    if ((observed.missingSource as string[]).some((field) => sourceFields.includes(field))) throw invalid();
+  }
   for (const row of value.rows) {
     if (!plainRecord(row) || Object.keys(row).length !== names.size || Object.keys(row).some((key) => !names.has(key))) throw invalid();
     for (const cell of Object.values(row)) {

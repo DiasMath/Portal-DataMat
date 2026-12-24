@@ -472,10 +472,12 @@ class _TimedAdapter:
         self.clock = clock
         self.extraction_ms = 0
         self.raw_count = 0
+        self.raw = None
 
     def extract_raw(self):
         started = self.clock()
         raw = self.adapter.extract_raw()
+        self.raw = raw
         self.extraction_ms = round((self.clock() - started) * 1000)
         self.raw_count = len(raw) if raw is not None else 0
         return raw
@@ -551,12 +553,12 @@ def run_preview(root: Path, tenant: str, job_name: str, rows: int, mode: str, *,
         if combinations > 16:
             raise PreviewError("BUDGET_EXCEEDED")
     auth = _auth(job, env, root.resolve())
-    safe_get = SafeGet(host, base_path, transport=transport, resolver=resolver, clock=clock)
     logging.disable(logging.CRITICAL)
     sys.path.insert(0, str(root.resolve()))
     try:
         from core.adapters.api_adapter import APISourceAdapter
         from core.datamat import DataMat
+        safe_get = SafeGet(host, base_path, transport=transport, resolver=resolver, clock=clock)
         adapter = APISourceAdapter(
             endpoint=endpoint, auth={"kind": "none"}, base_url=base_url,
             paging=getattr(job, "paging", None), params=getattr(job, "params", None),
@@ -596,12 +598,23 @@ def run_preview(root: Path, tenant: str, job_name: str, rows: int, mode: str, *,
         dataframe = datamat.run_etl_job_extract_only(timed_adapter, job, mapping)
         job_ms = round((clock() - transform_started) * 1000)
         columns, sample, truncated = _sample(dataframe, rows)
-        return {"status": "ok", "mode": mode, "jobName": job_name, "sourceType": "api",
+        result = {"status": "ok", "mode": mode, "jobName": job_name, "sourceType": "api",
                 "columns": columns, "rows": sample, "rowCount": len(sample),
                 "truncated": truncated or timed_adapter.raw_count > rows,
                 "timingsMs": {"total": round((clock() - t0) * 1000),
                               "extraction": timed_adapter.extraction_ms,
                               "mapping": max(0, job_ms - timed_adapter.extraction_ms)}}
+        if mode == "preview":
+            import pandas as pd
+            raw = timed_adapter.raw
+            normalized = raw if isinstance(raw, pd.DataFrame) else datamat._normalize_data(raw, mapping, job_name) if raw else pd.DataFrame()
+            source_fields = [str(name) for name in normalized.columns]
+            if len(source_fields) > 100 or any(not SAFE_FIELD.fullmatch(name) for name in source_fields):
+                raise PreviewError("SOURCE_SCHEMA_UNAVAILABLE")
+            missing = [name for name in mapping.src_to_tgt if name not in source_fields]
+            result["sourcePrevalidation"] = {"state": "observed" if timed_adapter.raw_count else "unverified", "sourceFields": source_fields,
+                                             "missingSource": missing, "nullableTargets": [mapping.src_to_tgt[name] for name in missing]}
+        return result
     finally:
         sys.path.pop(0)
 

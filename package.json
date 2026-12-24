@@ -5,6 +5,8 @@
   "scripts": {
     "predev": "node scripts/prepare-duckdb-assets.mjs",
     "dev": "next dev --webpack",
+    "predev:pipelines": "node scripts/prepare-duckdb-assets.mjs",
+    "dev:pipelines": "next dev --webpack --hostname 127.0.0.1 --port 3200",
     "prebuild": "node scripts/prepare-duckdb-assets.mjs",
     "build": "next build --webpack",
     "start": "next start",

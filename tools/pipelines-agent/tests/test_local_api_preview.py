@@ -216,6 +216,10 @@ class WorkerTests(StaticConfigurationTests):
                 import pandas as pd
                 return pd.DataFrame(adapter.extract_raw()).rename(columns=mapping.src_to_tgt)
 
+            def _normalize_data(self, raw, _mapping, _job):
+                import pandas as pd
+                return pd.json_normalize(raw)
+
         api.APISourceAdapter = FakeAdapter
         datamat.DataMat = FakeDataMat
         return {"core": core, "core.adapters": adapters,
@@ -264,7 +268,27 @@ class WorkerTests(StaticConfigurationTests):
                                  transport=transport, resolver=self.PUBLIC_DNS)
         self.assertEqual(result["rows"], [{"Id": 1, "Token": "[masked]"}])
         self.assertEqual(result["rowCount"], 1)
+        self.assertEqual(result["sourcePrevalidation"], {"state": "observed", "sourceFields": ["id", "token"],
+                                                         "missingSource": [], "nullableTargets": []})
         self.assertEqual(len(transport.calls), 1)
+
+    def test_preview_reports_missing_source_before_mapping_fills_null(self):
+        import importlib.util
+        if importlib.util.find_spec("pandas") is None:
+            self.skipTest("Run with the _PY virtualenv")
+        (self.root / "core").mkdir()
+        (self.root / "core" / "datamat.py").write_text("# fixture\n")
+        config = {"jobName": "New API", "baseUrl": "https://api.example.test/v3", "endpointPath": "items",
+                  "authKind": "none", "fields": [{"source": "id", "target": "Id"},
+                                                 {"source": "missing_field", "target": "Target"}]}
+        transport = FakeSession(FakeResponse(b'{"data":[{"id":1}]}'))
+        with patch.dict("os.environ", {"PIPELINE_PREVIEW_ALLOWED_HOSTS": "api.example.test"}), \
+                patch.dict(sys.modules, self.fake_py_modules()):
+            result = run_preview(self.root, "TEST", "", 1, "preview", draft_config=config,
+                                 transport=transport, resolver=self.PUBLIC_DNS)
+        self.assertEqual(result["sourcePrevalidation"]["missingSource"], ["missing_field"])
+        self.assertEqual(result["sourcePrevalidation"]["nullableTargets"], ["Target"])
+        self.assertEqual(result["sourcePrevalidation"]["state"], "observed")
 
     def test_new_api_draft_allows_name_and_email_query_filters_but_masks_cells(self):
         import importlib.util
@@ -318,6 +342,8 @@ class ActualMappingWithFakeHttpTests(unittest.TestCase):
         self.assertEqual(result["status"], "ok")
         self.assertEqual(result["rows"][0]["CodigoCategoriaFinanceira"], 7)
         self.assertEqual(result["rows"][0]["Descricao"], "Teste")
+        self.assertEqual(result["sourcePrevalidation"]["state"], "observed")
+        self.assertEqual(result["sourcePrevalidation"]["missingSource"], [])
         self.assertEqual(len(session.calls), 2)
         self.assertTrue(all(call[1] == "8.8.8.8" for call in session.calls))
 

@@ -29,6 +29,9 @@ test("resposta do worker aceita tabela limitada e rejeita células, colunas e co
   const input = { tenantId: "CLIENTE", jobName: "Carga API", mode: "preview", rows: 5 };
   const valid = { status: "ok", mode: "preview", jobName: "Carga API", sourceType: "api", columns: [{ name: "id", dtype: "int64" }], rows: [{ id: 1 }], rowCount: 1, truncated: false, timingsMs: { total: 10, extraction: 7, mapping: 3 } };
   assert.deepEqual(validateLocalPreviewResult(valid, input), valid);
+  const observed = { ...valid, sourcePrevalidation: { state: "observed", sourceFields: ["id"], missingSource: ["missing"], nullableTargets: ["Target"] } };
+  assert.deepEqual(validateLocalPreviewResult(observed, input), observed);
+  assert.throws(() => validateLocalPreviewResult({ ...valid, sourcePrevalidation: { ...observed.sourcePrevalidation, token: "secret" } }, input), LocalPreviewError);
   for (const bad of [
     { ...valid, columns: [null] },
     { ...valid, columns: [{ name: "id", dtype: "int64" }, { name: "id", dtype: "object" }] },

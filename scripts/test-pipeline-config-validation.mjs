@@ -18,6 +18,21 @@ test("refs válidas ainda ficam não verificadas no banco; nenhum publicável", 
   assert.equal(JSON.stringify(result).includes("publicable"), false);
 });
 
+test("pré-validação de origem e STG distingue amostra de metadados completos", () => {
+  const now = Date.parse("2030-01-02T12:00:00.000Z");
+  const capturedAt = "2030-01-02T11:00:00.000Z";
+  const schema = { schemaVersion: 1, source: "mysql_information_schema_readonly", tenantId, capturedAt,
+    tables: [{ schema: "stg_demo", name: "stg_pedidos", columns: [{ name: "pedido_id", type: "bigint", nullable: false, ordinal: 1 }] }] };
+  const sample = { schemaVersion: 1, tenantId, sourceName: "Pedidos API", sourceType: "api", evidence: "api_sample", capturedAt, fields: [], complete: false };
+  const sampleResult = validateConfigDrafts(tenantId, [source, mapping, job], [], inventory, schema, now, [sample]);
+  const samplePreflight = sampleResult.items.find((item) => item.id === "j1").prevalidation;
+  assert.equal(samplePreflight.state, "observed");
+  assert.deepEqual(samplePreflight.issues, [{ code: "source_field_unobserved", severity: "warning" }]);
+  const complete = { ...sample, evidence: "openapi_schema", fields: ["id"], complete: true };
+  const completeResult = validateConfigDrafts(tenantId, [source, mapping, job], [], inventory, schema, now, [complete]);
+  assert.equal(completeResult.items.find((item) => item.id === "j1").prevalidation.state, "confirmed");
+});
+
 test("refs órfãs, duplicatas NFKC/casefold e grafo inválido são apontados", () => {
   const badJob = { ...job, config: { ...job.config, sourceRef: "Inexistente", mappingRef: "Inexistente" } };
   const duplicate = { ...source, id: "s2", name: "PEDIDOS API" };

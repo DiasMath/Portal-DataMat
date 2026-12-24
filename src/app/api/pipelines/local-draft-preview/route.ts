@@ -2,8 +2,8 @@ import { spawn } from "node:child_process";
 import { NextRequest, NextResponse } from "next/server";
 import { validateMasterAdmin } from "@/lib/auth-helpers";
 import { assertCommandSameOrigin, CommandProtocolError } from "@/lib/pipelines/command-protocol";
-import { acquireLocalPreview, LocalPreviewError, parseLocalPreviewTenant, validateLocalPreviewResult } from "@/lib/pipelines/local-api-preview";
-import { localDraftPreviewConfig, normalizeDraftPreviewInput } from "@/lib/pipelines/local-draft-preview";
+import { acquireLocalPreview, LocalPreviewError, parseLocalPreviewTenant } from "@/lib/pipelines/local-api-preview";
+import { localDraftPreviewConfig, normalizeDraftPreviewInput, validateDraftPreviewResult } from "@/lib/pipelines/local-draft-preview";
 
 export const runtime = "nodejs";
 const headers = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" };
@@ -102,8 +102,7 @@ export async function POST(request: NextRequest) {
       if (data.status === "error" && typeof data.errorCode === "string" && /^[A-Z_]{1,50}$/.test(data.errorCode)) {
         return response({ error: "Não foi possível consultar esta API ou montar a amostra.", errorCode: data.errorCode }, 422);
       }
-      return response(validateLocalPreviewResult(data, { tenantId: input.tenantId, mode: input.mode,
-        rows: input.rows, jobName: input.config.jobName }));
+      return response(validateDraftPreviewResult(data, input));
     } finally { release(); }
   } catch (error) { return failure(error); }
 }

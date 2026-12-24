@@ -10,6 +10,17 @@ export type DraftValidationItem = {
   databaseVerified: false;
   stgTableObserved?: { schema: string; name: string; capturedAt: string };
   stgColumnsObserved?: { schema: string; table: string; capturedAt: string; matched: number; missing: number; total: number; missingTargets: string[] };
+  prevalidation?: {
+    state: "confirmed" | "observed" | "unverified";
+    source: "confirmed" | "observed" | "unverified";
+    stg: "confirmed" | "observed" | "unverified";
+    sourceEvidence: string | null;
+    observedAt: string | null;
+    matchedSource: number;
+    missingSource: string[];
+    missingTargets: string[];
+    issues: Array<{ code: string; severity: "info" | "warning" | "error" }>;
+  };
   issues: Array<{ code: string; message: string }>;
   review?: { state: "needs_runtime_review" | "metadata_only" | "manual"; issues: Array<{ code: string; field: string; message: string }> };
 };
@@ -79,10 +90,29 @@ export function DraftValidationDetails({ item }: { item: DraftValidationItem | n
       Campos STG observados: {item.stgColumnsObserved.matched}/{item.stgColumnsObserved.total}
       {item.stgColumnsObserved.missing ? ` · ${item.stgColumnsObserved.missing} ausente(s)` : ""}
     </span>}
+    {item.prevalidation && <span className="block text-[#b9b6b1]">Origem: {evidenceLabel(item.prevalidation.source)} · STG: {evidenceLabel(item.prevalidation.stg)}</span>}
     {item.issues.slice(0, 2).map((entry, index) => <span key={`${entry.code}-${index}`} className="block text-[#b9b6b1]">{entry.message}</span>)}
     {item.issues.length > 2 && <span className="block text-[#92918f]">+{item.issues.length - 2} pendências. Abra para revisar.</span>}
     {item.issues.length > 0 && <span className="block text-[#ffb03f]">Abra o item para corrigir.</span>}
   </span>;
+}
+
+function evidenceLabel(state: "confirmed" | "observed" | "unverified"): string {
+  return state === "confirmed" ? "confirmado por metadados" : state === "observed" ? "observado parcialmente" : "não verificado";
+}
+
+export function DraftPrevalidation({ item }: { item: DraftValidationItem | null | undefined }) {
+  const check = item?.prevalidation;
+  if (!check) return null;
+  return <section aria-label="Pré-validação de campos" className="rounded-lg border border-white/10 bg-[#19191d] p-3 text-xs">
+    <h3 className="font-semibold text-[#f5f0e7]">Pré-validação dos campos</h3>
+    <p className="mt-1 text-[#b9b6b1]">Origem: <strong className="text-[#f5f0e7]">{evidenceLabel(check.source)}</strong> · STG: <strong className="text-[#f5f0e7]">{evidenceLabel(check.stg)}</strong></p>
+    {check.sourceEvidence && <p className="mt-1 text-[#92918f]">Evidência da origem: {check.sourceEvidence}{check.observedAt ? ` · ${new Date(check.observedAt).toLocaleString("pt-BR")}` : ""}</p>}
+    {check.missingSource.length > 0 && <p className="mt-2 text-[#ffcb7f]">Campos não encontrados na origem observada: {check.missingSource.join(", ")}. Se a evidência veio de amostra, isso não confirma ausência na API inteira.</p>}
+    {check.missingTargets.length > 0 && <p className="mt-2 text-[#ffb3aa]">Campos de destino ausentes na STG observada: {check.missingTargets.join(", ")}.</p>}
+    {check.source === "unverified" && <p className="mt-2 text-[#92918f]">Ainda não há metadados confiáveis dos campos de origem. Execute uma amostra local para observá-los.</p>}
+    <p className="mt-2 text-[#92918f]">Esta revisão de metadados não executa a carga.</p>
+  </section>;
 }
 
 export function MappingSchemaReview({ item }: { item: DraftValidationItem | null | undefined }) {
