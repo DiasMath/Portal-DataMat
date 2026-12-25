@@ -6,6 +6,8 @@ import { validateConfigDrafts, type FlowCandidate } from "@/lib/pipelines/config
 import { isFlowDraftTenantAllowed, parseFlowTenantId } from "@/lib/pipelines/flow-draft";
 import type { PipelineInventory } from "@/lib/pipelines/inventory";
 import { normalizeSchemaInventory, type PipelineSchemaInventory } from "@/lib/pipelines/schema-inventory";
+import { localSheetsConfig } from "@/lib/pipelines/local-sheets-source";
+import { recentSheetsObservations } from "@/lib/pipelines/source-observation-memory";
 
 export const runtime = "nodejs";
 const noStore = { "Cache-Control": "private, no-store" };
@@ -45,7 +47,10 @@ export async function GET(request: NextRequest) {
         }, Date.now(), false);
       } catch { /* Metadados opcionais inválidos não impedem a validação dos rascunhos. */ }
     }
-    return NextResponse.json(validateConfigDrafts(tenantId, drafts, flows, inventory, schema), { headers: noStore });
+    const local = ["localhost", "127.0.0.1", "[::1]"].includes(request.nextUrl.hostname);
+    const sheetsConfig = local ? localSheetsConfig(tenantId) : null;
+    const sourceObservations = recentSheetsObservations(tenantId, sheetsConfig, drafts);
+    return NextResponse.json(validateConfigDrafts(tenantId, drafts, flows, inventory, schema, Date.now(), sourceObservations), { headers: noStore });
   } catch (error) {
     if (error instanceof ConfigDraftError) return NextResponse.json({ error: error.message }, { status: error.status, headers: noStore });
     return NextResponse.json({ error: "Não foi possível validar os rascunhos." }, { status: 503, headers: noStore });

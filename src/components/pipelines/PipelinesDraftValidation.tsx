@@ -71,11 +71,16 @@ export function DraftValidationSummary({ result, loading, error, onRetry }: {
   error: string | null;
   onRetry: () => void;
 }) {
+  const jobs = result?.items.filter((item) => item.kind === "job") ?? [];
+  const sourceObserved = jobs.filter((item) => item.prevalidation?.source === "observed").length;
+  const sourceConfirmed = jobs.filter((item) => item.prevalidation?.source === "confirmed").length;
+  const sourceUnverified = jobs.length - sourceObserved - sourceConfirmed;
   return <section aria-label="Validação dos rascunhos" className="rounded-xl border border-white/10 bg-[#202126] px-4 py-3 text-xs">
     <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-semibold text-[#f5f0e7]">Referências dos rascunhos</p><span className="text-[#92918f]">Análise de metadados · não publica nem executa</span></div>
     {error ? <p role="alert" className="mt-2 text-[#ffb3aa]">{error} <button type="button" onClick={onRetry} className="font-semibold underline">Tentar novamente</button></p>
       : loading || !result ? <p role="status" className="mt-2 text-[#b9b6b1]">Verificando referências...</p>
       : <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[#b9b6b1]"><span><strong className="text-[#a7dbb9]">{result.summary.validDraft}</strong> coerentes</span><span><strong className="text-[#ffcb7f]">{result.summary.unverifiedDatabase}</strong> banco não verificado</span><span><strong className="text-[#ffb3aa]">{result.summary.missingReference}</strong> referências ausentes</span><span><strong className="text-[#ffb3aa]">{result.summary.invalidDraft}</strong> precisam correção</span><span className="text-[#92918f]">Inclui flows salvos neste cliente.</span></div>}
+    {!loading && !error && jobs.length > 0 && <p className="mt-2 text-[#b9b6b1]">Campos de origem dos jobs: <strong className="text-[#a7dbb9]">{sourceObserved} observados parcialmente</strong> · <strong className="text-[#ffcb7f]">{sourceUnverified} não verificados</strong>{sourceConfirmed > 0 ? ` · ${sourceConfirmed} confirmados por metadados` : ""}. Cabeçalhos não comprovam os valores nem a carga.</p>}
   </section>;
 }
 

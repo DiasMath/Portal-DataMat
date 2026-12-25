@@ -69,7 +69,10 @@ export function validateConfigDrafts(tenantId: string, drafts: ConfigDraft[], fl
       const relatedMappings = scoped.filter((entry) => entry.kind === "mapping" && key(entry.name) === key(mappingRef));
       if (relatedMappings.length === 1 && Array.isArray(relatedMappings[0].config.fields)) {
         const fields = relatedMappings[0].config.fields as Array<{ source: string; target: string }>;
-        const observations = sourceObservations.filter((entry) => entry.tenantId === tenantId && key(entry.sourceName) === key(sourceRef)
+        const relatedSources = scoped.filter((entry) => entry.kind === "source" && key(entry.name) === key(sourceRef));
+        const observations = sourceObservations.filter((entry) => relatedSources.length === 1
+          && entry.sourceType === relatedSources[0].config.type
+          && entry.tenantId === tenantId && key(entry.sourceName) === key(sourceRef)
           && now - Date.parse(entry.capturedAt) >= -300_000 && now - Date.parse(entry.capturedAt) <= 86_400_000);
         prevalidation = projectPrevalidation(fields, observations.length === 1 ? observations[0] : null,
           matchingTables.length === 1 ? matchingTables[0] : null);
