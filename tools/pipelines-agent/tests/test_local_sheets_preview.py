@@ -20,6 +20,12 @@ ALLOW = parse_allowlist(json.dumps({"DEMO": {SOURCE: {"jobName": "Carga STG File
 HEADER = ["Carimbo de data/hora", "Data", "Vendedor", "Meta"]
 
 
+def grid(rows):
+    return {"sheets": [{"properties": {"title": "MetaVendedor"}, "data": [{"rowData": [
+        {"values": [{"userEnteredValue": {"stringValue": cell}, "formattedValue": cell} for cell in row]}
+        for row in rows]}]}]}
+
+
 class SheetsPreviewTests(unittest.TestCase):
     def setUp(self):
         self.folder = tempfile.TemporaryDirectory()
@@ -50,14 +56,12 @@ class SheetsPreviewTests(unittest.TestCase):
         frame = pd.DataFrame(values, columns=fields)
         return frame[list(mapping.src_to_tgt)].rename(columns=mapping.src_to_tgt)
 
-    def test_three_bounded_requests_and_mapped_dataframe_only(self):
+    def test_one_bounded_grid_request_and_mapped_dataframe_only(self):
         calls = []
 
-        def fetcher(sheet_id, a1_range, credentials, *, value_render_option="FORMULA"):
-            calls.append((sheet_id, a1_range, value_render_option))
-            if a1_range == "MetaVendedor!A1:D1":
-                return {"values": [HEADER]}
-            return {"values": [["2026-01-01 10:00", "2026-01-01", f"V{index}", str(index)] for index in range(5)]}
+        def fetcher(sheet_id, a1_range, credentials):
+            calls.append((sheet_id, a1_range))
+            return grid([HEADER] + [["2026-01-01 10:00", "2026-01-01", f"V{index}", str(index)] for index in range(5)])
 
         before = {str(path) for path in self.root.rglob("*")}
         imported_before = "core.datamat" in sys.modules
@@ -65,9 +69,7 @@ class SheetsPreviewTests(unittest.TestCase):
         self.assertEqual("core.datamat" in sys.modules, imported_before)
         after = {str(path) for path in self.root.rglob("*")}
         self.assertEqual(before, after)
-        self.assertEqual(calls, [(SHEET_ID, "MetaVendedor!A1:D1", "FORMULA"),
-                                 (SHEET_ID, "MetaVendedor!A2:D6", "FORMULA"),
-                                 (SHEET_ID, "MetaVendedor!A2:D6", "FORMATTED_VALUE")])
+        self.assertEqual(calls, [(SHEET_ID, "MetaVendedor!A1:D6")])
         self.assertEqual([column["name"] for column in result["columns"]], ["Data", "Vendedor", "Valor"])
         self.assertEqual(result["rowCount"], 5)
         self.assertTrue(result["truncated"])
@@ -76,41 +78,43 @@ class SheetsPreviewTests(unittest.TestCase):
         self.assertNotIn("fake-key-never-output", json.dumps(result))
         self.assertNotIn("Carimbo de data/hora", result["rows"][0])
 
-    def test_formula_header_and_missing_mapping_stop_before_data_request(self):
+    def test_formula_header_and_missing_mapping_are_rejected(self):
         calls = []
 
-        def formula_fetcher(*args, **kwargs):
+        def formula_fetcher(*args):
             calls.append(args)
-            return {"values": [["=A2", "Data", "Vendedor", "Meta"]]}
+            payload = grid([HEADER])
+            payload["sheets"][0]["data"][0]["rowData"][0]["values"][0]["userEnteredValue"] = {"formulaValue": "=A2"}
+            return payload
 
-        with self.assertRaises(ValueError):
+        with self.assertRaises(PreviewError):
             run_preview(self.root, "DEMO", SOURCE, 5, ALLOW, fetcher=formula_fetcher, transformer=self.transform)
         self.assertEqual(len(calls), 1)
         calls.clear()
         with self.assertRaises(PreviewError) as error:
             run_preview(self.root, "DEMO", SOURCE, 5, ALLOW,
-                        fetcher=lambda *args, **kwargs: calls.append(args) or {"values": [["Data", "Vendedor"]]},
+                        fetcher=lambda *args: calls.append(args) or grid([["Data", "Vendedor"]]),
                         transformer=self.transform)
         self.assertEqual(error.exception.code, "MAPPING_SOURCE_MISSING")
         self.assertEqual(len(calls), 1)
 
-    def test_formula_data_is_rejected_before_formatted_fetch(self):
+    def test_formula_data_is_rejected_in_same_response(self):
         calls = []
 
-        def fetcher(_id, a1_range, _credentials, *, value_render_option="FORMULA"):
-            calls.append((a1_range, value_render_option))
-            if a1_range == "MetaVendedor!A1:D1":
-                return {"values": [HEADER]}
-            return {"values": [["x", "2026-01-01", "V1", "=SUM(A1:A5)"]]}
+        def fetcher(_id, a1_range, _credentials):
+            calls.append(a1_range)
+            payload = grid([HEADER, ["x", "2026-01-01", "V1", "100"]])
+            payload["sheets"][0]["data"][0]["rowData"][1]["values"][3]["userEnteredValue"] = {"formulaValue": "=SUM(A1:A5)"}
+            return payload
 
         with self.assertRaises(PreviewError) as error:
             run_preview(self.root, "DEMO", SOURCE, 5, ALLOW, fetcher=fetcher)
         self.assertEqual(error.exception.code, "FORMULA_DATA_UNSUPPORTED")
-        self.assertEqual(calls, [("MetaVendedor!A1:D1", "FORMULA"), ("MetaVendedor!A2:D6", "FORMULA")])
+        self.assertEqual(calls, ["MetaVendedor!A1:D6"])
 
     def test_header_only_returns_mapped_empty_shape(self):
-        def fetcher(_id, a1_range, _credentials, *, value_render_option="FORMULA"):
-            return {"values": [HEADER]} if a1_range == "MetaVendedor!A1:D1" else {}
+        def fetcher(_id, a1_range, _credentials):
+            return grid([HEADER])
 
         result = run_preview(self.root, "DEMO", SOURCE, 3, ALLOW, fetcher=fetcher)
         self.assertEqual(result["rowCount"], 0)
@@ -124,13 +128,13 @@ class SheetsPreviewTests(unittest.TestCase):
             _preview_ranges("MetaVendedor!A2:D9", 3)
         calls = []
 
-        def oversized_fetcher(*args, **kwargs):
+        def oversized_fetcher(*args):
             calls.append(args)
-            return {"values": [HEADER]} if len(calls) == 1 else {"values": [["x"]] * 4}
+            return grid([HEADER] + [["x"]] * 4)
 
         with self.assertRaises(ValueError):
             run_preview(self.root, "DEMO", SOURCE, 3, ALLOW, fetcher=oversized_fetcher, transformer=self.transform)
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(calls), 1)
 
 
 if __name__ == "__main__":

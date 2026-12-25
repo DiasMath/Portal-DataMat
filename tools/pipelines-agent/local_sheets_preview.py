@@ -15,16 +15,58 @@ from pathlib import Path
 import re
 import time
 from typing import Callable
+from urllib.parse import quote, urlencode
 
 from local_api_preview import PreviewError, _assignments, _constructor, _sample, _static_file
-from local_sheets_header import (_credential_info, _google_fetch, _read_job, first_row_range,
-                                 parse_allowlist, LONG_TOKEN)
+from local_sheets_header import (_column_number, _credential_info, _read_job, first_row_range,
+                                 parse_allowlist, LONG_TOKEN, SCOPE)
 
 
 MAX_ROWS = 20
 MAX_COLUMNS = 50
 MAX_CELL_CHARS = 1024
+MAX_GRID_BYTES = 64 * 1024
 HEADER = re.compile(r"[\w][\w ./-]{0,119}\Z", re.UNICODE)
+GRID_FIELDS = "sheets(properties(title),data(startRow,startColumn,rowData(values(userEnteredValue,formattedValue))))"
+
+
+def _google_fetch_grid(spreadsheet_id: str, cell_range: str, credential_info: dict) -> dict:
+    """Read literals and display values from the same bounded grid response."""
+    from google.oauth2 import service_account
+    from google.auth.transport.requests import Request
+    import requests
+
+    class NoRedirectSession(requests.Session):
+        def request(self, method, url, **kwargs):
+            kwargs["allow_redirects"] = False
+            return super().request(method, url, **kwargs)
+
+    session = NoRedirectSession()
+    session.trust_env = False
+    try:
+        credentials = service_account.Credentials.from_service_account_info(credential_info, scopes=[SCOPE])
+        credentials.refresh(Request(session=session))
+        url = ("https://sheets.googleapis.com/v4/spreadsheets/" + quote(spreadsheet_id, safe="")
+               + "?" + urlencode({"ranges": cell_range, "fields": GRID_FIELDS}))
+        response = session.get(url, headers={"Authorization": "Bearer " + credentials.token},
+                               timeout=(5, 10), stream=True)
+        try:
+            if response.status_code != 200 or not response.headers.get("content-type", "").lower().startswith("application/json"):
+                raise ValueError("Sheets response unavailable")
+            length = response.headers.get("content-length")
+            if length is not None and (not length.isdecimal() or int(length) > MAX_GRID_BYTES):
+                raise ValueError("Sheets response exceeds limit")
+            chunks, size = [], 0
+            for chunk in response.iter_content(4096):
+                size += len(chunk)
+                if size > MAX_GRID_BYTES:
+                    raise ValueError("Sheets response exceeds limit")
+                chunks.append(chunk)
+            return json.loads(b"".join(chunks).decode("utf-8"))
+        finally:
+            response.close()
+    finally:
+        session.close()
 
 
 def _mapping(root: Path, tenant: str, map_id: object):
@@ -55,6 +97,66 @@ def _preview_ranges(allowed_range: str, rows: int) -> tuple[str, str, int]:
         raise ValueError("Invalid header range")
     first, last = match.groups()
     return header_range, f"{sheet}!{first}2:{last}{rows + 1}", width
+
+
+def _grid_cell(cell: object) -> object:
+    if not isinstance(cell, dict) or set(cell) - {"userEnteredValue", "formattedValue"}:
+        raise ValueError("Invalid Sheets grid cell")
+    entered = cell.get("userEnteredValue")
+    if entered is None:
+        if "formattedValue" in cell:
+            raise PreviewError("COMPUTED_CELL_UNSUPPORTED")
+        return None
+    if not isinstance(entered, dict) or len(entered) != 1:
+        raise ValueError("Invalid Sheets grid value")
+    if "formulaValue" in entered:
+        raise PreviewError("FORMULA_DATA_UNSUPPORTED")
+    kind, literal = next(iter(entered.items()))
+    if (kind == "stringValue" and not isinstance(literal, str)
+            or kind == "numberValue" and (isinstance(literal, bool) or not isinstance(literal, (int, float)))
+            or kind == "boolValue" and not isinstance(literal, bool)
+            or kind not in {"stringValue", "numberValue", "boolValue"}):
+        raise ValueError("Invalid Sheets grid value")
+    displayed = cell.get("formattedValue", literal)
+    if not isinstance(displayed, (str, int, float, bool)) or isinstance(displayed, str) and len(displayed) > MAX_CELL_CHARS:
+        raise ValueError("Invalid Sheets grid display value")
+    return displayed
+
+
+def _grid_values(payload: object, header_range: str, width: int, max_rows: int) -> tuple[list[str], list[list[object]], bool]:
+    sheet_ref, columns = header_range.rsplit("!", 1)
+    sheet_name = sheet_ref[1:-1] if sheet_ref.startswith("'") and sheet_ref.endswith("'") else sheet_ref
+    first = columns.split(":", 1)[0][:-1]
+    expected_column = _column_number(first) - 1
+    if not isinstance(payload, dict) or not isinstance(payload.get("sheets"), list) or len(payload["sheets"]) != 1:
+        raise ValueError("Sheets grid unavailable")
+    sheet = payload["sheets"][0]
+    if (not isinstance(sheet, dict) or sheet.get("properties") != {"title": sheet_name}
+            or not isinstance(sheet.get("data"), list) or len(sheet["data"]) != 1):
+        raise ValueError("Unexpected Sheets grid")
+    grid = sheet["data"][0]
+    if (not isinstance(grid, dict) or grid.get("startRow", 0) != 0
+            or grid.get("startColumn", 0) != expected_column
+            or not isinstance(grid.get("rowData"), list) or not 1 <= len(grid["rowData"]) <= max_rows + 1):
+        raise ValueError("Invalid Sheets grid")
+    table: list[list[object]] = []
+    for row in grid["rowData"]:
+        if not isinstance(row, dict) or not isinstance(row.get("values"), list) or len(row["values"]) > width:
+            raise ValueError("Invalid Sheets grid row")
+        values = [_grid_cell(cell) for cell in row["values"]]
+        table.append(values + [None] * (width - len(values)))
+    header = table[0]
+    while header and header[-1] is None:
+        header.pop()
+    fields = _header_values({"values": [header]}, width)
+    data = table[1:]
+    if any(any(value is not None for value in row[len(fields):]) for row in data):
+        raise ValueError("Sheets data exceeds header width")
+    data = [row[:len(fields)] for row in data]
+    while data and all(value is None for value in data[-1]):
+        data.pop()
+    values, reached_limit = _data_values({"values": data}, fields, max_rows)
+    return fields, values, reached_limit
 
 
 def _header_values(payload: object, width: int) -> list[str]:
@@ -113,7 +215,7 @@ def _map_in_memory(root: Path, job, mapping, fields: list[str], values: list[lis
 
 def run_preview(root: Path, tenant: str, source_name: str, rows: int,
                 allowed: dict[tuple[str, str], dict[str, str]], *,
-                fetcher: Callable = _google_fetch,
+                fetcher: Callable = _google_fetch_grid,
                 transformer: Callable | None = None,
                 clock: Callable[[], float] = time.monotonic) -> dict:
     if type(rows) is not int or not 1 <= rows <= MAX_ROWS:
@@ -129,23 +231,16 @@ def run_preview(root: Path, tenant: str, source_name: str, rows: int,
         raise ValueError("Sheets job differs from allowlist")
     mapping = _mapping(root.resolve(), tenant, getattr(job, "map_id", None))
     header_range, data_range, width = _preview_ranges(entry["sheetRange"], rows)
+    whole_range = header_range.split(":", 1)[0] + ":" + data_range.rsplit(":", 1)[1]
     credentials = _credential_info(root.resolve(), entry["credentialRef"])
     fetch_started = clock()
-    header_payload = fetcher(entry["spreadsheetId"], header_range, credentials)
-    fields = _header_values(header_payload, width)
+    payload = fetcher(entry["spreadsheetId"], whole_range, credentials)
+    fields, values, reached_limit = _grid_values(payload, header_range, width, rows)
     expected = list(mapping.src_to_tgt)
     missing = [field for field in expected if field not in fields]
     if missing:
         raise PreviewError("MAPPING_SOURCE_MISSING")
-    formula_payload = fetcher(entry["spreadsheetId"], data_range, credentials)
-    formula_values, _ = _data_values(formula_payload, fields, rows)
-    if any(isinstance(cell, str) and cell.lstrip().startswith("=") for row in formula_values for cell in row):
-        raise PreviewError("FORMULA_DATA_UNSUPPORTED")
-    payload = fetcher(entry["spreadsheetId"], data_range, credentials, value_render_option="FORMATTED_VALUE")
     fetch_ms = round((clock() - fetch_started) * 1000)
-    values, reached_limit = _data_values(payload, fields, rows)
-    if len(values) != len(formula_values):
-        raise PreviewError("SHEETS_CHANGED_DURING_PREVIEW")
     # The default path maps a DataFrame only from static MappingSpec fields.
     # Unknown validation/hooks are rejected; no _PY module is imported.
     mapping_started = clock()
