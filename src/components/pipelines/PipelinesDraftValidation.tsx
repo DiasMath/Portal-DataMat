@@ -121,8 +121,13 @@ export function DraftPrevalidation({ item }: { item: DraftValidationItem | null 
 }
 
 export function MappingSchemaReview({ item }: { item: DraftValidationItem | null | undefined }) {
-  const observed = item?.kind === "mapping" ? item.stgColumnsObserved : undefined;
-  if (!observed) return null;
+  if (item?.kind !== "mapping") return null;
+  const observed = item.stgColumnsObserved;
+  if (!observed) return <section aria-label="Campos de destino na STG" className="rounded-lg border border-white/10 bg-[#19191d] px-3 py-3 text-xs">
+    <h3 className="font-semibold text-[#f5f0e7]">Campos de destino na STG</h3>
+    <p className="mt-1 text-[#ffcb7f]">Ainda não verificados para este mapping.</p>
+    <p className="mt-1 text-[#92918f]">Para comparar os campos de destino, é necessária uma estrutura STG recente e um único job vinculado a este mapping. Leituras da origem, seja API, arquivo, planilha ou banco, não verificam a STG.</p>
+  </section>;
   return <section aria-label="Campos de destino na STG" className="rounded-lg border border-white/10 bg-[#19191d] px-3 py-3 text-xs">
     <h3 className="font-semibold text-[#f5f0e7]">Campos de destino na STG observada</h3>
     <p className="mt-1 text-[#b9b6b1]">Último rascunho salvo · {observed.schema}.{observed.table} · {observed.matched}/{observed.total} campos encontrados.</p>
