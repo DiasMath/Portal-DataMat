@@ -20,6 +20,8 @@ Flows são rascunhos persistidos no Portal. A rota planeja até 30 nós de job. 
 
 O worker preserva códigos sanitizados de HTTP mesmo quando o `_PY` encapsula a falha de extração: 401, 403, 404, 429, outros 4xx, 5xx e falha de rede. Não envia corpo da resposta ou credencial ao Portal. Um GET de teste seguido imediatamente de amostra pode alcançar o limite da API; nesse caso o código `UPSTREAM_RATE_LIMITED` orienta aguardar antes de repetir. A prévia não repete automaticamente essa chamada.
 
+O teste de conexão é opcional: `run` verifica conexão e mapping numa única leitura limitada. Para um flow, a interface mostra o plano estático antes de habilitar a amostra. O teste separado de conexões do flow pede confirmação e informa quantos GETs serão feitos para não surpreender com consumo de cota.
+
 A grade de prévia avisa se alguma célula amostrada contém o caractere de substituição `�`, que pode indicar perda de codificação na origem ou no processamento. A prévia não reescreve esses valores; a origem deve ser conferida antes de carregar dados no banco.
 
 O diário `.local-pipeline-extract/runs.json` é local e ignorado pelo Git. Guarda somente metadados, estados e eventos; não guarda linhas de dados, tokens ou saída bruta do worker. Após reinício do processo, uma leitura que estava ativa fica `unknown`, sem repetição automática. O limite é de 50 leituras e 96 eventos por leitura, suficiente para registrar início e fim dos 30 jobs permitidos. A API é para o Portal local e não deve ser habilitada na Vercel.

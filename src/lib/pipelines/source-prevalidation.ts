@@ -14,7 +14,8 @@ export type Prevalidation = {
   issues: Array<{ code: "source_unavailable" | "source_field_unobserved" | "source_field_missing" | "stg_unavailable" | "stg_target_missing"; severity: "info" | "warning" | "error" }>;
 };
 
-const fieldName = /^[\p{L}_][\p{L}\p{N}_.-]{0,119}$/u;
+const observedFieldName = /^[\p{L}\p{N}_][\p{L}\p{N} _.-]{0,119}$/u;
+const sourceNamePattern = /^[\p{L}\p{N} _.-]{1,100}$/u;
 const tenantName = /^[A-Za-z0-9_-]{1,64}$/;
 const evidenceByType: Record<SourceType, SourceEvidence[]> = {
   api: ["api_sample", "openapi_schema"], database: ["sql_result_metadata", "sql_table_metadata"],
@@ -29,7 +30,8 @@ function names(value: unknown): string[] {
   if (!Array.isArray(value) || value.length > 100) throw new Error("invalid_source_fields");
   const output: string[] = [], seen = new Set<string>();
   for (const item of value) {
-    if (typeof item !== "string" || !fieldName.test(item)) throw new Error("invalid_source_fields");
+    if (typeof item !== "string" || !item.trim() || !observedFieldName.test(item)
+        || /[A-Za-z0-9_-]{48,}/.test(item)) throw new Error("invalid_source_fields");
     const key = item.normalize("NFKC").toLocaleLowerCase("pt-BR");
     if (seen.has(key)) throw new Error("duplicate_source_field");
     seen.add(key); output.push(item);
@@ -42,7 +44,8 @@ export function normalizeSourceObservation(value: unknown): SourceObservation {
   const raw = object(value);
   if (Object.keys(raw).sort().join(",") !== "capturedAt,complete,evidence,fields,schemaVersion,sourceName,sourceType,tenantId"
       || raw.schemaVersion !== 1 || typeof raw.tenantId !== "string" || !tenantName.test(raw.tenantId)
-      || typeof raw.sourceName !== "string" || !fieldName.test(raw.sourceName)
+      || typeof raw.sourceName !== "string" || !raw.sourceName.trim() || raw.sourceName !== raw.sourceName.trim() || !sourceNamePattern.test(raw.sourceName)
+      || /[A-Za-z0-9_-]{48,}/.test(raw.sourceName)
       || typeof raw.sourceType !== "string" || !(raw.sourceType in evidenceByType)
       || typeof raw.evidence !== "string" || !evidenceByType[raw.sourceType as SourceType].includes(raw.evidence as SourceEvidence)
       || typeof raw.capturedAt !== "string" || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?Z$/.test(raw.capturedAt)
@@ -63,7 +66,7 @@ export function apiSampleFields(records: unknown): string[] {
     if (depth > 2 || !value || typeof value !== "object" || Array.isArray(value)) return;
     for (const [key, child] of Object.entries(value)) {
       const path = prefix ? `${prefix}.${key}` : key;
-      if (!fieldName.test(path)) continue;
+      if (!observedFieldName.test(path) || /[A-Za-z0-9_-]{48,}/.test(path)) continue;
       found.add(path);
       if (found.size > 100) throw new Error("too_many_source_fields");
       walk(child, path, depth + 1);

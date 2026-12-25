@@ -19,6 +19,19 @@ test("amostra API só observa nomes, sem valores e sem declarar completude", () 
   assert.throws(() => normalizeSourceObservation({ ...source("api_sample", ["id"]), token: "secret" }));
 });
 
+test("nome da fonte aceita alias com espaço sem aceitar identificador longo", () => {
+  assert.equal(normalizeSourceObservation({ ...source("api_sample", ["id"]), sourceName: "Pedidos SQL" }).sourceName, "Pedidos SQL");
+  assert.throws(() => normalizeSourceObservation({ ...source("api_sample", ["id"]), sourceName: "https://example.com/data" }));
+  assert.throws(() => normalizeSourceObservation({ ...source("api_sample", ["id"]), sourceName: "a".repeat(48) }));
+});
+
+test("cabeçalhos observados aceitam nomes reais com espaço e acento", () => {
+  assert.deepEqual(headerFields(["Data Emissão", "Valor Líquido"]), ["Data Emissão", "Valor Líquido"]);
+  assert.deepEqual(apiSampleFields([{ "Data Emissão": "2026-01-01" }]), ["Data Emissão"]);
+  assert.deepEqual(normalizeSourceObservation({ ...source("api_sample", ["id"]), fields: ["Data Emissão"] }).fields, ["Data Emissão"]);
+  assert.throws(() => headerFields(["https://example.com"]));
+});
+
 test("OpenAPI inline e metadados SQL/cabeçalhos dão somente nomes", () => {
   assert.deepEqual(openApiPropertyFields({ type: "array", items: { properties: { id: { type: "integer" }, name: { type: "string" } }, additionalProperties: false } }),
     { fields: ["id", "name"], complete: true });
