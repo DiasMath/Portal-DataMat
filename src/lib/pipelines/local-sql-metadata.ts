@@ -73,7 +73,7 @@ export function localSqlMetadataConfig(env: NodeJS.ProcessEnv = process.env): Lo
   if (!existsSync(python) || !existsSync(worker)) return null;
   return { python, worker, env: {
     NODE_ENV: "development", PATH: env.PATH, Path: env.Path, SystemRoot: env.SystemRoot,
-    SYSTEMROOT: env.SYSTEMROOT, PYTHONDONTWRITEBYTECODE: "1", PYTHONNOUSERSITE: "1",
+    SYSTEMROOT: env.SYSTEMROOT, PYTHONDONTWRITEBYTECODE: "1", PYTHONNOUSERSITE: "1", PYTHONIOENCODING: "utf-8",
     PIPELINE_SQL_SOURCE_ALLOWLIST: env.PIPELINE_SQL_SOURCE_ALLOWLIST,
     PIPELINE_SQL_SOURCE_RO_HOST: env.PIPELINE_SQL_SOURCE_RO_HOST,
     PIPELINE_SQL_SOURCE_RO_PORT: env.PIPELINE_SQL_SOURCE_RO_PORT,

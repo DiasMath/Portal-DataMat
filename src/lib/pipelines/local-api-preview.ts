@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 
 export type LocalPreviewMode = "probe" | "preview";
 export type LocalPreviewInput = { tenantId: string; jobName: string; mode: LocalPreviewMode; rows: number };
+export type ParentCoverage = { parentsObserved: number; parentsQueried: number; childRequests: number; childrenObserved: number; partial: true };
 export type LocalPreviewConfig = { root: string; python: string; worker: string; allowedJobs: string[] };
 export type LocalPreviewResult = {
   status: "ok"; mode: LocalPreviewMode; jobName: string; sourceType: "api";
@@ -11,6 +12,7 @@ export type LocalPreviewResult = {
   rowCount: number; truncated: boolean;
   timingsMs: { total: number; extraction?: number; mapping?: number };
   sourcePrevalidation?: { state: "observed" | "unverified"; sourceFields: string[]; missingSource: string[]; nullableTargets: string[] };
+  coverage?: ParentCoverage;
 };
 
 export class LocalPreviewError extends Error {
@@ -78,7 +80,7 @@ function plainRecord(value: unknown): value is Record<string, unknown> {
 
 export function validateLocalPreviewResult(value: unknown, input: LocalPreviewInput): LocalPreviewResult {
   const invalid = () => new LocalPreviewError(502, "Resposta inválida do agente de prévia.");
-  if (!plainRecord(value) || Object.keys(value).some((key) => !["columns", "jobName", "mode", "rowCount", "rows", "sourceType", "status", "timingsMs", "truncated", "sourcePrevalidation"].includes(key))
+  if (!plainRecord(value) || Object.keys(value).some((key) => !["columns", "jobName", "mode", "rowCount", "rows", "sourceType", "status", "timingsMs", "truncated", "sourcePrevalidation", "coverage"].includes(key))
       || ["columns", "jobName", "mode", "rowCount", "rows", "sourceType", "status", "timingsMs", "truncated"].some((key) => !Object.hasOwn(value, key))) throw invalid();
   if (value.status !== "ok" || value.mode !== input.mode || value.jobName !== input.jobName || value.sourceType !== "api" || typeof value.truncated !== "boolean") throw invalid();
   if (!Array.isArray(value.columns) || value.columns.length > 50 || !Array.isArray(value.rows) || value.rows.length > input.rows) throw invalid();
@@ -90,6 +92,16 @@ export function validateLocalPreviewResult(value: unknown, input: LocalPreviewIn
   }
   if (input.mode === "probe" && (value.columns.length || value.rows.length || value.truncated)) throw invalid();
   if (input.mode === "probe" && value.sourcePrevalidation !== undefined) throw invalid();
+  if (value.coverage !== undefined) {
+    const coverage = value.coverage;
+    if (input.mode !== "preview" || value.truncated !== true || !plainRecord(coverage)
+        || Object.keys(coverage).sort().join(",") !== "childRequests,childrenObserved,parentsObserved,parentsQueried,partial"
+        || coverage.partial !== true || ![coverage.parentsObserved, coverage.parentsQueried, coverage.childRequests, coverage.childrenObserved]
+          .every((count) => Number.isSafeInteger(count) && (count as number) >= 0 && (count as number) <= 100_000)
+        || (coverage.parentsQueried as number) > Math.min(input.rows, coverage.parentsObserved as number)
+        || (coverage.childRequests as number) > (coverage.parentsQueried as number)
+        || value.rowCount > (coverage.childrenObserved as number)) throw invalid();
+  }
   if (value.sourcePrevalidation !== undefined) {
     const observed = value.sourcePrevalidation;
     if (!plainRecord(observed) || Object.keys(observed).sort().join(",") !== "missingSource,nullableTargets,sourceFields,state"

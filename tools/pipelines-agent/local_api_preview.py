@@ -150,6 +150,51 @@ def read_job_and_mapping(root: Path, tenant: str, job_name: str) -> tuple[Simple
     return job, mapping
 
 
+def parent_preview_kind(tenant: str, job: SimpleNamespace, mapping: SimpleNamespace) -> str | None:
+    """Allow only the two reviewed LOJAJUNTOS parent/child shapes."""
+    parent = getattr(job, "parent_sync", None)
+    endpoint = getattr(job, "endpoint", None)
+    if not parent and isinstance(endpoint, str) and "{" not in endpoint and "}" not in endpoint:
+        return None
+    if tenant != "LOJAJUNTOS" or not isinstance(parent, dict):
+        raise PreviewError("PARENT_JOB_UNSUPPORTED")
+    if (getattr(job, "paging", None) != {"mode": "page", "page_param": "pagina", "size_param": "limite", "size": 100}
+            or getattr(job, "data_path", None) != "data" or getattr(job, "id_key", "id") != "id"
+            or getattr(job, "enrich_by_id", None) is not False
+            or getattr(job, "requests_per_minute", None) != 180
+            or getattr(job, "auth", {}).get("kind") != "oauth2_generic"
+            or getattr(job, "params", None) or getattr(job, "param_matrix", None)
+            or getattr(job, "param_sequence", None)):
+        raise PreviewError("PARENT_JOB_UNSUPPORTED")
+    if (getattr(job, "name", None) == "Carga STG Bling Módulos Situações"
+            and getattr(job, "map_id", None) == "map_bling_modulos_situacoes"
+            and endpoint == "situacoes/modulos/{id}"
+            and parent == {"endpoint": "situacoes/modulos", "data_path": "data", "url_param_field": "id"}
+            and getattr(mapping, "inherit_from_parent", None) == {
+                "id": "CodModuloSituacao", "nome": "NomeModulo", "descricao": "DescricaoModulo"}
+            and set(vars(mapping)) == {"src_to_tgt", "key_cols", "inherit_from_parent", "validation_rules"}
+            and mapping.src_to_tgt == {"CodModuloSituacao": "CodModuloSituacao", "NomeModulo": "NomeModulo",
+                                       "DescricaoModulo": "DescricaoModulo", "id": "CodSituacao",
+                                       "nome": "NomeSituacao", "idHerdado": "CodSituacaoHerdada"}
+            and mapping.key_cols == ["CodSituacao"]
+            and mapping.validation_rules == {"CodModuloSituacao": {"nullable": False},
+                                             "CodSituacao": {"nullable": False, "unique": True}}):
+        return "url"
+    if (getattr(job, "name", None) == "Carga STG Bling Saldo Produtos"
+            and getattr(job, "map_id", None) == "map_bling_saldo_produtos"
+            and endpoint == "estoques/saldos"
+            and parent == {"endpoint": "produtos", "data_path": "data", "url_param_field": "id",
+                           "chunk_size": 50, "inject_as": "param", "param_name": "idsProdutos[]"}
+            and not getattr(mapping, "inherit_from_parent", None)
+            and set(vars(mapping)) == {"src_to_tgt", "key_cols", "validation_rules"}
+            and mapping.src_to_tgt == {"produto.id": "CodProduto", "saldoFisicoTotal": "SaldoFisicoTotal",
+                                       "saldoVirtualTotal": "SaldoVirtualTotal"}
+            and mapping.key_cols == ["CodProduto"]
+            and mapping.validation_rules == {"CodProduto": {"nullable": False}}):
+        return "param"
+    raise PreviewError("PARENT_JOB_UNSUPPORTED")
+
+
 def _draft_job_and_mapping(root: Path, tenant: str, value: object, mode: str) -> tuple[SimpleNamespace, SimpleNamespace, dict[str, str], str]:
     """Build a temporary API job from a closed, non-secret JSON contract."""
     if not TENANT_ID.fullmatch(tenant) or not root.is_absolute() or root.is_symlink() or not (root / "core" / "datamat.py").is_file():
@@ -549,7 +594,8 @@ def run_preview(root: Path, tenant: str, job_name: str, rows: int, mode: str, *,
     endpoint = getattr(job, "endpoint", "")
     if not isinstance(endpoint, str) or not endpoint or endpoint.startswith("/") or "?" in endpoint or "#" in endpoint or "\\" in endpoint or any(part in (".", "..") for part in endpoint.split("/")):
         raise PreviewError("ENDPOINT_DENIED")
-    if "{" in endpoint or "}" in endpoint or getattr(job, "parent_sync", None):
+    parent_kind = parent_preview_kind(tenant, job, mapping) if draft_config is None else None
+    if draft_config is not None and ("{" in endpoint or "}" in endpoint or getattr(job, "parent_sync", None)):
         raise PreviewError("PARENT_JOB_UNSUPPORTED")
     matrix = getattr(job, "param_matrix", None) or {}
     sequence = getattr(job, "param_sequence", None) or []
@@ -562,6 +608,9 @@ def run_preview(root: Path, tenant: str, job_name: str, rows: int, mode: str, *,
         combinations *= len(values)
         if combinations > 16:
             raise PreviewError("BUDGET_EXCEEDED")
+    if parent_kind and (matrix or sequence or getattr(job, "incremental_config", None)
+                        or getattr(job, "full_load_config", None)):
+        raise PreviewError("PARENT_JOB_UNSUPPORTED")
     auth = _auth(job, env, root.resolve())
     logging.disable(logging.CRITICAL)
     sys.path.insert(0, str(root.resolve()))
@@ -569,7 +618,61 @@ def run_preview(root: Path, tenant: str, job_name: str, rows: int, mode: str, *,
         from core.adapters.api_adapter import APISourceAdapter
         from core.datamat import DataMat
         safe_get = SafeGet(host, base_path, transport=transport, resolver=resolver, clock=clock)
-        adapter = APISourceAdapter(
+        if parent_kind:
+            class BoundedParentAdapter(APISourceAdapter):
+                """One parent page, then at most 20 bounded children; never full ETL traversal."""
+                coverage: dict[str, object]
+
+                def _fetch_parent_child_pages(self, params_override):
+                    parent = job.parent_sync
+                    parent_url = base_url.rstrip("/") + "/" + parent["endpoint"]
+                    parent_params = self._get_first_page_params(dict(params_override))
+                    size_param = self.paging.get("size_param", "limite")
+                    parent_params[size_param] = rows
+                    parent_payload = self._make_request(parent_url, parent_params, self._main_rate_limiter).json()
+                    parent_records = self._get_data_from_payload(parent_payload, parent["data_path"], expect_list=True)
+                    parents = parent_records[:rows]
+                    if any(not isinstance(item, dict) or type(item.get("id")) not in (int, str)
+                           or not re.fullmatch(r"[1-9][0-9]{0,17}", str(item["id"])) for item in parents):
+                        raise PreviewError("PARENT_ID_INVALID")
+                    self.coverage = {"parentsObserved": len(parent_records), "parentsQueried": 0,
+                                     "childRequests": 0, "childrenObserved": 0, "partial": True}
+                    children: list[dict] = []
+                    chunks = [[item] for item in parents] if parent_kind == "url" else [parents] if parents else []
+                    for chunk in chunks:
+                        if (len(children) >= rows or safe_get.requests >= MAX_REQUESTS
+                                or safe_get.deadline - clock() < 8.5):
+                            break
+                        ids = [str(item["id"]) for item in chunk]
+                        child_url = base_url.rstrip("/") + "/" + (
+                            "situacoes/modulos/" + ids[0] if parent_kind == "url" else endpoint)
+                        child_params = self._get_first_page_params(dict(params_override))
+                        child_params[size_param] = rows - len(children)
+                        if parent_kind == "param":
+                            child_params["idsProdutos[]"] = ids
+                        child_payload = self._make_request(child_url, child_params, self._main_rate_limiter).json()
+                        found = self._get_data_from_payload(child_payload, self.data_path, expect_list=True)
+                        if any(not isinstance(item, dict) for item in found):
+                            raise PreviewError("CHILD_DATA_INVALID")
+                        if parent_kind == "param":
+                            expected = set(ids)
+                            if any(not isinstance(item.get("produto"), dict)
+                                   or str(item["produto"].get("id")) not in expected for item in found):
+                                raise PreviewError("PARENT_CHILD_MISMATCH")
+                        else:
+                            for item in found:
+                                for parent_field, child_field in mapping.inherit_from_parent.items():
+                                    item[child_field] = chunk[0].get(parent_field)
+                        self.coverage["parentsQueried"] = int(self.coverage["parentsQueried"]) + len(chunk)
+                        self.coverage["childRequests"] = int(self.coverage["childRequests"]) + 1
+                        self.coverage["childrenObserved"] = int(self.coverage["childrenObserved"]) + len(found)
+                        children.extend(found[:rows - len(children)])
+                    return children
+
+            adapter_class = BoundedParentAdapter
+        else:
+            adapter_class = APISourceAdapter
+        adapter = adapter_class(
             endpoint=endpoint, auth={"kind": "none"}, base_url=base_url,
             paging=getattr(job, "paging", None), params=getattr(job, "params", None),
             param_matrix=getattr(job, "param_matrix", None), param_sequence=getattr(job, "param_sequence", None),
@@ -581,6 +684,8 @@ def run_preview(root: Path, tenant: str, job_name: str, rows: int, mode: str, *,
             enrichment_requests_per_minute=getattr(job, "enrichment_requests_per_minute", None),
             delay_between_pages_ms=getattr(job, "delay_between_pages_ms", None),
             max_passes=1, id_key=getattr(job, "id_key", "id"), _http_get=safe_get,
+            parent_sync=getattr(job, "parent_sync", None) if parent_kind else None,
+            inherit_from_parent=getattr(mapping, "inherit_from_parent", None) if parent_kind else None,
         )
         adapter._auth_client = auth
         adapter._max_retries = 1
@@ -593,7 +698,11 @@ def run_preview(root: Path, tenant: str, job_name: str, rows: int, mode: str, *,
             sequence = getattr(job, "param_sequence", None) or []
             if sequence:
                 params.update(sequence[0])
-            adapter._make_request(adapter.full_endpoint_url, adapter._get_first_page_params(params), adapter._main_rate_limiter)
+            probe_url = base_url.rstrip("/") + "/" + job.parent_sync["endpoint"] if parent_kind else adapter.full_endpoint_url
+            probe_params = adapter._get_first_page_params(params)
+            if parent_kind:
+                probe_params[adapter.paging.get("size_param", "limite")] = rows
+            adapter._make_request(probe_url, probe_params, adapter._main_rate_limiter)
             return {"status": "ok", "mode": mode, "jobName": job_name, "sourceType": "api",
                     "columns": [], "rows": [], "rowCount": 0, "truncated": False,
                     "timingsMs": {"total": round((clock() - t0) * 1000)}}
@@ -610,10 +719,12 @@ def run_preview(root: Path, tenant: str, job_name: str, rows: int, mode: str, *,
         columns, sample, truncated = _sample(dataframe, rows)
         result = {"status": "ok", "mode": mode, "jobName": job_name, "sourceType": "api",
                 "columns": columns, "rows": sample, "rowCount": len(sample),
-                "truncated": truncated or timed_adapter.raw_count > rows,
+                "truncated": bool(parent_kind) or truncated or timed_adapter.raw_count > rows,
                 "timingsMs": {"total": round((clock() - t0) * 1000),
                               "extraction": timed_adapter.extraction_ms,
                               "mapping": max(0, job_ms - timed_adapter.extraction_ms)}}
+        if parent_kind:
+            result["coverage"] = adapter.coverage
         if mode == "preview":
             import pandas as pd
             raw = timed_adapter.raw

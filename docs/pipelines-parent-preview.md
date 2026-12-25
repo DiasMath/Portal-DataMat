@@ -1,0 +1,13 @@
+# Prévia local de jobs pai/filho
+
+O worker de amostra API aceita somente dois jobs estáticos de LOJAJUNTOS: `Carga STG Bling Módulos Situações` e `Carga STG Bling Saldo Produtos`. Ele confere os parâmetros de `parent_sync` lidos como AST do checkout local. Configuração divergente ou outro job pai/filho é recusado antes de qualquer GET. Nenhum arquivo de `_PY` é alterado.
+
+Para Módulos Situações, lê a primeira página de até 20 módulos, exige IDs numéricos e busca detalhes por `situacoes/modulos/{id}`. Injeta os três campos do pai previstos no mapping antes de criar o DataFrame. Para Saldo Produtos, lê até 20 IDs de produtos, faz um único lote `idsProdutos[]` e rejeita qualquer saldo cujo `produto.id` não pertença ao lote. Em ambos os casos, a amostra processa até 20 linhas filhas; a API pode devolver mais filhos em uma resposta. Não pagina todos os pais nem todos os filhos.
+
+Os controles existentes de host HTTPS allowlisted, DNS público, conexão TLS presa ao IP, bloqueio de redirect, 25 GETs, 512 KiB por resposta, 4 MiB por amostra e prazo de 30 segundos continuam ativos. O processo Node também aplica timeout de 60 segundos e serialização por tenant. A prévia usa o caminho de extração e transformação em memória do `_PY`, sem chamada de inserção STG/DW, procedure, exportação ou gateway; o banco é substituído por um objeto que falha se acessado. A resposta de amostra mascara colunas/valores sensíveis e não grava células no diário do flow.
+
+`coverage` retorna `parentsObserved` e `childrenObserved` como contagem das respostas recebidas, `parentsQueried` como número de IDs de pai usados na busca, `childRequests` como GETs de filho e `partial:true`. `rowCount` é o número de linhas mapeadas após deduplicação. `truncated:true` é obrigatório nesses jobs: mesmo uma amostra pequena não comprova que todas as páginas e filhos foram percorridos. A execução do flow continua uma leitura parcial e não uma carga concluída.
+
+Testes com transporte HTTP falso, sem chamar Bling: `tools/pipelines-agent/tests/test_local_parent_preview.py` e `scripts/test-pipeline-local-api-preview.mjs`. Em 24/12/2026, uma prévia real de **uma linha** para cada um dos dois jobs retornou `status=ok`, colunas mapeadas e cobertura parcial; o teste de conexão também respondeu para ambos. Essa verificação confirma somente a amostra testada, não a carga integral. O teste de conexão consulta apenas o pai: para validar a forma dos filhos é preciso executar a prévia.
+
+Cada job tem seu próprio orçamento de até 25 GETs. Uma leitura de flow com vários jobs soma os orçamentos individuais e pode consumir cota da API; escolha um job isolado para diagnóstico mínimo. O diálogo informa a quantidade de jobs aptos antes da execução.

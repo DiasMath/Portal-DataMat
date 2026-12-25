@@ -52,6 +52,7 @@ export async function POST(request: NextRequest) {
       LOCALAPPDATA: process.env.LOCALAPPDATA,
       PYTHONDONTWRITEBYTECODE: "1",
       PYTHONNOUSERSITE: "1",
+      PYTHONIOENCODING: "utf-8",
       PIPELINE_PREVIEW_ALLOWED_HOSTS: process.env.PIPELINE_PREVIEW_ALLOWED_HOSTS,
     };
     let stdout: string;

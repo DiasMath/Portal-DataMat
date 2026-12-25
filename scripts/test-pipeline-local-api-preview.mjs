@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { LocalPreviewError, acquireLocalPreview, localPreviewConfig, normalizeLocalPreviewInput, parseLocalPreviewTenant, validateLocalPreviewResult } from "../src/lib/pipelines/local-api-preview.ts";
 
 const config = { root: "C:\\mock", python: "python", worker: "worker", allowedJobs: ["Carga API"] };
@@ -31,6 +33,11 @@ test("resposta do worker aceita tabela limitada e rejeita células, colunas e co
   assert.deepEqual(validateLocalPreviewResult(valid, input), valid);
   const observed = { ...valid, sourcePrevalidation: { state: "observed", sourceFields: ["id"], missingSource: ["missing"], nullableTargets: ["Target"] } };
   assert.deepEqual(validateLocalPreviewResult(observed, input), observed);
+  const coverage = { parentsObserved: 12, parentsQueried: 2, childRequests: 1, childrenObserved: 3, partial: true };
+  assert.deepEqual(validateLocalPreviewResult({ ...valid, truncated: true, coverage }, input).coverage, coverage);
+  assert.throws(() => validateLocalPreviewResult({ ...valid, coverage }, input), LocalPreviewError);
+  assert.throws(() => validateLocalPreviewResult({ ...valid, truncated: true, coverage: { ...coverage, parentsQueried: 6 } }, input), LocalPreviewError);
+  assert.throws(() => validateLocalPreviewResult({ ...valid, truncated: true, coverage, mode: "probe" }, { ...input, mode: "probe" }), LocalPreviewError);
   assert.throws(() => validateLocalPreviewResult({ ...valid, sourcePrevalidation: { ...observed.sourcePrevalidation, token: "secret" } }, input), LocalPreviewError);
   for (const bad of [
     { ...valid, columns: [null] },
@@ -52,4 +59,14 @@ test("somente uma prévia por cliente pode estar ativa", () => {
   } finally { release(); }
   const again = acquireLocalPreview("CLIENTE");
   again();
+});
+
+test("stdout JSON do Python preserva nome acentuado quando o pipe usa UTF-8", (t) => {
+  const python = process.platform === "win32" ? "D:\\DATAMAT\\_PY\\.venv\\Scripts\\python.exe" : "/usr/bin/python3";
+  if (!existsSync(python)) return t.skip("Python de teste indisponível");
+  const jobName = "Carga STG Bling Módulos Situações";
+  const script = "import json;print(json.dumps({'status':'ok','mode':'preview','jobName':'Carga STG Bling M\\u00f3dulos Situa\\u00e7\\u00f5es','sourceType':'api','columns':[],'rows':[],'rowCount':0,'truncated':False,'timingsMs':{'total':0}},ensure_ascii=False))";
+  const raw = execFileSync(python, ["-c", script], { encoding: "utf8", env: { ...process.env, PYTHONIOENCODING: "utf-8" } });
+  const result = validateLocalPreviewResult(JSON.parse(raw), { tenantId: "LOJAJUNTOS", jobName, mode: "preview", rows: 1 });
+  assert.equal(result.jobName, jobName);
 });

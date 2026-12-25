@@ -70,7 +70,7 @@ export async function POST(request: NextRequest) {
           "--tenant", draft.tenantId, "--source-name", draft.name, "--delimiter", entry.delimiter], {
           cwd: process.cwd(), windowsHide: true, shell: false, timeout: 10_000, maxBuffer: 16 * 1024,
           encoding: "utf8", env: { NODE_ENV: "development", SystemRoot: process.env.SystemRoot, SYSTEMROOT: process.env.SYSTEMROOT,
-            PATH: process.env.PATH, Path: process.env.Path, PYTHONDONTWRITEBYTECODE: "1", PYTHONNOUSERSITE: "1" },
+            PATH: process.env.PATH, Path: process.env.Path, PYTHONDONTWRITEBYTECODE: "1", PYTHONNOUSERSITE: "1", PYTHONIOENCODING: "utf-8" },
         });
         stdout = result.stdout;
       } catch { return response({ error: "Não foi possível ler o cabeçalho local.", errorCode: "source_header_failed" }, 502); }

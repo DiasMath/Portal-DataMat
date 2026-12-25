@@ -97,6 +97,7 @@ export async function runLocalSheetsPreview(config: SheetsPreviewConfig, input: 
       TEMP: process.env.TEMP, TMP: process.env.TMP, USERPROFILE: process.env.USERPROFILE,
       APPDATA: process.env.APPDATA, LOCALAPPDATA: process.env.LOCALAPPDATA,
       PYTHONDONTWRITEBYTECODE: "1", PYTHONNOUSERSITE: "1",
+      PYTHONIOENCODING: "utf-8",
       PIPELINE_LOCAL_SHEETS_ALLOWLIST: config.allowlist,
     };
     const child = spawn(config.python, [config.previewWorker, "--root", config.root,

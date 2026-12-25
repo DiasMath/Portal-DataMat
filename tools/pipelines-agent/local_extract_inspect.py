@@ -8,7 +8,7 @@ import os
 import sys
 from pathlib import Path
 
-from local_api_preview import PreviewError, read_job_and_mapping
+from local_api_preview import PreviewError, parent_preview_kind, read_job_and_mapping
 
 
 def inspect(root: Path, tenant: str, jobs: list[str]) -> dict:
@@ -17,12 +17,14 @@ def inspect(root: Path, tenant: str, jobs: list[str]) -> dict:
     unsupported: list[dict[str, str]] = []
     for job_name in jobs:
         try:
-            job, _ = read_job_and_mapping(root, tenant, job_name)
+            job, mapping = read_job_and_mapping(root, tenant, job_name)
             endpoint = getattr(job, "endpoint", None)
-            if getattr(job, "parent_sync", None) or not isinstance(endpoint, str) or "{" in endpoint or "}" in endpoint:
-                raise PreviewError("PARENT_JOB_UNSUPPORTED")
-            if not endpoint or endpoint.startswith("/") or "?" in endpoint or "#" in endpoint or "\\" in endpoint or any(part in (".", "..") for part in endpoint.split("/")):
+            parent_kind = parent_preview_kind(tenant, job, mapping)
+            if not isinstance(endpoint, str) or not endpoint or endpoint.startswith("/") or "?" in endpoint or "#" in endpoint or "\\" in endpoint or any(part in (".", "..") for part in endpoint.split("/")):
                 raise PreviewError("ENDPOINT_DENIED")
+            if parent_kind and (getattr(job, "param_matrix", None) or getattr(job, "param_sequence", None)
+                                or getattr(job, "incremental_config", None) or getattr(job, "full_load_config", None)):
+                raise PreviewError("PARENT_JOB_UNSUPPORTED")
         except PreviewError as exc:
             unsupported.append({"jobName": job_name, "errorCode": exc.code})
         except Exception:

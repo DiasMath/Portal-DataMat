@@ -3,11 +3,11 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { FlowDraft } from "./flow-draft.ts";
-import { LocalPreviewError, acquireLocalPreview, type LocalPreviewConfig, validateLocalPreviewResult } from "./local-api-preview.ts";
+import { LocalPreviewError, acquireLocalPreview, type LocalPreviewConfig, type ParentCoverage, validateLocalPreviewResult } from "./local-api-preview.ts";
 
 export type ExtractTarget = { type: "job"; jobName: string } | { type: "flow"; flowId: string };
 export type ExtractInput = { tenantId: string; target: ExtractTarget; operation: "preflight" | "run"; rows: number };
-export type ExtractEvent = { seq: number; at: string; type: "started" | "job_started" | "job_finished" | "job_failed" | "finished" | "cancelled" | "unknown"; jobName?: string; rowCount?: number; timingsMs?: { total: number; extraction?: number; mapping?: number }; sourcePrevalidation?: { state: "observed" | "unverified"; sourceFields: string[]; missingSource: string[]; nullableTargets: string[] }; errorCode?: string };
+export type ExtractEvent = { seq: number; at: string; type: "started" | "job_started" | "job_finished" | "job_failed" | "finished" | "cancelled" | "unknown"; jobName?: string; rowCount?: number; timingsMs?: { total: number; extraction?: number; mapping?: number }; sourcePrevalidation?: { state: "observed" | "unverified"; sourceFields: string[]; missingSource: string[]; nullableTargets: string[] }; coverage?: ParentCoverage; errorCode?: string };
 export type ExtractRecord = { id: string; tenantId: string; target: ExtractTarget; operation: ExtractInput["operation"]; rows: number; state: "running" | "succeeded" | "failed" | "cancelled" | "unknown"; createdAt: string; finishedAt: string | null; skippedSteps: string[]; events: ExtractEvent[] };
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -106,7 +106,7 @@ export async function inspectExtractPlan(input: ExtractInput, config: LocalPrevi
   const inspector = join(process.cwd(), "tools", "pipelines-agent", "local_extract_inspect.py");
   if (!existsSync(inspector)) throw new LocalPreviewError(503, "Inspeção local indisponível.");
   const result = await new Promise<string>((resolve, reject) => {
-    const childEnv: NodeJS.ProcessEnv = { NODE_ENV: "development", PATH: process.env.PATH, Path: process.env.Path, SystemRoot: process.env.SystemRoot, SYSTEMROOT: process.env.SYSTEMROOT, PYTHONDONTWRITEBYTECODE: "1", PYTHONNOUSERSITE: "1" };
+    const childEnv: NodeJS.ProcessEnv = { NODE_ENV: "development", PATH: process.env.PATH, Path: process.env.Path, SystemRoot: process.env.SystemRoot, SYSTEMROOT: process.env.SYSTEMROOT, PYTHONDONTWRITEBYTECODE: "1", PYTHONNOUSERSITE: "1", PYTHONIOENCODING: "utf-8" };
     const child = spawn(config.python, [inspector, "--root", config.root, "--tenant", input.tenantId], {
       cwd: process.cwd(), windowsHide: true, shell: false,
       env: childEnv,
@@ -132,7 +132,7 @@ export async function inspectExtractPlan(input: ExtractInput, config: LocalPrevi
   throw new LocalPreviewError(503, "Inspeção local indisponível.");
 }
 
-function runWorker(config: LocalPreviewConfig, input: ExtractInput, jobName: string, cancelled: () => boolean, setChild: (child: ChildProcess | null) => void): Promise<{ ok: true; rowCount: number; timingsMs: ExtractEvent["timingsMs"]; sourcePrevalidation?: ExtractEvent["sourcePrevalidation"] } | { ok: false; errorCode: string }> {
+function runWorker(config: LocalPreviewConfig, input: ExtractInput, jobName: string, cancelled: () => boolean, setChild: (child: ChildProcess | null) => void): Promise<{ ok: true; rowCount: number; timingsMs: ExtractEvent["timingsMs"]; sourcePrevalidation?: ExtractEvent["sourcePrevalidation"]; coverage?: ParentCoverage } | { ok: false; errorCode: string }> {
   return new Promise((resolve) => {
     const env: NodeJS.ProcessEnv = {
       NODE_ENV: "development", PATH: process.env.PATH, Path: process.env.Path,
@@ -140,13 +140,14 @@ function runWorker(config: LocalPreviewConfig, input: ExtractInput, jobName: str
       TEMP: process.env.TEMP, TMP: process.env.TMP, USERPROFILE: process.env.USERPROFILE,
       APPDATA: process.env.APPDATA, LOCALAPPDATA: process.env.LOCALAPPDATA,
       PYTHONDONTWRITEBYTECODE: "1", PYTHONNOUSERSITE: "1",
+      PYTHONIOENCODING: "utf-8",
       PIPELINE_PREVIEW_ALLOWED_HOSTS: process.env.PIPELINE_PREVIEW_ALLOWED_HOSTS,
     };
     const child = spawn(config.python, [config.worker, "--root", config.root, "--tenant", input.tenantId, "--job", jobName, "--rows", String(input.rows), "--mode", input.operation === "preflight" ? "probe" : "preview"], { cwd: process.cwd(), env, windowsHide: true, shell: false, stdio: ["ignore", "pipe", "ignore"] });
     setChild(child);
     let stdout = "";
     let settled = false;
-    const finish = (result: { ok: true; rowCount: number; timingsMs: ExtractEvent["timingsMs"]; sourcePrevalidation?: ExtractEvent["sourcePrevalidation"] } | { ok: false; errorCode: string }) => {
+    const finish = (result: { ok: true; rowCount: number; timingsMs: ExtractEvent["timingsMs"]; sourcePrevalidation?: ExtractEvent["sourcePrevalidation"]; coverage?: ParentCoverage } | { ok: false; errorCode: string }) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -164,7 +165,7 @@ function runWorker(config: LocalPreviewConfig, input: ExtractInput, jobName: str
         const output = JSON.parse(stdout) as Record<string, unknown>;
         if (output.status === "error" && typeof output.errorCode === "string" && /^[A-Z_]{1,50}$/.test(output.errorCode)) return finish({ ok: false, errorCode: output.errorCode });
         const valid = validateLocalPreviewResult(output, { tenantId: input.tenantId, jobName, rows: input.rows, mode: input.operation === "preflight" ? "probe" : "preview" });
-        return finish({ ok: true, rowCount: valid.rowCount, timingsMs: valid.timingsMs, sourcePrevalidation: valid.sourcePrevalidation });
+        return finish({ ok: true, rowCount: valid.rowCount, timingsMs: valid.timingsMs, sourcePrevalidation: valid.sourcePrevalidation, coverage: valid.coverage });
       } catch { return finish({ ok: false, errorCode: "INVALID_WORKER_RESPONSE" }); }
     });
   });
@@ -188,7 +189,7 @@ export function startExtract(input: ExtractInput, config: LocalPreviewConfig, pl
         const result = await runWorker(config, input, jobName, () => active.cancelled, (child) => { active.child = child; });
         if (active.cancelled) break;
         if (!result.ok) { event(run, { type: "job_failed", jobName, errorCode: result.errorCode }); end(run, "failed", { type: "finished" }); return; }
-        event(run, { type: "job_finished", jobName, rowCount: result.rowCount, timingsMs: result.timingsMs, ...(result.sourcePrevalidation ? { sourcePrevalidation: result.sourcePrevalidation } : {}) });
+        event(run, { type: "job_finished", jobName, rowCount: result.rowCount, timingsMs: result.timingsMs, ...(result.sourcePrevalidation ? { sourcePrevalidation: result.sourcePrevalidation } : {}), ...(result.coverage ? { coverage: result.coverage } : {}) });
       }
       if (active.cancelled) end(run, "cancelled", { type: "cancelled" });
       else end(run, "succeeded", { type: "finished" });

@@ -46,6 +46,7 @@ function runWorker(python: string, worker: string, root: string, tenantId: strin
       TEMP: process.env.TEMP, TMP: process.env.TMP, USERPROFILE: process.env.USERPROFILE,
       APPDATA: process.env.APPDATA, LOCALAPPDATA: process.env.LOCALAPPDATA,
       PYTHONDONTWRITEBYTECODE: "1", PYTHONNOUSERSITE: "1",
+      PYTHONIOENCODING: "utf-8",
       PIPELINE_PREVIEW_ALLOWED_HOSTS: process.env.PIPELINE_PREVIEW_ALLOWED_HOSTS,
     };
     const child = spawn(python, [worker, "--root", root, "--tenant", tenantId,
