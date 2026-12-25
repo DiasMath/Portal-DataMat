@@ -15,11 +15,28 @@ function failure(error: unknown) {
   return response({ error: "Leitura local indisponível." }, 503);
 }
 
+async function savedFlow(tenantId: string, flowId: string): Promise<FlowDraft> {
+  if (!adminDb) throw new LocalPreviewError(503, "Armazenamento de flows indisponível.");
+  const snapshot = await adminDb.collection("pipelineFlowDrafts").doc(tenantId).collection("flows").doc(flowId).get();
+  if (!snapshot.exists) throw new LocalPreviewError(404, "Flow não encontrado.");
+  const data = snapshot.data() ?? {};
+  const normalized = normalizeFlowDraft({ tenantId: data.tenantId, name: data.name, nodes: data.nodes, edges: data.edges });
+  return { ...normalized, schemaVersion: 1, id: flowId, revision: Number(data.revision), createdAt: String(data.createdAt), updatedAt: String(data.updatedAt) };
+}
+
 export async function GET(request: NextRequest) {
   if (!await validateMasterAdmin(request)) return response({ error: "Acesso negado." }, 403);
   try {
     const tenantId = parseLocalPreviewTenant(request.nextUrl.searchParams.get("tenantId"));
     const config = loopback(request) ? localPreviewConfig(tenantId) : null;
+    const flowId = request.nextUrl.searchParams.get("flowId");
+    if (flowId && config) {
+      const input = normalizeExtractInput({ tenantId, target: { type: "flow", flowId }, operation: "preflight", rows: 5 }, config);
+      const flow = await savedFlow(tenantId, flowId);
+      const plan = planExtractJobs(input, config, flow);
+      await inspectExtractPlan(input, config, plan);
+      return response({ enabled: true, jobs: plan.jobs, skippedSteps: plan.skippedSteps, localOnly: true, coverage: "api_sample_only" });
+    }
     return response({ enabled: Boolean(config), allowedJobs: config?.allowedJobs ?? [], localOnly: true, maxRows: 20, coverage: "api_sample_only" });
   } catch (error) { return failure(error); }
 }
@@ -34,15 +51,7 @@ export async function POST(request: NextRequest) {
     const config = localPreviewConfig(tenantId);
     if (!config) throw new LocalPreviewError(503, "Leitura local desabilitada para este cliente.");
     const input = normalizeExtractInput(raw, config);
-    let flow: FlowDraft | undefined;
-    if (input.target.type === "flow") {
-      if (!adminDb) throw new LocalPreviewError(503, "Armazenamento de flows indisponível.");
-      const snapshot = await adminDb.collection("pipelineFlowDrafts").doc(tenantId).collection("flows").doc(input.target.flowId).get();
-      if (!snapshot.exists) throw new LocalPreviewError(404, "Flow não encontrado.");
-      const data = snapshot.data() ?? {};
-      const normalized = normalizeFlowDraft({ tenantId: data.tenantId, name: data.name, nodes: data.nodes, edges: data.edges });
-      flow = { ...normalized, schemaVersion: 1, id: input.target.flowId, revision: Number(data.revision), createdAt: String(data.createdAt), updatedAt: String(data.updatedAt) };
-    }
+    const flow = input.target.type === "flow" ? await savedFlow(tenantId, input.target.flowId) : undefined;
     const plan = planExtractJobs(input, config, flow);
     await inspectExtractPlan(input, config, plan);
     const run = startExtract(input, config, plan);

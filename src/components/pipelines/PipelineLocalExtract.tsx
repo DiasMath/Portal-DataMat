@@ -10,6 +10,7 @@ type Event = { seq: number; at: string; type: string; jobName?: string; rowCount
 type Run = { id: string; tenantId: string; target: Target; operation: "preflight" | "run"; rows: number; state: string; createdAt: string; finishedAt: string | null; skippedSteps: string[]; events: Event[] };
 type Capability = { tenantId: string; enabled: boolean; allowedJobs: string[] };
 type Flow = { id: string; name: string };
+type FlowPlan = { tenantId: string; flowId: string; jobs: string[]; skippedSteps: string[]; loading: boolean; issue: string | null };
 const active = new Set(["running", "queued", "cancelling"]);
 
 function errorMessage(code: string | undefined): string {
@@ -51,6 +52,7 @@ function elapsed(start: string, end: string | null, now: number): string {
 export function PipelineLocalExtract({ tenantId }: { tenantId: string }) {
   const [capability, setCapability] = useState<Capability | null>(null);
   const [flows, setFlows] = useState<Flow[]>([]);
+  const [flowPlan, setFlowPlan] = useState<FlowPlan | null>(null);
   const [kind, setKind] = useState<"job" | "flow">("job");
   const [selection, setSelection] = useState("");
   const [rows, setRows] = useState(5);
@@ -89,12 +91,33 @@ export function PipelineLocalExtract({ tenantId }: { tenantId: string }) {
   const enabled = capability?.tenantId === tenantId && capability.enabled;
   const choices = kind === "job" ? capability?.allowedJobs ?? [] : flows;
   const selected = kind === "job" ? (choices as string[]).includes(selection) : flows.some((flow) => flow.id === selection);
+  const currentPlan = kind === "flow" && flowPlan?.tenantId === tenantId && flowPlan.flowId === selection ? flowPlan : null;
+  const planReady = kind === "job" || Boolean(currentPlan && !currentPlan.loading && !currentPlan.issue && currentPlan.jobs.length);
   const target: Target = kind === "job" ? { type: "job", jobName: selection } : { type: "flow", flowId: selection };
   const signature = JSON.stringify({ tenantId, target, rows });
   const isRunning = Boolean(run && active.has(run.state));
-  const canRun = Boolean(enabled && selected && !busy && !isRunning && validated === signature);
+  const canRun = Boolean(enabled && selected && planReady && !busy && !isRunning && validated === signature);
   const runId = run?.id;
   const runState = run?.state;
+
+  useEffect(() => {
+    if (!enabled || kind !== "flow" || !selection || !selected) return;
+    const controller = new AbortController();
+    setFlowPlan({ tenantId, flowId: selection, jobs: [], skippedSteps: [], loading: true, issue: null });
+    async function loadPlan() {
+      try {
+        const response = await fetch(`/api/pipelines/local-extract?tenantId=${encodeURIComponent(tenantId)}&flowId=${encodeURIComponent(selection)}`, { cache: "no-store", signal: controller.signal });
+        const payload: { jobs?: string[]; skippedSteps?: string[]; error?: string } = await response.json();
+        if (controller.signal.aborted) return;
+        if (!response.ok || !Array.isArray(payload.jobs) || !Array.isArray(payload.skippedSteps)) throw new Error(payload.error ?? "Plano indisponível.");
+        setFlowPlan({ tenantId, flowId: selection, jobs: payload.jobs, skippedSteps: payload.skippedSteps, loading: false, issue: null });
+      } catch (cause) {
+        if (!controller.signal.aborted) setFlowPlan({ tenantId, flowId: selection, jobs: [], skippedSteps: [], loading: false, issue: cause instanceof Error ? cause.message : "Plano indisponível." });
+      }
+    }
+    void loadPlan();
+    return () => controller.abort();
+  }, [enabled, kind, selected, selection, tenantId]);
 
   useEffect(() => {
     if (!runId || !runState || !active.has(runState)) return;
@@ -114,7 +137,7 @@ export function PipelineLocalExtract({ tenantId }: { tenantId: string }) {
   }, [runId, runState, tenantId]);
 
   async function start(operation: "preflight" | "run") {
-    if (!enabled || !selected || busy || isRunning || operation === "run" && !canRun) return;
+    if (!enabled || !selected || !planReady || busy || isRunning || operation === "run" && !canRun) return;
     setBusy(true); setIssue(null); setConfirm(false);
     if (operation === "preflight") setValidated("");
     try {
@@ -144,7 +167,8 @@ export function PipelineLocalExtract({ tenantId }: { tenantId: string }) {
     {!enabled ? <p role="status" className="rounded-lg border border-white/10 p-3 text-xs text-[#b9b6b1]">{capability ? "Leitura local não habilitada para este cliente ou ambiente." : "Verificando disponibilidade da leitura local..."}</p> : <>
       <div className="grid gap-3 sm:grid-cols-[8rem_minmax(0,1fr)_8rem]"><label className="space-y-1 text-xs text-[#b9b6b1]">Alvo<select value={kind} onChange={(event) => { setKind(event.target.value as typeof kind); setSelection(""); setValidated(""); }} className="mt-1 w-full rounded-lg border border-white/15 bg-[#17181c] px-2 py-2 text-sm text-[#f5f0e7]"><option value="job">Job</option><option value="flow">Flow</option></select></label><label className="space-y-1 text-xs text-[#b9b6b1]">{kind === "job" ? "Job autorizado" : "Flow salvo"}<select value={selection} onChange={(event) => { setSelection(event.target.value); setValidated(""); }} className="mt-1 w-full rounded-lg border border-white/15 bg-[#17181c] px-2 py-2 text-sm text-[#f5f0e7]"><option value="">Selecione...</option>{kind === "job" ? (choices as string[]).map((name) => <option key={name} value={name}>{name}</option>) : flows.map((flow) => <option key={flow.id} value={flow.id}>{flow.name}</option>)}</select></label><label className="space-y-1 text-xs text-[#b9b6b1]">Linhas por job<select value={rows} onChange={(event) => { setRows(Number(event.target.value)); setValidated(""); }} className="mt-1 w-full rounded-lg border border-white/15 bg-[#17181c] px-2 py-2 text-sm text-[#f5f0e7]"><option value={5}>5</option><option value={10}>10</option><option value={20}>20</option></select></label></div>
       {kind === "flow" && !flows.length && <p className="text-xs text-[#ffcb7f]">Nenhum flow salvo disponível para este cliente.</p>}
-      <div className="flex flex-wrap gap-2"><button type="button" onClick={() => void start("preflight")} disabled={!selected || busy || isRunning} className="rounded-lg border border-[#ffb03f]/45 px-3 py-2 text-xs font-semibold text-[#ffcb7f] disabled:opacity-40">{busy ? "Aguarde..." : "Testar conexão"}</button><button type="button" onClick={() => setConfirm(true)} disabled={!canRun} className="rounded-lg bg-[#ffb03f] px-3 py-2 text-xs font-semibold text-[#242326] disabled:opacity-40">Executar amostra</button>{isRunning && <button type="button" onClick={() => void cancel()} disabled={busy} className="rounded-lg border border-[#ff9186]/40 px-3 py-2 text-xs text-[#ffb3aa] disabled:opacity-40">Cancelar leitura</button>}</div>
+      {kind === "flow" && selected && <div role="status" className="rounded-lg border border-white/10 bg-[#19191d] p-3 text-xs text-[#d2cec7]">{!currentPlan || currentPlan.loading ? "Validando plano do flow, sem chamar a API..." : currentPlan.issue ? <span className="text-[#ffb3aa]">{currentPlan.issue}</span> : <><p><strong className="text-[#a9e5c2]">{currentPlan.jobs.length} jobs API</strong> na amostra · {currentPlan.skippedSteps.length} etapas ignoradas. Esta é uma leitura parcial sem escrita.</p><details className="mt-2"><summary className="cursor-pointer text-[#ffcb7f]">Ver jobs e etapas ignoradas</summary><div className="mt-2 grid max-h-40 gap-3 overflow-y-auto sm:grid-cols-2"><div><strong>Jobs de amostra</strong><ul className="mt-1 space-y-1">{currentPlan.jobs.map((job) => <li key={job}>{job}</li>)}</ul></div><div><strong>Etapas ignoradas</strong><ul className="mt-1 space-y-1">{currentPlan.skippedSteps.map((step) => <li key={step}>{step}</li>)}</ul></div></div></details></>}</div>}
+      <div className="flex flex-wrap gap-2"><button type="button" onClick={() => void start("preflight")} disabled={!selected || !planReady || busy || isRunning} className="rounded-lg border border-[#ffb03f]/45 px-3 py-2 text-xs font-semibold text-[#ffcb7f] disabled:opacity-40">{busy ? "Aguarde..." : "Testar conexão"}</button><button type="button" onClick={() => setConfirm(true)} disabled={!canRun} className="rounded-lg bg-[#ffb03f] px-3 py-2 text-xs font-semibold text-[#242326] disabled:opacity-40">Executar amostra</button>{isRunning && <button type="button" onClick={() => void cancel()} disabled={busy} className="rounded-lg border border-[#ff9186]/40 px-3 py-2 text-xs text-[#ffb3aa] disabled:opacity-40">Cancelar leitura</button>}</div>
       {selected && validated !== signature && !isRunning && <p className="text-xs text-[#92918f]">Teste a conexão desta seleção antes de executar a amostra.</p>}
       {issue && <p role="alert" className="rounded-lg border border-[#ff9186]/30 bg-[#ff9186]/[.05] p-3 text-xs text-[#ffb3aa]">{issue}</p>}
       {run && <div role="status" className="rounded-lg border border-white/10 bg-[#19191d] p-3 text-xs"><div className="flex flex-wrap items-center justify-between gap-2"><p className="font-semibold text-[#f5f0e7]">{run.operation === "preflight" ? "Teste de conexão" : "Leitura da amostra"} · {run.state === "succeeded" ? "concluída" : run.state === "failed" ? "com falha" : run.state === "cancelled" ? "cancelada" : run.state === "unknown" ? "resultado incerto" : "em andamento"}</p><p className="font-mono tabular-nums text-[#ffcb7f]">{elapsed(run.createdAt, run.finishedAt, clock)}</p></div><p className="mt-1 text-[#92918f]">{run.events.length} eventos recebidos do agente. Sem estimativa de percentual.</p>{run.skippedSteps.length > 0 && <p className="mt-1 text-[#b9b6b1]">Etapas não executadas: {run.skippedSteps.join(", ")}</p>}<ol className="mt-3 max-h-64 space-y-2 overflow-y-auto border-l border-white/15 pl-3">{run.events.map((event) => <li key={event.seq} className="relative text-[#d2cec7]"><span className="absolute -left-[.98rem] top-1 size-1.5 rounded-full bg-[#ffb03f]" /><span className="font-mono text-[#92918f]">{new Date(event.at).toLocaleTimeString("pt-BR")}</span> · {eventLabel(event)}{event.timingsMs && <span className="mt-0.5 block text-[#92918f]">{Object.entries(event.timingsMs).filter(([, value]) => Number.isFinite(value)).map(([stage, value]) => `${stage}: ${(value / 1000).toFixed(2)} s`).join(" · ")}</span>}{event.sourcePrevalidation?.missingSource.length ? <span className="mt-0.5 block text-[#ffcb7f]">Campos não observados nesta amostra: {event.sourcePrevalidation.missingSource.join(", ")}. Podem existir em outros registros.</span> : null}{event.sourcePrevalidation?.nullableTargets.length ? <span className="mt-0.5 block text-[#b9b6b1]">Colunas que podem ficar vazias: {event.sourcePrevalidation.nullableTargets.join(", ")}</span> : null}</li>)}</ol>{run.operation === "preflight" && run.state === "succeeded" && !run.events.some((event) => event.type === "job_failed") && <p className="mt-3 text-[#a7dbb9]">Conexão testada nesta seleção. O mapping será testado apenas na leitura da amostra.</p>}</div>}

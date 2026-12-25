@@ -9,6 +9,7 @@ Inicie a prévia com `npm run dev:pipelines`, que restringe o servidor a `127.0.
 ## Contrato
 
 - `GET /api/pipelines/local-extract?tenantId=T`: capability `{enabled, allowedJobs, localOnly, maxRows:20, coverage:"api_sample_only"}`.
+- `GET /api/pipelines/local-extract?tenantId=T&flowId=F`: plano estático `{enabled,jobs,skippedSteps,localOnly,coverage}`; faz inspeção local dos jobs elegíveis, sem GET na API de origem. A interface apresenta esse resumo antes de testar a conexão.
 - `POST /api/pipelines/local-extract`: `{tenantId, target:{type:"job",jobName}|{type:"flow",flowId}, operation:"preflight"|"run", rows:1..20}`. Retorna `202 {runId,state,coverage}`.
 - `GET /api/pipelines/local-extract/{runId}?tenantId=T`: estado e eventos por job, sem valores de células. `job_finished` inclui contagem de linhas, tempos medidos e pré-validação de campos quando observada.
 - `POST /api/pipelines/local-extract/{runId}` com `{tenantId}`: solicita cancelamento; o estado só passa a `cancelled` depois de o worker terminar.
