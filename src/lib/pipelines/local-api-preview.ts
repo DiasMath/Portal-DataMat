@@ -10,6 +10,7 @@ export type LocalPreviewResult = {
   columns: { name: string; dtype: string }[];
   rows: Record<string, string | number | boolean | null>[];
   rowCount: number; truncated: boolean;
+  requestsUsed: number;
   timingsMs: { total: number; extraction?: number; mapping?: number };
   sourcePrevalidation?: { state: "observed" | "unverified"; sourceFields: string[]; missingSource: string[]; nullableTargets: string[] };
   coverage?: ParentCoverage;
@@ -78,11 +79,14 @@ function plainRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype;
 }
 
-export function validateLocalPreviewResult(value: unknown, input: LocalPreviewInput): LocalPreviewResult {
+export function validateLocalPreviewResult(value: unknown, input: LocalPreviewInput, requestBudget = 25): LocalPreviewResult {
   const invalid = () => new LocalPreviewError(502, "Resposta inválida do agente de prévia.");
-  if (!plainRecord(value) || Object.keys(value).some((key) => !["columns", "jobName", "mode", "rowCount", "rows", "sourceType", "status", "timingsMs", "truncated", "sourcePrevalidation", "coverage"].includes(key))
-      || ["columns", "jobName", "mode", "rowCount", "rows", "sourceType", "status", "timingsMs", "truncated"].some((key) => !Object.hasOwn(value, key))) throw invalid();
+  if (!Number.isSafeInteger(requestBudget) || requestBudget < 1 || requestBudget > 25) throw invalid();
+  if (!plainRecord(value) || Object.keys(value).some((key) => !["columns", "jobName", "mode", "rowCount", "rows", "sourceType", "status", "timingsMs", "truncated", "sourcePrevalidation", "coverage", "requestsUsed"].includes(key))
+      || ["columns", "jobName", "mode", "rowCount", "rows", "sourceType", "status", "timingsMs", "truncated", "requestsUsed"].some((key) => !Object.hasOwn(value, key))) throw invalid();
   if (value.status !== "ok" || value.mode !== input.mode || value.jobName !== input.jobName || value.sourceType !== "api" || typeof value.truncated !== "boolean") throw invalid();
+  if (typeof value.requestsUsed !== "number" || !Number.isSafeInteger(value.requestsUsed)
+      || value.requestsUsed < 1 || value.requestsUsed > requestBudget) throw invalid();
   if (!Array.isArray(value.columns) || value.columns.length > 50 || !Array.isArray(value.rows) || value.rows.length > input.rows) throw invalid();
   if (!Number.isSafeInteger(value.rowCount) || value.rowCount !== value.rows.length) throw invalid();
   const names = new Set<string>();

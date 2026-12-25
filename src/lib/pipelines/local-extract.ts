@@ -7,12 +7,14 @@ import { LocalPreviewError, acquireLocalPreview, type LocalPreviewConfig, type P
 
 export type ExtractTarget = { type: "job"; jobName: string } | { type: "flow"; flowId: string };
 export type ExtractInput = { tenantId: string; target: ExtractTarget; operation: "preflight" | "run"; rows: number };
-export type ExtractEvent = { seq: number; at: string; type: "started" | "job_started" | "job_finished" | "job_failed" | "finished" | "cancelled" | "unknown"; jobName?: string; rowCount?: number; timingsMs?: { total: number; extraction?: number; mapping?: number }; sourcePrevalidation?: { state: "observed" | "unverified"; sourceFields: string[]; missingSource: string[]; nullableTargets: string[] }; coverage?: ParentCoverage; errorCode?: string };
+export type ExtractEvent = { seq: number; at: string; type: "started" | "job_started" | "job_finished" | "job_failed" | "finished" | "cancelled" | "unknown"; jobName?: string; rowCount?: number; requestsUsed?: number; timingsMs?: { total: number; extraction?: number; mapping?: number }; sourcePrevalidation?: { state: "observed" | "unverified"; sourceFields: string[]; missingSource: string[]; nullableTargets: string[] }; coverage?: ParentCoverage; errorCode?: string };
 export type ExtractRecord = { id: string; tenantId: string; target: ExtractTarget; operation: ExtractInput["operation"]; rows: number; state: "running" | "succeeded" | "failed" | "cancelled" | "unknown"; createdAt: string; finishedAt: string | null; skippedSteps: string[]; events: ExtractEvent[] };
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const TERMINAL = new Set<ExtractRecord["state"]>(["succeeded", "failed", "cancelled", "unknown"]);
 const MAX_JOBS = 30;
+const MAX_JOB_REQUESTS = 25;
+const MAX_FLOW_REQUESTS = 75;
 const MAX_EVENTS = 96;
 const MAX_RUNS = 50;
 const stateDir = join(process.cwd(), ".local-pipeline-extract");
@@ -132,7 +134,7 @@ export async function inspectExtractPlan(input: ExtractInput, config: LocalPrevi
   throw new LocalPreviewError(503, "Inspeção local indisponível.");
 }
 
-function runWorker(config: LocalPreviewConfig, input: ExtractInput, jobName: string, cancelled: () => boolean, setChild: (child: ChildProcess | null) => void): Promise<{ ok: true; rowCount: number; timingsMs: ExtractEvent["timingsMs"]; sourcePrevalidation?: ExtractEvent["sourcePrevalidation"]; coverage?: ParentCoverage } | { ok: false; errorCode: string }> {
+function runWorker(config: LocalPreviewConfig, input: ExtractInput, jobName: string, requestBudget: number, cancelled: () => boolean, setChild: (child: ChildProcess | null) => void): Promise<{ ok: true; rowCount: number; requestsUsed: number; timingsMs: ExtractEvent["timingsMs"]; sourcePrevalidation?: ExtractEvent["sourcePrevalidation"]; coverage?: ParentCoverage } | { ok: false; errorCode: string }> {
   return new Promise((resolve) => {
     const env: NodeJS.ProcessEnv = {
       NODE_ENV: "development", PATH: process.env.PATH, Path: process.env.Path,
@@ -143,11 +145,11 @@ function runWorker(config: LocalPreviewConfig, input: ExtractInput, jobName: str
       PYTHONIOENCODING: "utf-8",
       PIPELINE_PREVIEW_ALLOWED_HOSTS: process.env.PIPELINE_PREVIEW_ALLOWED_HOSTS,
     };
-    const child = spawn(config.python, [config.worker, "--root", config.root, "--tenant", input.tenantId, "--job", jobName, "--rows", String(input.rows), "--mode", input.operation === "preflight" ? "probe" : "preview"], { cwd: process.cwd(), env, windowsHide: true, shell: false, stdio: ["ignore", "pipe", "ignore"] });
+    const child = spawn(config.python, [config.worker, "--root", config.root, "--tenant", input.tenantId, "--job", jobName, "--rows", String(input.rows), "--mode", input.operation === "preflight" ? "probe" : "preview", "--request-budget", String(requestBudget)], { cwd: process.cwd(), env, windowsHide: true, shell: false, stdio: ["ignore", "pipe", "ignore"] });
     setChild(child);
     let stdout = "";
     let settled = false;
-    const finish = (result: { ok: true; rowCount: number; timingsMs: ExtractEvent["timingsMs"]; sourcePrevalidation?: ExtractEvent["sourcePrevalidation"]; coverage?: ParentCoverage } | { ok: false; errorCode: string }) => {
+    const finish = (result: { ok: true; rowCount: number; requestsUsed: number; timingsMs: ExtractEvent["timingsMs"]; sourcePrevalidation?: ExtractEvent["sourcePrevalidation"]; coverage?: ParentCoverage } | { ok: false; errorCode: string }) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -164,8 +166,8 @@ function runWorker(config: LocalPreviewConfig, input: ExtractInput, jobName: str
       try {
         const output = JSON.parse(stdout) as Record<string, unknown>;
         if (output.status === "error" && typeof output.errorCode === "string" && /^[A-Z_]{1,50}$/.test(output.errorCode)) return finish({ ok: false, errorCode: output.errorCode });
-        const valid = validateLocalPreviewResult(output, { tenantId: input.tenantId, jobName, rows: input.rows, mode: input.operation === "preflight" ? "probe" : "preview" });
-        return finish({ ok: true, rowCount: valid.rowCount, timingsMs: valid.timingsMs, sourcePrevalidation: valid.sourcePrevalidation, coverage: valid.coverage });
+        const valid = validateLocalPreviewResult(output, { tenantId: input.tenantId, jobName, rows: input.rows, mode: input.operation === "preflight" ? "probe" : "preview" }, requestBudget);
+        return finish({ ok: true, rowCount: valid.rowCount, requestsUsed: valid.requestsUsed, timingsMs: valid.timingsMs, sourcePrevalidation: valid.sourcePrevalidation, coverage: valid.coverage });
       } catch { return finish({ ok: false, errorCode: "INVALID_WORKER_RESPONSE" }); }
     });
   });
@@ -183,13 +185,16 @@ export function startExtract(input: ExtractInput, config: LocalPreviewConfig, pl
   catch (error) { store.active.delete(run.id); store.runs.delete(run.id); release(); throw error; }
   void (async () => {
     try {
+      let remainingRequests = input.target.type === "flow" ? MAX_FLOW_REQUESTS : MAX_JOB_REQUESTS;
       for (const jobName of plan.jobs) {
         if (active.cancelled) break;
+        if (remainingRequests <= 0) { end(run, "failed", { type: "finished", errorCode: "BUDGET_EXCEEDED" }); return; }
         event(run, { type: "job_started", jobName });
-        const result = await runWorker(config, input, jobName, () => active.cancelled, (child) => { active.child = child; });
+        const result = await runWorker(config, input, jobName, Math.min(MAX_JOB_REQUESTS, remainingRequests), () => active.cancelled, (child) => { active.child = child; });
         if (active.cancelled) break;
         if (!result.ok) { event(run, { type: "job_failed", jobName, errorCode: result.errorCode }); end(run, "failed", { type: "finished" }); return; }
-        event(run, { type: "job_finished", jobName, rowCount: result.rowCount, timingsMs: result.timingsMs, ...(result.sourcePrevalidation ? { sourcePrevalidation: result.sourcePrevalidation } : {}), ...(result.coverage ? { coverage: result.coverage } : {}) });
+        remainingRequests -= result.requestsUsed;
+        event(run, { type: "job_finished", jobName, rowCount: result.rowCount, requestsUsed: result.requestsUsed, timingsMs: result.timingsMs, ...(result.sourcePrevalidation ? { sourcePrevalidation: result.sourcePrevalidation } : {}), ...(result.coverage ? { coverage: result.coverage } : {}) });
       }
       if (active.cancelled) end(run, "cancelled", { type: "cancelled" });
       else end(run, "succeeded", { type: "finished" });

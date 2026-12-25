@@ -439,7 +439,9 @@ def _pinned_https_get(host: str, ip: str, target: str, headers: dict[str, str],
 
 class SafeGet:
     def __init__(self, host: str, base_path: str, *, transport=None, resolver=socket.getaddrinfo,
-                 clock=time.monotonic):
+                 clock=time.monotonic, request_budget: int = MAX_REQUESTS):
+        if type(request_budget) is not int or not 1 <= request_budget <= MAX_REQUESTS:
+            raise PreviewError("INVALID_REQUEST")
         self.transport = transport or _pinned_https_get
         self.host = host
         self.base_path = base_path
@@ -447,6 +449,7 @@ class SafeGet:
         self.clock = clock
         self.deadline = clock() + DEADLINE_SECONDS
         self.requests = 0
+        self.request_budget = request_budget
         self.bytes = 0
 
     def __call__(self, url: str, *, headers: dict, params: dict, timeout: int):
@@ -458,7 +461,7 @@ class SafeGet:
                 or any(segment in (".", "..") for segment in path.split("/"))):
             raise PreviewError("ORIGIN_DENIED")
         remaining = self.deadline - self.clock()
-        if remaining <= 0 or self.requests >= MAX_REQUESTS:
+        if remaining <= 0 or self.requests >= self.request_budget:
             raise PreviewError("BUDGET_EXCEEDED")
         ip = _public_dns(self.host, self.resolver)
         self.requests += 1
@@ -578,8 +581,9 @@ def _sample(df, rows: int) -> tuple[list[dict], list[dict], bool]:
 
 def run_preview(root: Path, tenant: str, job_name: str, rows: int, mode: str, *,
                 transport=None, resolver=socket.getaddrinfo, clock=time.monotonic,
-                draft_config: dict | None = None) -> dict:
-    if type(rows) is not int or not 1 <= rows <= 20 or mode not in ("probe", "preview"):
+                draft_config: dict | None = None, request_budget: int = MAX_REQUESTS) -> dict:
+    if (type(rows) is not int or not 1 <= rows <= 20 or mode not in ("probe", "preview")
+            or type(request_budget) is not int or not 1 <= request_budget <= MAX_REQUESTS):
         raise PreviewError("INVALID_REQUEST")
     t0 = clock()
     if draft_config is None:
@@ -617,7 +621,8 @@ def run_preview(root: Path, tenant: str, job_name: str, rows: int, mode: str, *,
     try:
         from core.adapters.api_adapter import APISourceAdapter
         from core.datamat import DataMat
-        safe_get = SafeGet(host, base_path, transport=transport, resolver=resolver, clock=clock)
+        safe_get = SafeGet(host, base_path, transport=transport, resolver=resolver, clock=clock,
+                           request_budget=request_budget)
         if parent_kind:
             class BoundedParentAdapter(APISourceAdapter):
                 """One parent page, then at most 20 bounded children; never full ETL traversal."""
@@ -640,7 +645,7 @@ def run_preview(root: Path, tenant: str, job_name: str, rows: int, mode: str, *,
                     children: list[dict] = []
                     chunks = [[item] for item in parents] if parent_kind == "url" else [parents] if parents else []
                     for chunk in chunks:
-                        if (len(children) >= rows or safe_get.requests >= MAX_REQUESTS
+                        if (len(children) >= rows or safe_get.requests >= safe_get.request_budget
                                 or safe_get.deadline - clock() < 8.5):
                             break
                         ids = [str(item["id"]) for item in chunk]
@@ -667,6 +672,9 @@ def run_preview(root: Path, tenant: str, job_name: str, rows: int, mode: str, *,
                         self.coverage["childRequests"] = int(self.coverage["childRequests"]) + 1
                         self.coverage["childrenObserved"] = int(self.coverage["childrenObserved"]) + len(found)
                         children.extend(found[:rows - len(children)])
+                    if parents and self.coverage["childRequests"] == 0:
+                        raise PreviewError("BUDGET_EXCEEDED" if safe_get.requests >= safe_get.request_budget
+                                           else "PREVIEW_UNAVAILABLE")
                     return children
 
             adapter_class = BoundedParentAdapter
@@ -705,6 +713,7 @@ def run_preview(root: Path, tenant: str, job_name: str, rows: int, mode: str, *,
             adapter._make_request(probe_url, probe_params, adapter._main_rate_limiter)
             return {"status": "ok", "mode": mode, "jobName": job_name, "sourceType": "api",
                     "columns": [], "rows": [], "rowCount": 0, "truncated": False,
+                    "requestsUsed": safe_get.requests,
                     "timingsMs": {"total": round((clock() - t0) * 1000)}}
         # DataMat extract/transform only references self.log and in-memory helpers.
         # A sentinel makes future database access fail closed if those methods change.
@@ -719,6 +728,7 @@ def run_preview(root: Path, tenant: str, job_name: str, rows: int, mode: str, *,
         columns, sample, truncated = _sample(dataframe, rows)
         result = {"status": "ok", "mode": mode, "jobName": job_name, "sourceType": "api",
                 "columns": columns, "rows": sample, "rowCount": len(sample),
+                "requestsUsed": safe_get.requests,
                 "truncated": bool(parent_kind) or truncated or timed_adapter.raw_count > rows,
                 "timingsMs": {"total": round((clock() - t0) * 1000),
                               "extraction": timed_adapter.extraction_ms,
@@ -761,6 +771,7 @@ def main() -> None:
     source.add_argument("--config-stdin", action="store_true")
     parser.add_argument("--rows", required=True, type=int)
     parser.add_argument("--mode", required=True, choices=("probe", "preview"))
+    parser.add_argument("--request-budget", type=int, default=MAX_REQUESTS)
     args = parser.parse_args()
     with open(os.devnull, "w", encoding="utf-8") as sink, contextlib.redirect_stdout(sink), contextlib.redirect_stderr(sink):
         try:
@@ -771,7 +782,7 @@ def main() -> None:
                     raise PreviewError("CONFIG_TOO_LARGE")
                 draft_config = json.loads(payload)
             result = run_preview(args.root, args.tenant, args.job or "", args.rows, args.mode,
-                                 draft_config=draft_config)
+                                 draft_config=draft_config, request_budget=args.request_budget)
         except PreviewError as exc:
             result = {"status": "error", "errorCode": exc.code}
         except Exception as exc:

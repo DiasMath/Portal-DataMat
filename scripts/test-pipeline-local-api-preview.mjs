@@ -29,8 +29,10 @@ test("cliente inválido e feature desligada não preparam worker", () => {
 
 test("resposta do worker aceita tabela limitada e rejeita células, colunas e contagens inválidas", () => {
   const input = { tenantId: "CLIENTE", jobName: "Carga API", mode: "preview", rows: 5 };
-  const valid = { status: "ok", mode: "preview", jobName: "Carga API", sourceType: "api", columns: [{ name: "id", dtype: "int64" }], rows: [{ id: 1 }], rowCount: 1, truncated: false, timingsMs: { total: 10, extraction: 7, mapping: 3 } };
+  const valid = { status: "ok", mode: "preview", jobName: "Carga API", sourceType: "api", columns: [{ name: "id", dtype: "int64" }], rows: [{ id: 1 }], rowCount: 1, truncated: false, requestsUsed: 2, timingsMs: { total: 10, extraction: 7, mapping: 3 } };
   assert.deepEqual(validateLocalPreviewResult(valid, input), valid);
+  assert.deepEqual(validateLocalPreviewResult(valid, input, 2), valid);
+  assert.throws(() => validateLocalPreviewResult(valid, input, 1), LocalPreviewError);
   const observed = { ...valid, sourcePrevalidation: { state: "observed", sourceFields: ["id"], missingSource: ["missing"], nullableTargets: ["Target"] } };
   assert.deepEqual(validateLocalPreviewResult(observed, input), observed);
   const coverage = { parentsObserved: 12, parentsQueried: 2, childRequests: 1, childrenObserved: 3, partial: true };
@@ -45,6 +47,11 @@ test("resposta do worker aceita tabela limitada e rejeita células, colunas e co
     { ...valid, rows: [null] },
     { ...valid, rows: [{ id: { secret: "x" } }] },
     { ...valid, rowCount: 2 },
+    { ...valid, requestsUsed: -1 },
+    { ...valid, requestsUsed: 0 },
+    { ...valid, requestsUsed: 26 },
+    { ...valid, requestsUsed: 1.5 },
+    { ...valid, requestsUsed: undefined },
     { ...valid, timingsMs: { total: Infinity } },
     { ...valid, rows: [{ extra: 1 }] },
   ]) assert.throws(() => validateLocalPreviewResult(bad, input), LocalPreviewError);
@@ -65,7 +72,7 @@ test("stdout JSON do Python preserva nome acentuado quando o pipe usa UTF-8", (t
   const python = process.platform === "win32" ? "D:\\DATAMAT\\_PY\\.venv\\Scripts\\python.exe" : "/usr/bin/python3";
   if (!existsSync(python)) return t.skip("Python de teste indisponível");
   const jobName = "Carga STG Bling Módulos Situações";
-  const script = "import json;print(json.dumps({'status':'ok','mode':'preview','jobName':'Carga STG Bling M\\u00f3dulos Situa\\u00e7\\u00f5es','sourceType':'api','columns':[],'rows':[],'rowCount':0,'truncated':False,'timingsMs':{'total':0}},ensure_ascii=False))";
+  const script = "import json;print(json.dumps({'status':'ok','mode':'preview','jobName':'Carga STG Bling M\\u00f3dulos Situa\\u00e7\\u00f5es','sourceType':'api','columns':[],'rows':[],'rowCount':0,'truncated':False,'requestsUsed':1,'timingsMs':{'total':0}},ensure_ascii=False))";
   const raw = execFileSync(python, ["-c", script], { encoding: "utf8", env: { ...process.env, PYTHONIOENCODING: "utf-8" } });
   const result = validateLocalPreviewResult(JSON.parse(raw), { tenantId: "LOJAJUNTOS", jobName, mode: "preview", rows: 1 });
   assert.equal(result.jobName, jobName);

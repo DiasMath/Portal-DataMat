@@ -172,6 +172,21 @@ class NetworkGuardTests(unittest.TestCase):
         self.assertEqual(context.exception.code, "BUDGET_EXCEEDED")
         self.assertEqual(session.calls, [])
 
+    def test_reduced_request_budget_counts_gets_and_blocks_before_next_call(self):
+        session = FakeSession()
+        safe = SafeGet("api.example.test", "/v3", transport=session, resolver=self.PUBLIC_DNS,
+                       request_budget=2)
+        safe("https://api.example.test/v3/items", headers={}, params={}, timeout=3)
+        safe("https://api.example.test/v3/items", headers={}, params={}, timeout=3)
+        with self.assertRaises(PreviewError) as context:
+            safe("https://api.example.test/v3/items", headers={}, params={}, timeout=3)
+        self.assertEqual(context.exception.code, "BUDGET_EXCEEDED")
+        self.assertEqual(safe.requests, 2)
+        self.assertEqual(len(session.calls), 2)
+        for bad in (0, 26, 1.5, True):
+            with self.assertRaises(PreviewError):
+                SafeGet("api.example.test", "/v3", request_budget=bad)
+
     def test_dns_rebinding_uses_first_public_address_only(self):
         lookups = []
 
@@ -260,6 +275,7 @@ class WorkerTests(StaticConfigurationTests):
                                  resolver=self.PUBLIC_DNS)
         self.assertEqual(result["status"], "ok")
         self.assertEqual(result["rows"], [])
+        self.assertEqual(result["requestsUsed"], 1)
         self.assertEqual(len(session.calls), 1)
 
     def test_sample_masks_sensitive_fields_and_values(self):

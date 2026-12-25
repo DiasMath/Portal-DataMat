@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from local_api_preview import PreviewError, parent_preview_kind, read_job_and_mapping, run_preview
+from local_api_preview import PreviewError, _safe_error_code, parent_preview_kind, read_job_and_mapping, run_preview
 from local_extract_inspect import inspect
 
 
@@ -51,12 +51,12 @@ class Transport:
 class ParentPreviewTests(unittest.TestCase):
     DNS = staticmethod(lambda *args, **kwargs: [(None, None, None, None, ("8.8.8.8", 443))])
 
-    def execute(self, job_name, transport, rows=2, mode="preview"):
+    def execute(self, job_name, transport, rows=2, mode="preview", request_budget=25):
         with patch.dict(os.environ, {"PIPELINE_PREVIEW_ALLOWED_HOSTS": "api.example.test"}), \
                 patch("local_api_preview._load_env", return_value={"API_BASE_URL": "https://api.example.test/v3"}), \
                 patch("local_api_preview._auth", return_value=None):
             return run_preview(ROOT, TENANT, job_name, rows, mode,
-                               transport=transport, resolver=self.DNS)
+                               transport=transport, resolver=self.DNS, request_budget=request_budget)
 
     def test_both_existing_jobs_pass_static_gate(self):
         result = inspect(ROOT, TENANT, [MODULES, STOCK])
@@ -141,6 +141,13 @@ class ParentPreviewTests(unittest.TestCase):
         self.assertNotIn("coverage", result)
         self.assertEqual(len(transport.calls), 1)
         self.assertIn("limite=1", transport.calls[0])
+
+    def test_parent_child_respects_reduced_request_budget_before_child_get(self):
+        transport = Transport({"/v3/situacoes/modulos": {"data": [{"id": 10, "nome": "Modulo"}]}})
+        with self.assertRaises(Exception) as context:
+            self.execute(MODULES, transport, rows=1, request_budget=1)
+        self.assertEqual(_safe_error_code(context.exception), "BUDGET_EXCEEDED")
+        self.assertEqual(len(transport.calls), 1)
 
 
 if __name__ == "__main__":
