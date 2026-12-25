@@ -28,11 +28,11 @@ function cell(value: unknown): string {
   return String(value);
 }
 
-export function PipelinesSheetsPreview({ tenantId }: { tenantId: string }) {
-  return <SheetsPreviewForTenant key={tenantId} tenantId={tenantId} />;
+export function PipelinesSheetsPreview({ tenantId, compact = false }: { tenantId: string; compact?: boolean }) {
+  return <SheetsPreviewForTenant key={tenantId} tenantId={tenantId} compact={compact} />;
 }
 
-function SheetsPreviewForTenant({ tenantId }: { tenantId: string }) {
+function SheetsPreviewForTenant({ tenantId, compact }: { tenantId: string; compact: boolean }) {
   const [capabilityState, setCapability] = useState<{ tenantId: string; value: Capability } | null>(null);
   const [source, setSource] = useState("");
   const [rows, setRows] = useState(5);
@@ -89,10 +89,10 @@ function SheetsPreviewForTenant({ tenantId }: { tenantId: string }) {
 
   const enabled = capability?.enabled === true && capability.sourceNames.length > 0;
   const rowOptions = [5, 10, 20].filter((count) => count <= (capability?.maxRows ?? 20));
-  return <section aria-label="Amostra local do Google Sheets" className="mt-4 rounded-xl border border-white/10 bg-[#202126] p-4">
-    <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-sm font-semibold text-[#f5f0e7]">Google Sheets · amostra local</h2><p className="mt-1 text-xs text-[#b9b6b1]">Usa uma fonte autorizada na máquina local. Lê no máximo 20 linhas, mostra o DataFrame nesta sessão e não grava células, STG ou DW.</p></div><span className="rounded-full border border-[#8cd7ae]/30 px-2 py-0.5 text-[.6875rem] text-[#a7dbb9]">Somente leitura</span></div>
+  return <section aria-label="Amostra local do Google Sheets" className={`mt-4 rounded-xl border border-white/10 bg-[#202126] ${compact ? "p-3" : "p-4"}`}>
+    <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-sm font-semibold text-[#f5f0e7]">Google Sheets · amostra local</h2><p className="mt-1 text-xs text-[#b9b6b1]">Lê até 20 linhas da fonte autorizada e usa o job e mapping locais associados para mostrar o DataFrame nesta sessão. Não executa ETL nem grava células, STG ou DW.</p></div><span className="rounded-full border border-[#8cd7ae]/30 px-2 py-0.5 text-[.6875rem] text-[#a7dbb9]">Somente leitura</span></div>
     {!enabled ? <p role="status" className="mt-3 text-xs text-[#92918f]">{capability ? "Nenhuma fonte Sheets habilitada para este cliente neste Portal local." : "Verificando fontes locais autorizadas..."}</p> : <>
-      <div className="mt-4 grid gap-3 sm:grid-cols-[minmax(0,1fr)_9rem_auto]"><label className="text-xs text-[#b9b6b1]">Fonte autorizada<select value={source} onChange={(event) => { invalidate(); setSource(event.target.value); }} disabled={isBusy} className="mt-1 block w-full rounded-lg border border-white/15 bg-[#17181c] px-3 py-2 text-sm text-[#f5f0e7] disabled:opacity-40"><option value="">Selecione...</option>{capability?.sourceNames.map((name) => <option key={name} value={name}>{name}</option>)}</select></label><label className="text-xs text-[#b9b6b1]">Linhas da amostra<select value={rows} onChange={(event) => { invalidate(); setRows(Number(event.target.value)); }} disabled={isBusy} className="mt-1 block w-full rounded-lg border border-white/15 bg-[#17181c] px-3 py-2 text-sm text-[#f5f0e7] disabled:opacity-40">{rowOptions.map((count) => <option key={count} value={count}>{count}</option>)}</select></label><button type="button" onClick={() => setConfirm({ ...selection })} disabled={!source || isBusy || !rowOptions.includes(rows)} className="self-end rounded-lg bg-[#ffb03f] px-3 py-2.5 text-xs font-semibold text-[#242326] disabled:opacity-40">{isBusy ? "Lendo..." : "Ver DataFrame"}</button></div>
+      <div className={`mt-4 grid gap-3 ${compact ? "" : "sm:grid-cols-[minmax(0,1fr)_9rem_auto]"}`}><label className="text-xs text-[#b9b6b1]">Fonte autorizada<select value={source} onChange={(event) => { invalidate(); setSource(event.target.value); }} disabled={isBusy} className="mt-1 block w-full rounded-lg border border-white/15 bg-[#17181c] px-3 py-2 text-sm text-[#f5f0e7] disabled:opacity-40"><option value="">Selecione...</option>{capability?.sourceNames.map((name) => <option key={name} value={name}>{name}</option>)}</select></label><label className="text-xs text-[#b9b6b1]">Linhas da amostra<select value={rows} onChange={(event) => { invalidate(); setRows(Number(event.target.value)); }} disabled={isBusy} className="mt-1 block w-full rounded-lg border border-white/15 bg-[#17181c] px-3 py-2 text-sm text-[#f5f0e7] disabled:opacity-40">{rowOptions.map((count) => <option key={count} value={count}>{count}</option>)}</select></label><button type="button" onClick={() => setConfirm({ ...selection })} disabled={!source || isBusy || !rowOptions.includes(rows)} className="self-end rounded-lg bg-[#ffb03f] px-3 py-2.5 text-xs font-semibold text-[#242326] disabled:opacity-40">{isBusy ? "Lendo..." : "Ver DataFrame"}</button></div>
       <p className="mt-2 text-[.6875rem] text-[#92918f]">ID da planilha, aba, faixa e credencial permanecem na configuração local autorizada.</p>
       {visibleIssue && <p role="alert" className="mt-3 rounded-lg border border-[#ff9186]/30 bg-[#ff9186]/[.05] p-3 text-xs text-[#ffb3aa]">{visibleIssue}</p>}
       {visibleResult && <div role="status" className="mt-4 rounded-lg border border-[#8cd7ae]/25 bg-[#8cd7ae]/[.04] p-3 text-xs">

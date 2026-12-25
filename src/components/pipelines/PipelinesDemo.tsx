@@ -26,6 +26,7 @@ import { pipelineNodeTypes, type PipelineDraftNode } from "./PipelineCanvasNode"
 import { PipelineEdgeInsertContext, pipelineEdgeTypes } from "./PipelineCanvasEdge";
 import { PipelineNodeCatalog } from "./PipelineNodeCatalog";
 import { PipelineJobPreview } from "./PipelineJobPreview";
+import { PipelinesSheetsPreview } from "./PipelinesSheetsPreview";
 import { PipelineNodeInspector, createDraftData, validateDraftData, type DraftKind, type DraftNodeData, type InspectorInventory } from "./PipelineNodeInspector";
 import { PipelineSimulationContext, type SimulatedNodeState } from "./PipelineSimulationContext";
 import { PipelineObservationContext } from "./PipelineObservationContext";
@@ -884,7 +885,7 @@ function EditorCanvas() {
             {selectedObservation?.lastStageStarted && <p>Última etapa iniciada: <strong className="text-[#f5f0e7]">{selectedObservation.lastStageStarted.stage}</strong><span className="mt-1 block text-[#92918f]">O início no log não confirma que o processo ainda está ativo.</span></p>}
             <Link href={`/pipelines/runs?tenantId=${encodeURIComponent(tenantId)}`} className="inline-block text-[#ffb03f] hover:underline">Abrir histórico de execuções</Link>
             <PipelineJobPreview key={`${tenantId}:${selectedNode.id}`} tenantId={tenantId} jobName={selectedNode.data.config.jobRef || selectedNode.data.label} />
-          </div> : <p className="mt-4 text-xs text-[#b9b6b1]">Esta etapa compõe o flow; a telemetria atual mede jobs individualmente.</p>}
+          </div> : selectedNode.data.kind === "source" && selectedNode.data.config.type === "google_sheets" ? <div className="mt-4 text-xs text-[#d2cec7]"><p className="text-[#b9b6b1]">Escolha explicitamente uma fonte Sheets local autorizada. Esta amostra não executa o nó do canvas nem altera o estado do flow.</p><PipelinesSheetsPreview key={`${tenantId}:${selectedNode.id}`} tenantId={tenantId} compact /></div> : <p className="mt-4 text-xs text-[#b9b6b1]">Esta etapa compõe o flow; a telemetria atual mede jobs individualmente.</p>}
         </aside>}
       </section>
       <Dialog open={!operationMode && editDraft !== null && selectedId !== null} onOpenChange={(open) => { if (!open) closeEdit(); }}>

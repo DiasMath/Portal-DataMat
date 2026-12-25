@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { formatDate, type OverviewView } from "./model";
 import { usePipelineTenant } from "./usePipelineTenant";
 import { PipelineLocalExtract } from "./PipelineLocalExtract";
+import { PipelinesSheetsPreview } from "./PipelinesSheetsPreview";
 
 type Mode = "validate" | "preview" | "export_excel" | "job_stg" | "procedures_only" | "flow_full";
 type Command = {
@@ -213,6 +214,7 @@ export function ManualRun() {
     <div className="max-w-6xl space-y-4">
       <header className="border-b border-white/10 pb-4"><p className="brand-admin-section-kicker">OPERAÇÃO / PIPELINES</p><h1 className="mt-1 text-xl font-semibold">Leituras manuais</h1><p className="mt-1 text-xs text-[#b9b6b1]">Selecione um job ou flow para testar a conexão e acompanhar uma amostra limitada, sem inserir no banco.</p></header>
       {tenantId && <PipelineLocalExtract key={tenantId} tenantId={tenantId} />}
+      {tenantId && tenantId !== "DEMO_ISOLADA" && <PipelinesSheetsPreview key={`sheets:${tenantId}`} tenantId={tenantId} />}
       {process.env.NODE_ENV === "development" && <details className="rounded-xl border border-white/10 bg-[#202126] p-4"><summary className="cursor-pointer text-xs font-semibold text-[#92918f]">Diagnóstico da fila sintética</summary><p className="mt-2 text-xs text-[#92918f]">Processo fictício para testar a fila. Não consulta a API nem representa uma carga ETL.</p><button type="button" onClick={() => setReload((value) => value + 1)} disabled={!tenantId || queueLoading} className="mt-2 inline-flex items-center gap-2 rounded-lg border border-white/15 px-3 py-2 text-xs disabled:opacity-40"><RefreshCcw className={"size-4 " + (queueLoading ? "animate-spin" : "")} />Atualizar fila sintética</button><div className="mt-3 grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(22rem,.8fr)]">
         <section className="brand-admin-panel space-y-4 p-4" aria-label="Novo comando">
           <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">Novo teste</h2><span className="rounded-full border border-[#ffb03f]/35 bg-[#ffb03f]/10 px-2.5 py-1 text-xs text-[#ffb03f]">Somente sintético</span></div>
