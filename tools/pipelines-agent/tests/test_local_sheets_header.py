@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from local_sheets_header import first_row_range, parse_allowlist, read_header
+from local_sheets_header import _values_url, first_row_range, parse_allowlist, read_header
 
 
 SHEET_ID = "12345678901234567890"
@@ -73,12 +73,16 @@ class SheetsHeaderTests(unittest.TestCase):
                                      fetcher=lambda *args: {"values": [["Data", "Nome Vendedor", "Mês"]]})
         self.assertEqual(unicode_result["fields"], ["Data", "Nome Vendedor", "Mês"])
         self.assertEqual(unicode_result["missingSource"], ["Vendedor", "Meta"])
-        for values in [[["Data", "Data"]], [["Data", ""]], [["Data", 123]]]:
+        for values in [[["Data", "Data"]], [["Data", ""]], [["Data", 123]], [["=A2", "Data"]]]:
             with self.assertRaises(ValueError):
                 read_header(self.root, "DEMO", SOURCE, ALLOW, fetcher=lambda *args: {"values": values})
 
     def test_range_and_allowlist_reject_extensions(self):
         self.assertEqual(first_row_range("MetaVendedor!A:D"), ("MetaVendedor!A1:D1", 4))
+        self.assertEqual(first_row_range("My Custom Sheet!A:D"), ("'My Custom Sheet'!A1:D1", 4))
+        self.assertTrue(_values_url(SHEET_ID, "MetaVendedor!A1:D1", "FORMULA").endswith("valueRenderOption=FORMULA"))
+        with self.assertRaises(ValueError):
+            _values_url(SHEET_ID, "MetaVendedor!A1:D1", "UNFORMATTED_VALUE")
         for value in ["MetaVendedor!A:AZ", "MetaVendedor!D:A", "MetaVendedor!A2:D9", "MetaVendedor!A1:D99999999", "MetaVendedor!A:D;DROP"]:
             with self.assertRaises(ValueError):
                 first_row_range(value)

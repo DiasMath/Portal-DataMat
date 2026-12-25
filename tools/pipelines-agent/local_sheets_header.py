@@ -72,7 +72,8 @@ def first_row_range(sheet_range: str) -> tuple[str, int]:
     width = _column_number(last) - _column_number(first) + 1
     if not 1 <= width <= MAX_FIELDS or _column_number(first) > MAX_FIELDS or _column_number(last) > MAX_FIELDS:
         raise ValueError("Sheets range exceeds header limit")
-    return f"{sheet}!{first}1:{last}1", width
+    sheet_ref = f"'{sheet}'" if " " in sheet else sheet
+    return f"{sheet_ref}!{first}1:{last}1", width
 
 
 def _read_job(root: Path, tenant: str, job_name: str):
@@ -140,7 +141,16 @@ def _credential_info(root: Path, reference: str) -> dict:
     return info
 
 
-def _google_fetch(spreadsheet_id: str, header_range: str, credential_info: dict) -> dict:
+def _values_url(spreadsheet_id: str, cell_range: str, value_render_option: str) -> str:
+    if value_render_option not in {"FORMULA", "FORMATTED_VALUE"}:
+        raise ValueError("Unsupported Sheets value render option")
+    return ("https://sheets.googleapis.com/v4/spreadsheets/" + quote(spreadsheet_id, safe="")
+            + "/values/" + quote(cell_range, safe="")
+            + "?majorDimension=ROWS&valueRenderOption=" + value_render_option)
+
+
+def _google_fetch(spreadsheet_id: str, header_range: str, credential_info: dict,
+                  *, value_render_option: str = "FORMULA") -> dict:
     from google.oauth2 import service_account
     from google.auth.transport.requests import Request
     import requests
@@ -155,8 +165,7 @@ def _google_fetch(spreadsheet_id: str, header_range: str, credential_info: dict)
     try:
         credentials = service_account.Credentials.from_service_account_info(credential_info, scopes=[SCOPE])
         credentials.refresh(Request(session=session))
-        url = ("https://sheets.googleapis.com/v4/spreadsheets/" + quote(spreadsheet_id, safe="")
-               + "/values/" + quote(header_range, safe="") + "?majorDimension=ROWS&valueRenderOption=FORMATTED_VALUE")
+        url = _values_url(spreadsheet_id, header_range, value_render_option)
         response = session.get(url, headers={"Authorization": "Bearer " + credentials.token}, timeout=(5, 10), stream=True)
         try:
             if response.status_code != 200 or not response.headers.get("content-type", "").lower().startswith("application/json"):
@@ -200,7 +209,7 @@ def read_header(root: Path, tenant: str, source_name: str, allowlist: dict[tuple
     if not isinstance(rows[0], list) or not 1 <= len(rows[0]) <= width:
         raise ValueError("Invalid Sheets header")
     fields = [value.strip() if isinstance(value, str) else None for value in rows[0]]
-    if any(value is None or not FIELD.fullmatch(value) or LONG_TOKEN.search(value) for value in fields) or len({value.casefold() for value in fields}) != len(fields):
+    if any(value is None or value.startswith("=") or not FIELD.fullmatch(value) or LONG_TOKEN.search(value) for value in fields) or len({value.casefold() for value in fields}) != len(fields):
         raise ValueError("Invalid Sheets header fields")
     mapping_fields = _mapping_source_fields(root.resolve(), tenant, getattr(job, "map_id", None))
     actual = {value.casefold() for value in fields}
