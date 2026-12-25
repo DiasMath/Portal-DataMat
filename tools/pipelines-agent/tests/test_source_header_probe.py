@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import sys
+import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -45,6 +47,21 @@ class LocalHeaderTests(unittest.TestCase):
         with self.assertRaises(HeaderUnavailable) as context:
             csv_header(path, self.root)
         self.assertEqual(context.exception.code, "DUPLICATE_HEADER")
+
+    def test_cli_outputs_only_metadata_without_path_or_row_values(self):
+        path = self.root / "source.csv"
+        path.write_bytes(b"id;Name\n1;private-value\n")
+        worker = Path(__file__).resolve().parents[1] / "source_header_probe.py"
+        result = subprocess.run([sys.executable, str(worker), "--root", str(self.root),
+                                 "--relative-path", "source.csv", "--tenant", "TEST",
+                                 "--source-name", "Metas Mês", "--delimiter", ";"],
+                                capture_output=True, timeout=5)
+        payload = json.loads(result.stdout)
+        self.assertEqual(payload["status"], "ok")
+        self.assertEqual(payload["observation"]["fields"], ["id", "Name"])
+        self.assertEqual(payload["observation"]["sourceName"], "Metas Mês")
+        self.assertNotIn("private-value", result.stdout.decode())
+        self.assertNotIn(str(path), result.stdout.decode())
 
 
 class GoogleHeaderTests(unittest.TestCase):

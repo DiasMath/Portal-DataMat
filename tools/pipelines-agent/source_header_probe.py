@@ -7,6 +7,10 @@ whole Drive binary or a Sheets range beyond the declared header row.
 from __future__ import annotations
 
 import csv
+import argparse
+from datetime import datetime, timezone
+import json
+import os
 import re
 from pathlib import Path
 from typing import Callable
@@ -118,3 +122,43 @@ def drive_native_sheet_header(file_id: str, configured_range: str,
     if metadata.get("mimeType") != "application/vnd.google-apps.spreadsheet":
         raise HeaderUnavailable("DRIVE_BINARY_HEADER_UNAVAILABLE")
     return sheets_header(file_id, configured_range, fetch_values)
+
+
+def local_file_observation(root: Path, relative_path: str, tenant_id: str,
+                           source_name: str, delimiter: str = ";") -> dict:
+    if (not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", tenant_id)
+            or not re.fullmatch(r"[\w .-]{1,100}", source_name, re.UNICODE)
+            or not source_name.strip() or source_name != source_name.strip()
+            or LONG_TOKEN.search(source_name)
+            or not isinstance(relative_path, str) or len(relative_path) > 240
+            or Path(relative_path).is_absolute() or not relative_path.strip()):
+        raise HeaderUnavailable("INVALID_REQUEST")
+    path = root / relative_path
+    fields = csv_header(path, root, delimiter)
+    return {"schemaVersion": 1, "tenantId": tenant_id, "sourceName": source_name,
+            "sourceType": "file", "evidence": "file_header",
+            "capturedAt": datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+            "fields": fields, "complete": False}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Read one local CSV/TXT header only")
+    parser.add_argument("--root", required=True, type=Path)
+    parser.add_argument("--relative-path", required=True)
+    parser.add_argument("--tenant", required=True)
+    parser.add_argument("--source-name", required=True)
+    parser.add_argument("--delimiter", default=";")
+    args = parser.parse_args()
+    try:
+        observation = local_file_observation(args.root, args.relative_path, args.tenant,
+                                             args.source_name, args.delimiter)
+        output = {"status": "ok", "observation": observation}
+    except HeaderUnavailable as exc:
+        output = {"status": "error", "errorCode": exc.code}
+    except Exception:
+        output = {"status": "error", "errorCode": "SOURCE_UNAVAILABLE"}
+    print(json.dumps(output, ensure_ascii=True, separators=(",", ":")))
+
+
+if __name__ == "__main__":
+    main()
