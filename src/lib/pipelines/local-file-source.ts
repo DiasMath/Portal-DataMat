@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
-import { normalizeConfigDraft, type ConfigDraftInput } from "./config-draft";
+import { normalizeConfigDraft, type ConfigDraft, type ConfigDraftInput } from "./config-draft";
 import { normalizeSourceObservation, type SourceObservation } from "./source-prevalidation";
 
 export class LocalFileSourceError extends Error {
@@ -52,7 +52,17 @@ export function selectLocalFile(value: unknown, config: LocalFileConfig): { draf
     && item.connectionRef === draft.config.connectionRef && item.objectRef === draft.config.objectRef
     && item.fileRef === draft.config.fileRef);
   if (matches.length !== 1) throw new LocalFileSourceError(403, "Fonte local não autorizada.");
+  if ((draft.config.delimiter ?? ";") !== matches[0].delimiter)
+    throw new LocalFileSourceError(403, "Delimitador diferente da fonte local autorizada.");
   return { draft, entry: matches[0] };
+}
+
+/** A local header may be associated with the general validation only for one saved draft. */
+export function matchingSavedFileDraft(input: ConfigDraftInput, drafts: ConfigDraft[]): ConfigDraft | null {
+  const matches = drafts.filter((draft) => draft.tenantId === input.tenantId && draft.kind === "source"
+    && draft.config.type === "file" && draft.name === input.name
+    && JSON.stringify(draft.config) === JSON.stringify(input.config));
+  return matches.length === 1 ? matches[0] : null;
 }
 
 export function validateLocalFileResult(value: unknown, tenantId: string, sourceName: string, now = Date.now()): SourceObservation {

@@ -2,14 +2,28 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { NextRequest, NextResponse } from "next/server";
 import { validateMasterAdmin } from "@/lib/auth-helpers";
-import { ConfigDraftError } from "@/lib/pipelines/config-draft";
+import { adminDb } from "@/lib/firebase-admin";
+import { CONFIG_DRAFT_MAX_ITEMS, ConfigDraftError, storedConfigDraft, type ConfigDraft, type ConfigDraftInput } from "@/lib/pipelines/config-draft";
 import { assertCommandSameOrigin, CommandProtocolError } from "@/lib/pipelines/command-protocol";
-import { LocalFileSourceError, localFileConfig, selectLocalFile, validateLocalFileResult } from "@/lib/pipelines/local-file-source";
+import { LocalFileSourceError, localFileConfig, matchingSavedFileDraft, selectLocalFile, validateLocalFileResult } from "@/lib/pipelines/local-file-source";
+import { rememberFileObservation } from "@/lib/pipelines/source-observation-memory";
 
 export const runtime = "nodejs";
 const run = promisify(execFile);
 const noStore = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" };
 const active = new Set<string>();
+async function boundFileDraft(input: ConfigDraftInput): Promise<ConfigDraft | null> {
+  if (!adminDb) return null;
+  const docs = await adminDb.collection("pipelineConfigDrafts").doc(input.tenantId).collection("items")
+    .limit(CONFIG_DRAFT_MAX_ITEMS + 1).get();
+  if (docs.size > CONFIG_DRAFT_MAX_ITEMS) return null;
+  const drafts = docs.docs.flatMap((doc) => {
+    try {
+      return [storedConfigDraft(doc.id, doc.data())];
+    } catch { return []; }
+  });
+  return matchingSavedFileDraft(input, drafts);
+}
 function response(body: unknown, status = 200) { return NextResponse.json(body, { status, headers: noStore }); }
 function localHost(request: NextRequest) { return ["localhost", "127.0.0.1", "[::1]"].includes(request.nextUrl.hostname); }
 function failure(error: unknown) {
@@ -64,6 +78,7 @@ export async function POST(request: NextRequest) {
     if (active.has(lock)) throw new LocalFileSourceError(409, "Leitura já em andamento para esta fonte.");
     active.add(lock);
     try {
+      const savedDraft = await boundFileDraft(draft);
       let stdout: string;
       try {
         const result = await run(config.python, [config.worker, "--root", config.root, "--relative-path", entry.relativePath,
@@ -80,7 +95,9 @@ export async function POST(request: NextRequest) {
         const code = (output as Record<string, unknown>).errorCode;
         return response({ error: "Cabeçalho indisponível ou fora do formato permitido.", errorCode: typeof code === "string" && /^[A-Z_]{1,50}$/.test(code) ? code : "SOURCE_UNAVAILABLE" }, 422);
       }
-      return response({ observation: validateLocalFileResult(output, draft.tenantId, draft.name) });
+      const observation = validateLocalFileResult(output, draft.tenantId, draft.name);
+      if (savedDraft) rememberFileObservation(observation, config, savedDraft);
+      return response({ observation });
     } finally { active.delete(lock); }
   } catch (error) { return failure(error); }
 }

@@ -8,7 +8,8 @@ import type { PipelineInventory } from "@/lib/pipelines/inventory";
 import { normalizeSchemaInventory, type PipelineSchemaInventory } from "@/lib/pipelines/schema-inventory";
 import { localSheetsConfig } from "@/lib/pipelines/local-sheets-source";
 import { localSqlMetadataConfig } from "@/lib/pipelines/local-sql-metadata";
-import { recentSheetsObservations, recentSqlObservations } from "@/lib/pipelines/source-observation-memory";
+import { localFileConfig } from "@/lib/pipelines/local-file-source";
+import { recentFileObservations, recentSheetsObservations, recentSqlObservations } from "@/lib/pipelines/source-observation-memory";
 
 export const runtime = "nodejs";
 const noStore = { "Cache-Control": "private, no-store" };
@@ -51,8 +52,10 @@ export async function GET(request: NextRequest) {
     const local = ["localhost", "127.0.0.1", "[::1]"].includes(request.nextUrl.hostname);
     const sheetsConfig = local ? localSheetsConfig(tenantId) : null;
     const sqlConfig = local ? localSqlMetadataConfig() : null;
+    const fileConfig = local ? localFileConfig(tenantId) : null;
     const sourceObservations = [...recentSheetsObservations(tenantId, sheetsConfig, drafts),
-      ...recentSqlObservations(tenantId, sqlConfig, drafts)];
+      ...recentSqlObservations(tenantId, sqlConfig, drafts),
+      ...recentFileObservations(tenantId, fileConfig, drafts)];
     return NextResponse.json(validateConfigDrafts(tenantId, drafts, flows, inventory, schema, Date.now(), sourceObservations), { headers: noStore });
   } catch (error) {
     if (error instanceof ConfigDraftError) return NextResponse.json({ error: error.message }, { status: error.status, headers: noStore });

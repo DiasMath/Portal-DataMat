@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import type { LocalSheetsConfig } from "./local-sheets-source";
 import type { LocalSqlMetadataConfig } from "./local-sql-metadata";
+import { selectLocalFile, type LocalFileConfig } from "./local-file-source";
 import type { ConfigDraft } from "./config-draft";
 import { normalizeSourceObservation, type SourceObservation } from "./source-prevalidation";
 
@@ -28,6 +29,18 @@ function sqlIdentity(config: LocalSqlMetadataConfig): string {
     .update(env.PIPELINE_SQL_SOURCE_RO_USER ?? "").update("\0")
     .update(env.PIPELINE_SQL_SOURCE_RO_SSL_CA ?? "").update("\0")
     .update(env.PIPELINE_SQL_SOURCE_RO_PASSWORD ?? "").digest("hex");
+}
+
+function fileIdentity(config: LocalFileConfig, sourceName: string): string {
+  const entries = config.entries.filter((entry) => entry.sourceName === sourceName);
+  return createHash("sha256").update(JSON.stringify({ root: config.root, entries })).digest("hex");
+}
+
+function matchesFileDraft(draft: ConfigDraft, config: LocalFileConfig): boolean {
+  try {
+    selectLocalFile({ tenantId: draft.tenantId, kind: draft.kind, name: draft.name, config: draft.config }, config);
+    return true;
+  } catch { return false; }
 }
 
 /** Process-local lock; the SQL reader is enabled only on the local dev server. */
@@ -136,6 +149,48 @@ export function recentSqlObservations(tenantId: string, config: LocalSqlMetadata
       && draft.config.type === "database" && nameKey(draft.name) === nameKey(observation.sourceName));
     if (entry.identity !== sqlIdentity(config) || matches.length !== 1 || matches[0].id !== entry.draftId
         || matches[0].revision !== entry.revision || draftConfig(matches[0]) !== entry.draftConfig) {
+      store().delete(key); continue;
+    }
+    output.push(observation);
+  }
+  return output;
+}
+
+/** A successful explicit CSV/TXT header read stores field names only, never file data. */
+export function rememberFileObservation(value: SourceObservation, config: LocalFileConfig,
+  draft: ConfigDraft, now = Date.now()) {
+  const observation = normalizeSourceObservation(value);
+  if (observation.sourceType !== "file" || observation.evidence !== "file_header" || observation.complete
+      || !observation.fields.length || observation.fields.length > 100
+      || draft.tenantId !== observation.tenantId || draft.kind !== "source" || draft.config.type !== "file"
+      || draft.name !== observation.sourceName || !matchesFileDraft(draft, config)
+      || now - Date.parse(observation.capturedAt) < -300_000 || now - Date.parse(observation.capturedAt) > 60_000) {
+    throw new Error("invalid_local_file_observation");
+  }
+  store().set(entryKey(observation.tenantId, "file", observation.sourceName), {
+    observation, identity: fileIdentity(config, observation.sourceName), draftId: draft.id,
+    revision: draft.revision, draftConfig: draftConfig(draft), expiresAt: now + TTL_MS,
+  });
+  prune(now);
+}
+
+export function forgetFileObservation(tenantId: string, sourceName: string) {
+  store().delete(entryKey(tenantId, "file", sourceName));
+}
+
+export function recentFileObservations(tenantId: string, config: LocalFileConfig | null,
+  drafts: ConfigDraft[], now = Date.now()): SourceObservation[] {
+  prune(now);
+  if (!config) return [];
+  const output: SourceObservation[] = [];
+  for (const [key, entry] of store()) {
+    const observation = entry.observation;
+    if (observation.tenantId !== tenantId || observation.sourceType !== "file") continue;
+    const matches = drafts.filter((draft) => draft.tenantId === tenantId && draft.kind === "source"
+      && draft.config.type === "file" && draft.name === observation.sourceName);
+    if (entry.identity !== fileIdentity(config, observation.sourceName) || matches.length !== 1
+        || matches[0].id !== entry.draftId || matches[0].revision !== entry.revision
+        || draftConfig(matches[0]) !== entry.draftConfig || !matchesFileDraft(matches[0], config)) {
       store().delete(key); continue;
     }
     output.push(observation);
