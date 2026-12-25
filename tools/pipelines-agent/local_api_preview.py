@@ -426,7 +426,7 @@ class SafeGet:
         try:
             response = self.transport(self.host, ip, target, headers, min(8, remaining))
         except (OSError, ssl.SSLError, http.client.HTTPException, ValueError) as exc:
-            raise PreviewError("UPSTREAM_ERROR") from exc
+            raise PreviewError("UPSTREAM_UNREACHABLE") from exc
         try:
             if 300 <= response.status_code < 400:
                 raise PreviewError("REDIRECT_DENIED")
@@ -438,8 +438,18 @@ class SafeGet:
                 if len(data) > MAX_RESPONSE_BYTES or self.bytes + len(data) > MAX_TOTAL_BYTES:
                     raise PreviewError("RESPONSE_TOO_LARGE")
             self.bytes += len(data)
+            if response.status_code == 401:
+                raise PreviewError("UPSTREAM_UNAUTHORIZED")
+            if response.status_code == 403:
+                raise PreviewError("UPSTREAM_FORBIDDEN")
+            if response.status_code == 404:
+                raise PreviewError("UPSTREAM_NOT_FOUND")
+            if response.status_code == 429:
+                raise PreviewError("UPSTREAM_RATE_LIMITED")
+            if response.status_code >= 500:
+                raise PreviewError("UPSTREAM_UNAVAILABLE")
             if response.status_code >= 400:
-                raise PreviewError("UPSTREAM_ERROR")
+                raise PreviewError("UPSTREAM_BAD_REQUEST")
             payload = json.loads(data)
             return _JsonResponse(payload)
         except ValueError as exc:
@@ -619,6 +629,18 @@ def run_preview(root: Path, tenant: str, job_name: str, rows: int, mode: str, *,
         sys.path.pop(0)
 
 
+def _safe_error_code(exc: Exception) -> str:
+    """Keep our sanitized network/guard code through the _PY extraction wrappers."""
+    current: BaseException | None = exc
+    for _ in range(6):
+        if current is None:
+            break
+        if isinstance(current, PreviewError):
+            return current.code
+        current = current.__cause__
+    return "PREVIEW_UNAVAILABLE"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Bounded local API preview")
     parser.add_argument("--root", required=True, type=Path)
@@ -641,8 +663,8 @@ def main() -> None:
                                  draft_config=draft_config)
         except PreviewError as exc:
             result = {"status": "error", "errorCode": exc.code}
-        except Exception:
-            result = {"status": "error", "errorCode": "PREVIEW_UNAVAILABLE"}
+        except Exception as exc:
+            result = {"status": "error", "errorCode": _safe_error_code(exc)}
     print(json.dumps(result, ensure_ascii=False, separators=(",", ":")))
 
 

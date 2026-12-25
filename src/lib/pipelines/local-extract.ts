@@ -84,15 +84,22 @@ export function planExtractJobs(input: ExtractInput, config: LocalPreviewConfig,
   const jobs = flow.nodes.filter((node) => node.kind === "job");
   if (!jobs.length || jobs.length > MAX_JOBS) throw new LocalPreviewError(422, "O flow precisa ter entre 1 e 30 jobs para leitura local.");
   const refs: string[] = [];
+  const skippedJobs: string[] = [];
+  const labelCounts = new Map<string, number>();
+  for (const job of jobs) labelCounts.set(job.label, (labelCounts.get(job.label) ?? 0) + 1);
   for (const job of jobs) {
     const parents = flow.edges.filter((edge) => edge.target === job.id).map((edge) => nodes.get(edge.source));
-    if (parents.length !== 1 || parents[0]?.kind !== "source" || parents[0].config.type !== "api" || !job.config.jobRef || !config.allowedJobs.includes(job.config.jobRef) || ["procedure_only", "export_excel"].includes(job.config.mode)) {
-      throw new LocalPreviewError(422, `Job ${job.label} não suporta leitura local. Configure origem API e job local autorizado.`);
+    const eligibleSource = parents.length === 1 && parents[0]?.kind === "source" && parents[0].config.type === "api";
+    const jobRef = job.config.jobRef || (labelCounts.get(job.label) === 1 && config.allowedJobs.includes(job.label) ? job.label : "");
+    if (!eligibleSource || !jobRef || !config.allowedJobs.includes(jobRef) || ["procedure_only", "export_excel"].includes(job.config.mode)) {
+      skippedJobs.push(`job: ${job.label} (leitura local indisponível)`);
+      continue;
     }
-    if (refs.includes(job.config.jobRef)) throw new LocalPreviewError(422, "Job local repetido no flow.");
-    refs.push(job.config.jobRef);
+    if (refs.includes(jobRef)) throw new LocalPreviewError(422, "Job local repetido no flow.");
+    refs.push(jobRef);
   }
-  return { jobs: refs, skippedSteps: flow.nodes.filter((node) => !["schedule", "source", "job"].includes(node.kind)).map((node) => `${node.kind}: ${node.label}`) };
+  if (!refs.length) throw new LocalPreviewError(422, "Nenhum job API autorizado para leitura local neste flow.");
+  return { jobs: refs, skippedSteps: [...skippedJobs, ...flow.nodes.filter((node) => !["schedule", "source", "job"].includes(node.kind)).map((node) => `${node.kind}: ${node.label}`)] };
 }
 
 export async function inspectExtractPlan(input: ExtractInput, config: LocalPreviewConfig, plan: { jobs: string[] }): Promise<void> {

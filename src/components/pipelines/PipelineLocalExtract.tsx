@@ -16,6 +16,14 @@ function errorMessage(code: string | undefined): string {
   if (!code) return "Erro sem detalhe público. Confira o log local.";
   const hints: Record<string, string> = {
     UPSTREAM_ERROR: "A API não respondeu corretamente.", AUTH_EXPIRED: "A autenticação local expirou.",
+    UPSTREAM_UNAUTHORIZED: "A API recusou a autenticação (401). Confira o token local.",
+    UPSTREAM_FORBIDDEN: "A API negou acesso a este endpoint (403). Confira permissões e restrições de IP.",
+    UPSTREAM_NOT_FOUND: "Endpoint não encontrado na API (404). Confira o caminho configurado.",
+    UPSTREAM_RATE_LIMITED: "A API limitou as requisições (429). Aguarde antes de repetir.",
+    UPSTREAM_UNAVAILABLE: "O serviço da API está indisponível (5xx). Tente novamente depois.",
+    UPSTREAM_BAD_REQUEST: "A API rejeitou os parâmetros desta requisição (4xx). Confira o job.",
+    UPSTREAM_UNREACHABLE: "Não foi possível conectar à API. Confira rede, DNS e serviço.",
+    PREVIEW_UNAVAILABLE: "A extração ou transformação local falhou. Confira o job e mapping no agente.",
     AUTH_UNAVAILABLE: "Credencial local indisponível.", JOB_UNAVAILABLE: "Job não encontrado no agente local.",
     CONFIG_UNSUPPORTED: "Configuração ainda não compatível com esta leitura.", BUDGET_EXCEEDED: "Tempo ou limite da amostra excedido.",
   };
@@ -132,7 +140,7 @@ export function PipelineLocalExtract({ tenantId }: { tenantId: string }) {
   }
 
   return <section aria-label="Leitura local sem STG" className="brand-admin-panel space-y-4 p-4">
-    <div><div className="flex flex-wrap items-center gap-2"><h2 className="font-semibold">Leitura local de job ou flow</h2><span className="rounded-full border border-[#8cd7ae]/30 px-2 py-0.5 text-[.6875rem] text-[#a7dbb9]">Sem STG/DW</span></div><p className="mt-1 text-xs text-[#b9b6b1]">Testa a conexão da API e lê até 20 linhas por job. O flow usa apenas jobs API autorizados; não executa uma carga completa nem refresh Power BI.</p></div>
+    <div><div className="flex flex-wrap items-center gap-2"><h2 className="font-semibold">Leitura local de job ou flow</h2><span className="rounded-full border border-[#8cd7ae]/30 px-2 py-0.5 text-[.6875rem] text-[#a7dbb9]">Sem STG/DW</span></div><p className="mt-1 text-xs text-[#b9b6b1]">Testa a conexão da API e lê até 20 linhas por job. No flow, lê somente os jobs API autorizados e identifica as etapas ignoradas; não executa carga completa nem refresh Power BI.</p></div>
     {!enabled ? <p role="status" className="rounded-lg border border-white/10 p-3 text-xs text-[#b9b6b1]">{capability ? "Leitura local não habilitada para este cliente ou ambiente." : "Verificando disponibilidade da leitura local..."}</p> : <>
       <div className="grid gap-3 sm:grid-cols-[8rem_minmax(0,1fr)_8rem]"><label className="space-y-1 text-xs text-[#b9b6b1]">Alvo<select value={kind} onChange={(event) => { setKind(event.target.value as typeof kind); setSelection(""); setValidated(""); }} className="mt-1 w-full rounded-lg border border-white/15 bg-[#17181c] px-2 py-2 text-sm text-[#f5f0e7]"><option value="job">Job</option><option value="flow">Flow</option></select></label><label className="space-y-1 text-xs text-[#b9b6b1]">{kind === "job" ? "Job autorizado" : "Flow salvo"}<select value={selection} onChange={(event) => { setSelection(event.target.value); setValidated(""); }} className="mt-1 w-full rounded-lg border border-white/15 bg-[#17181c] px-2 py-2 text-sm text-[#f5f0e7]"><option value="">Selecione...</option>{kind === "job" ? (choices as string[]).map((name) => <option key={name} value={name}>{name}</option>) : flows.map((flow) => <option key={flow.id} value={flow.id}>{flow.name}</option>)}</select></label><label className="space-y-1 text-xs text-[#b9b6b1]">Linhas por job<select value={rows} onChange={(event) => { setRows(Number(event.target.value)); setValidated(""); }} className="mt-1 w-full rounded-lg border border-white/15 bg-[#17181c] px-2 py-2 text-sm text-[#f5f0e7]"><option value={5}>5</option><option value={10}>10</option><option value={20}>20</option></select></label></div>
       {kind === "flow" && !flows.length && <p className="text-xs text-[#ffcb7f]">Nenhum flow salvo disponível para este cliente.</p>}

@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from local_api_preview import (PreviewError, SafeGet, _apply_runtime_params,
+from local_api_preview import (PreviewError, SafeGet, _apply_runtime_params, _safe_error_code,
                                _draft_job_and_mapping, _origin,
                                _pinned_https_get, _sample,
                                read_job_and_mapping, run_preview)
@@ -105,6 +105,16 @@ class StaticConfigurationTests(unittest.TestCase):
 class NetworkGuardTests(unittest.TestCase):
     PUBLIC_DNS = lambda self, *args, **kwargs: [(None, None, None, None, ("8.8.8.8", 443))]
 
+    def test_wrapped_guard_error_keeps_only_its_safe_code(self):
+        try:
+            try:
+                raise PreviewError("UPSTREAM_RATE_LIMITED")
+            except PreviewError as cause:
+                raise RuntimeError("private upstream response") from cause
+        except RuntimeError as wrapper:
+            self.assertEqual(_safe_error_code(wrapper), "UPSTREAM_RATE_LIMITED")
+            self.assertEqual(_safe_error_code(RuntimeError("private upstream response")), "PREVIEW_UNAVAILABLE")
+
     def test_origin_requires_explicit_https_host_allowlist(self):
         self.assertEqual(_origin("https://api.example.test/v3", "api.example.test"), ("api.example.test", "/v3"))
         for url in ("http://api.example.test/v3", "https://127.0.0.1/v3",
@@ -138,6 +148,20 @@ class NetworkGuardTests(unittest.TestCase):
         with self.assertRaises(PreviewError) as context:
             safe("https://api.example.test/v3/items", headers={}, params={}, timeout=3)
         self.assertEqual(context.exception.code, "RESPONSE_TOO_LARGE")
+
+    def test_upstream_status_is_classified_without_response_body(self):
+        expected = {401: "UPSTREAM_UNAUTHORIZED", 403: "UPSTREAM_FORBIDDEN",
+                    404: "UPSTREAM_NOT_FOUND", 429: "UPSTREAM_RATE_LIMITED",
+                    500: "UPSTREAM_UNAVAILABLE", 400: "UPSTREAM_BAD_REQUEST"}
+        for status, code in expected.items():
+            with self.subTest(status=status):
+                session = FakeSession(FakeResponse(payload=b'{"secret":"do not expose"}', status=status))
+                safe = SafeGet("api.example.test", "/v3", transport=session, resolver=self.PUBLIC_DNS)
+                with self.assertRaises(PreviewError) as context:
+                    safe("https://api.example.test/v3/items", headers={}, params={}, timeout=3)
+                self.assertEqual(context.exception.code, code)
+                self.assertNotIn("secret", str(context.exception))
+                self.assertTrue(session.response.closed)
 
     def test_request_budget_fails_before_another_network_call(self):
         session = FakeSession()

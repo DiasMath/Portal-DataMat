@@ -188,6 +188,13 @@ const localPreviewIssues: Record<string, string> = {
   REDIRECT_DENIED: "A API redirecionou a chamada para outro endereço; a prévia bloqueou o redirecionamento.",
   RESPONSE_TOO_LARGE: "A resposta da API ultrapassou o limite seguro da prévia.",
   UPSTREAM_ERROR: "A API não respondeu corretamente. Confira a conexão, o token e o estado do serviço.",
+  UPSTREAM_UNAUTHORIZED: "A API recusou a autenticação (401). Confira o token local.",
+  UPSTREAM_FORBIDDEN: "A API negou acesso (403). Confira permissões e restrições de IP.",
+  UPSTREAM_NOT_FOUND: "Endpoint não encontrado (404). Confira o caminho do job.",
+  UPSTREAM_RATE_LIMITED: "A API limitou as requisições (429). Aguarde antes de repetir.",
+  UPSTREAM_UNAVAILABLE: "O serviço da API está indisponível (5xx). Tente novamente depois.",
+  UPSTREAM_BAD_REQUEST: "A API rejeitou os parâmetros (4xx). Confira a configuração do job.",
+  UPSTREAM_UNREACHABLE: "Não foi possível conectar à API. Confira rede, DNS e serviço.",
 };
 
 function LocalApiPreview({ tenantId, jobName, allowedJobs }: { tenantId: string; jobName: string; allowedJobs: string[] }) {

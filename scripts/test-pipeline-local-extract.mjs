@@ -43,6 +43,26 @@ test("flow só planeja jobs de fontes API explícitas e lista etapas ignoradas",
   assert.throws(() => planExtractJobs(target, config, { ...flow, nodes: flow.nodes.map((node) => node.id === "src" ? { ...node, config: { type: "database" } } : node) }), LocalPreviewError);
 });
 
+test("flow importado vincula nome exato e omite jobs sem leitura API", () => {
+  const flow = {
+    id: "imported", tenantId: input.tenantId,
+    nodes: [
+      { id: "api", kind: "source", label: "API", config: { type: "api" } },
+      { id: "file", kind: "source", label: "Planilha", config: { type: "google_sheets" } },
+      { id: "a", kind: "job", label: "Job A", config: { mode: "extract_load" } },
+      { id: "b", kind: "job", label: "Planilha", config: { mode: "extract_load" } },
+      { id: "c", kind: "job", label: "Job não autorizado", config: { mode: "extract_load" } },
+    ],
+    edges: [{ source: "api", target: "a" }, { source: "file", target: "b" }, { source: "api", target: "c" }],
+  };
+  const target = { ...input, target: { type: "flow", flowId: "imported" } };
+  const plan = planExtractJobs(target, config, flow);
+  assert.deepEqual(plan.jobs, ["Job A"]);
+  assert.equal(plan.skippedSteps.length, 2);
+  assert.match(plan.skippedSteps[0], /Planilha/);
+  assert.throws(() => planExtractJobs(target, config, { ...flow, nodes: flow.nodes.filter((node) => node.id !== "a") }), LocalPreviewError);
+});
+
 test("worker fake gera eventos reais, sem salvar linhas, e bloqueia concorrência", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pipeline-extract-test-"));
   try {
