@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-type Observation = { sourceName: string; capturedAt: string; fields: string[]; missingSource: string[]; complete: false };
+type Observation = { sourceName: string; capturedAt: string; fields: string[]; mappingState: "observed" | "unverified"; missingSource: string[]; complete: false };
 
 export function PipelinesSheetsSourceReview({ tenantId, name, config }: { tenantId: string; name: string; config: Record<string, unknown> }) {
   const [capability, setCapability] = useState<{ enabled: boolean; sourceNames: string[] } | null>(null);
@@ -53,6 +53,8 @@ export function PipelinesSheetsSourceReview({ tenantId, name, config }: { tenant
     {result && <div className="mt-2 text-[#d2cec7]"><p>{result.fields.length} campos observados em {result.sourceName}</p>
       <ul className="mt-1 max-h-28 space-y-0.5 overflow-y-auto">{result.fields.map((field) => <li key={field}>{field}</li>)}</ul>
       {result.missingSource.length > 0 && <p className="mt-1 text-[#ffcb7f]">Campos do mapping local observado não encontrados no cabeçalho: {result.missingSource.join(", ")}.</p>}
+      {result.mappingState === "observed" && result.missingSource.length === 0 && <p className="mt-1 text-[#b8e8cc]">Todos os campos do mapping local foram observados neste cabeçalho.</p>}
+      {result.mappingState === "unverified" && <p className="mt-1 text-[#92918f]">Nenhum mapping local foi confirmado para esta leitura.</p>}
       <p className="mt-1 text-[#92918f]">A leitura do cabeçalho não comprova os valores nas linhas seguintes.</p></div>}
   </section>;
 }

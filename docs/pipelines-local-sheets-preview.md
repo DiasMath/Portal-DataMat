@@ -1,0 +1,14 @@
+# Prévia local de Google Sheets
+
+Esta prévia lê somente a fonte Sheets cadastrada na allowlist do leitor de cabeçalho. Para Metas Vendedor, o worker faz três GETs limitados: cabeçalho `MetaVendedor!A1:D1` com `FORMULA`, dados `MetaVendedor!A2:D{N+1}` com `FORMULA` para rejeitar células de fórmula e, se passar, os mesmos dados com `FORMATTED_VALUE`. `N` fica entre 1 e 20. A [API oficial `spreadsheets.values.get`](https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets.values/get) aceita faixas A1 e essas opções de renderização. O parser atual cobre nomes simples de aba em ASCII, inclusive espaços; aspas e nomes Unicode de aba exigem evolução e testes próprios. A planilha pode mudar entre as duas leituras de dados; a prévia compara a contagem de linhas e continua sendo uma observação limitada, sem garantia de snapshot atômico.
+
+O worker lê `jobs.py` e `mappings.py` como AST, sem importar o tenant. Usa a service account local já referenciada, com escopo `spreadsheets.readonly`, e rejeita divergências de job, ID, faixa ou referência da credencial. As colunas recebidas viram um DataFrame pandas em memória; o mapeamento, limpeza, deduplicação e validação de chaves simples são aplicados a partir do `MappingSpec` estático. Um mapping que introduza regras ou hooks não suportados é recusado. A prévia não importa `core.datamat`, não usa o adaptador Sheets existente, não exporta CSV, não chama SQL nem atualiza STG/DW ou gateway.
+
+## API
+
+- `GET /api/pipelines/local-sheets-preview?tenantId=T`: `{enabled,sourceNames,localOnly:true,maxRows:20}`.
+- `POST /api/pipelines/local-sheets-preview`: `{tenantId,sourceName,rows:1..20}`. Exige `master_admin`, localhost, mesma origem e a configuração local do leitor de cabeçalho. A resposta contém tabela mapeada limitada, contagem, indicação de possível truncamento, tempos medidos e campos observados no cabeçalho. Não contém ID da planilha, caminho da credencial ou token.
+
+A resposta usa `Cache-Control: private, no-store`; o servidor não grava as células em diário, banco ou arquivo. A UI deve manter a amostra apenas em memória. `truncated:true` significa que o limite foi atingido e **pode** haver mais linhas; a prévia não comprova uma carga completa.
+
+Os testes usam fetcher falso e validam faixa, limite, fórmula no cabeçalho, mapping ausente e ausência de escrita de arquivo. Uma comparação local separada com dados falsos mostrou que, para o mapping atual de Metas Vendedor, o DataFrame mapeado tem as mesmas colunas, linhas e valores que o caminho extract-only atual do `_PY`. Uma leitura real da planilha autorizada e um teste na interface autenticada retornaram 5 linhas mapeadas e 3 colunas (`Data`, `Vendedor`, `Valor`), sem gravar STG/DW. O GET e o POST sem sessão responderam HTTP 401. A amostra não prova a execução do ETL nem valida a planilha inteira.
