@@ -2,6 +2,7 @@ import { createHash, createHmac, randomBytes } from "node:crypto";
 import type { LocalSheetsConfig } from "./local-sheets-source";
 import type { LocalSqlMetadataConfig } from "./local-sql-metadata";
 import { selectLocalFile, type LocalFileConfig } from "./local-file-source";
+import { matchingSavedDriveDraft, type LocalDriveConfig } from "./local-drive-source";
 import type { ConfigDraft } from "./config-draft";
 import { normalizeSourceObservation, type SourceObservation } from "./source-prevalidation";
 
@@ -34,6 +35,11 @@ function sqlIdentity(config: LocalSqlMetadataConfig): string {
 function fileIdentity(config: LocalFileConfig, sourceName: string): string {
   const entries = config.entries.filter((entry) => entry.sourceName === sourceName);
   return createHash("sha256").update(JSON.stringify({ root: config.root, entries })).digest("hex");
+}
+
+function driveIdentity(config: LocalDriveConfig, sourceName: string): string {
+  return createHash("sha256").update(JSON.stringify({ root: config.root, entry: config.entries[sourceName],
+    credentialVersion: config.credentialVersion })).digest("hex");
 }
 
 function matchesFileDraft(draft: ConfigDraft, config: LocalFileConfig): boolean {
@@ -191,6 +197,45 @@ export function recentFileObservations(tenantId: string, config: LocalFileConfig
     if (entry.identity !== fileIdentity(config, observation.sourceName) || matches.length !== 1
         || matches[0].id !== entry.draftId || matches[0].revision !== entry.revision
         || draftConfig(matches[0]) !== entry.draftConfig || !matchesFileDraft(matches[0], config)) {
+      store().delete(key); continue;
+    }
+    output.push(observation);
+  }
+  return output;
+}
+
+/** Only metadata from an explicit, allowlisted native Drive Sheet read is retained. */
+export function rememberDriveObservation(value: SourceObservation, config: LocalDriveConfig,
+  draft: ConfigDraft, now = Date.now()) {
+  const observation = normalizeSourceObservation(value);
+  if (observation.sourceType !== "google_drive" || observation.evidence !== "drive_header" || observation.complete
+      || !observation.fields.length || observation.fields.length > 50
+      || draft.tenantId !== observation.tenantId || draft.name !== observation.sourceName
+      || matchingSavedDriveDraft({ tenantId: draft.tenantId, sourceName: draft.name }, config, [draft])?.id !== draft.id
+      || now - Date.parse(observation.capturedAt) < -300_000 || now - Date.parse(observation.capturedAt) > 60_000)
+    throw new Error("invalid_local_drive_observation");
+  store().set(entryKey(observation.tenantId, "google_drive", observation.sourceName), {
+    observation, identity: driveIdentity(config, observation.sourceName), draftId: draft.id,
+    revision: draft.revision, draftConfig: draftConfig(draft), expiresAt: now + TTL_MS,
+  });
+  prune(now);
+}
+
+export function forgetDriveObservation(tenantId: string, sourceName: string) {
+  store().delete(entryKey(tenantId, "google_drive", sourceName));
+}
+
+export function recentDriveObservations(tenantId: string, config: LocalDriveConfig | null,
+  drafts: ConfigDraft[], now = Date.now()): SourceObservation[] {
+  prune(now);
+  if (!config) return [];
+  const output: SourceObservation[] = [];
+  for (const [key, cached] of store()) {
+    const observation = cached.observation;
+    if (observation.tenantId !== tenantId || observation.sourceType !== "google_drive") continue;
+    const draft = matchingSavedDriveDraft({ tenantId, sourceName: observation.sourceName }, config, drafts);
+    if (!draft || cached.identity !== driveIdentity(config, observation.sourceName) || draft.id !== cached.draftId
+        || draft.revision !== cached.revision || draftConfig(draft) !== cached.draftConfig) {
       store().delete(key); continue;
     }
     output.push(observation);
