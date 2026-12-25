@@ -25,8 +25,8 @@ class LocalHeaderTests(unittest.TestCase):
         path = self.root / "source.csv"
         path.write_bytes(b"id;Name\n1;private-value\n")
         self.assertEqual(csv_header(path, self.root), ["id", "Name"])
-        path.write_text("Data Emissão;Valor Líquido", encoding="utf-8")
-        self.assertEqual(csv_header(path, self.root), ["Data Emissão", "Valor Líquido"])
+        path.write_text("Data Emissão;Valor Líquido;Carimbo de data/hora", encoding="utf-8")
+        self.assertEqual(csv_header(path, self.root), ["Data Emissão", "Valor Líquido", "Carimbo de data/hora"])
 
     def test_csv_rejects_escape_and_unsupported_extension(self):
         outside = self.root.parent / "outside.csv"

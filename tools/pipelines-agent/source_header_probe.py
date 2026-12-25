@@ -17,7 +17,7 @@ from typing import Callable
 
 MAX_HEADER_BYTES = 64 * 1024
 MAX_FIELDS = 100
-FIELD = re.compile(r"[^\W][\w .-]{0,119}\Z", re.UNICODE)
+FIELD = re.compile(r"[^\W][\w ./-]{0,119}\Z", re.UNICODE)
 LONG_TOKEN = re.compile(r"[A-Za-z0-9_-]{48,}")
 SHEET_RANGE = re.compile(r"(?P<sheet>'[^']{1,100}'|[^'!]{1,100})!(?P<start>[A-Z]{1,3})(?::(?P<end>[A-Z]{1,3}))?\Z")
 DRIVE_ID = re.compile(r"[A-Za-z0-9_-]{8,128}\Z")
