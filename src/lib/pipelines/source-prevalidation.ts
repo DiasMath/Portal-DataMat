@@ -14,7 +14,7 @@ export type Prevalidation = {
   issues: Array<{ code: "source_unavailable" | "source_field_unobserved" | "source_field_missing" | "stg_unavailable" | "stg_target_missing"; severity: "info" | "warning" | "error" }>;
 };
 
-const observedFieldName = /^[\p{L}\p{N}_][\p{L}\p{N} _.-]{0,119}$/u;
+const observedFieldName = /^[\p{L}\p{N}_][\p{L}\p{N} _./-]{0,119}$/u;
 const sourceNamePattern = /^[\p{L}\p{N} _.-]{1,100}$/u;
 const tenantName = /^[A-Za-z0-9_-]{1,64}$/;
 const evidenceByType: Record<SourceType, SourceEvidence[]> = {
