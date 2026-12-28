@@ -196,7 +196,6 @@ function EditorCanvas() {
   const [observationIssue, setObservationIssue] = useState<string | null>(null);
   const [localRun, setLocalRun] = useState<LocalRunView | null>(null);
   const [localRunIssue, setLocalRunIssue] = useState<string | null>(null);
-  const [localClock, setLocalClock] = useState(() => Date.now());
   const [observationReload, setObservationReload] = useState(0);
   const { getNodes, setViewport } = useReactFlow<PipelineDraftNode, Edge>();
   const nodesInitialized = useNodesInitialized();
@@ -282,23 +281,21 @@ function EditorCanvas() {
   }, [tenantId, flowId]);
 
   const currentLocalRun = !localRunIssue && localRun?.tenantId === tenantId && localRun.target.flowId === flowId ? localRun : null;
-  useEffect(() => {
-    if (currentLocalRun?.state !== "running") return;
-    const tick = () => { if (!document.hidden) setLocalClock(Date.now()); };
-    const timer = window.setInterval(tick, 1000);
-    document.addEventListener("visibilitychange", tick);
-    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", tick); };
-  }, [currentLocalRun?.state]);
   const localJobStates = useMemo(() => {
     const states = new Map<string, LocalJobState>();
     if (!currentLocalRun) return states;
     const jobNodes = nodes.filter((node) => node.data.kind === "job");
-    const names = jobNodes.map((node) => (node.data.config.jobRef || node.data.label).trim());
+    const nameCounts = new Map<string, number>();
     for (const node of jobNodes) {
       const name = (node.data.config.jobRef || node.data.label).trim();
-      if (!name || names.filter((candidate) => candidate === name).length !== 1) continue;
-      const events = currentLocalRun.events.filter((event) => event.jobName === name).sort((left, right) => left.seq - right.seq);
-      const last = events.at(-1);
+      nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
+    }
+    const lastEvents = new Map<string, LocalRunView["events"][number]>();
+    for (const entry of currentLocalRun.events) if (entry.jobName) lastEvents.set(entry.jobName, entry);
+    for (const node of jobNodes) {
+      const name = (node.data.config.jobRef || node.data.label).trim();
+      if (!name || nameCounts.get(name) !== 1) continue;
+      const last = lastEvents.get(name);
       if (last?.type === "job_started" && currentLocalRun.state === "running") states.set(node.id, "running");
       else if (last?.type === "job_finished") states.set(node.id, "finished");
       else if (last?.type === "job_failed") states.set(node.id, "failed");
@@ -375,6 +372,7 @@ function EditorCanvas() {
   }, []);
 
   useEffect(() => {
+    if (!editing || tenantId === demoTenantId) return;
     const controller = new AbortController();
     async function loadInventoryTenants() {
       try {
@@ -386,11 +384,11 @@ function EditorCanvas() {
     }
     void loadInventoryTenants();
     return () => controller.abort();
-  }, []);
+  }, [editing, tenantId]);
 
   useEffect(() => {
     setInventoryHints(null);
-    if (tenantId === demoTenantId || !inventoryTenants.includes(tenantId)) return;
+    if (!editing || tenantId === demoTenantId || !inventoryTenants.includes(tenantId)) return;
     const controller = new AbortController();
     async function loadHints() {
       try {
@@ -402,7 +400,7 @@ function EditorCanvas() {
     }
     void loadHints();
     return () => controller.abort();
-  }, [tenantId, inventoryTenants]);
+  }, [editing, tenantId, inventoryTenants]);
 
   const openFlow = useCallback(async (targetId: string | null) => {
     const sequence = ++loadSequence.current;
@@ -869,7 +867,7 @@ function EditorCanvas() {
           <span className="hidden text-[#92918f] md:inline">Fins observados; não indica percentual de tempo.</span>
         </div>}
       </div>}
-      {currentLocalRun && flowId && <PipelineLocalRunBanner run={currentLocalRun} now={localClock} flowId={flowId} />}
+      {currentLocalRun && flowId && <PipelineLocalRunBanner run={currentLocalRun} flowId={flowId} />}
       {localRunIssue && <div role="alert" className="border-b border-[#ff9186]/25 bg-[#ff9186]/[.05] px-4 py-2 text-xs text-[#ffb3aa]">{localRunIssue}</div>}
       <section className="relative min-h-0 flex-1 bg-[#18191d]" aria-label="Canvas do flow">
         <div ref={canvasRef} className="absolute inset-0">

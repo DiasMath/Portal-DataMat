@@ -56,7 +56,11 @@ vm.runInNewContext(compiled, {
 });
 
 const request = { cookies: { get: () => ({ value: 'session-cookie' }) } };
-assert.equal((await exports.validateAdmin(request))?.role, 'admin');
+const simultaneous = await Promise.all([exports.validateAdmin(request), exports.validateAdmin(request)]);
+assert.equal(simultaneous[0]?.role, 'admin');
+assert.equal(simultaneous[1]?.role, 'admin');
+assert.equal(authChecks, 1, 'requisições simultâneas compartilham a verificação do cookie');
+assert.equal(profileReads, 1, 'requisições simultâneas compartilham só a leitura em andamento');
 const future = () => {
   const effectiveAt = now + 10_000;
   return { toMillis: () => effectiveAt };

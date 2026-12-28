@@ -1,6 +1,6 @@
 # Desempenho do Portal
 
-Esta é a lista essencial para login, administração, catálogo de dashboards/recursos, incorporação Power BI e SQL Workbench. Ela usa como referência os 30 tópicos de desempenho levantados para o Portal. CRM e Studio têm perfis de carga próprios e ficam fora desta rodada.
+Esta é a lista essencial para login, administração, catálogo de dashboards/recursos, incorporação Power BI, SQL Workbench e Pipelines. Ela usa como referência os 30 tópicos de desempenho levantados para o Portal. CRM e Studio têm perfis de carga próprios e ficam fora desta rodada.
 
 | Tópicos | Situação no Portal |
 | --- | --- |
@@ -15,6 +15,7 @@ Esta é a lista essencial para login, administração, catálogo de dashboards/r
 | 19 · Região das funções | Firestore `(default)` está em `southamerica-east1` (São Paulo). As funções estavam em `iad1` (Washington); a branch de prévia define `gru1` em `vercel.json`. A configuração foi validada na prévia; a comparação de tempos foi dispensada nesta rodada. |
 | 23 · Listas longas | Grids extensos do Workbench, Studio e CRM usam virtualização. |
 | 26 · Renderizações | O contexto de autenticação mantém função de login e valor compartilhado estáveis entre alterações internas que não afetam consumidores. |
+| 26 · Autorização concorrente | Requisições simultâneas compartilham apenas a verificação do mesmo cookie e a leitura do mesmo perfil em andamento. O perfil não é armazenado após a leitura: mudanças de permissão continuam valendo na próxima requisição. |
 | 29 · Fontes | `next/font` serve os arquivos pelo próprio Portal. O preload global das cinco famílias secundárias foi removido; DM Sans continua sendo a fonte principal da identidade visual. |
 | 6, 9 e 27 · CDN, compressão e estáticos | O deploy Next.js na Vercel entrega os arquivos estáticos; não há CDN ou compressão adicional para configurar no código desta etapa. |
 | 30 · Monitoramento | `?perf=1` fornece medição manual de incorporação; monitoramento agregado de usuários reais depende de escolher uma ferramenta e uma política de retenção. |
@@ -28,6 +29,16 @@ Esta é a lista essencial para login, administração, catálogo de dashboards/r
 - Coletas Live SQL continuam no servidor quando a aba sai de foco. O navegador reduz a frequência de consultas de progresso em segundo plano e interrompe esse acompanhamento ao sair do Workbench. A execução no backend não é cancelada por essa interrupção.
 
 Essas mudanças eliminam trabalho repetido no navegador e chamadas extras. Na prévia autenticada, o Workbench abriu sem erro de console; o Monaco aceitou `SELECT 1;` e a consulta reapareceu ao abrir o Workbench em outra aba. Em produção, a fonte pública JSONPlaceholder abriu `GET /users`, executou `SELECT * FROM users;` e exibiu 10 linhas; a busca por `Leanne` reduziu a grade à linha correspondente. A aba de consulta criada para o teste foi descartada. A abertura de GETs com o código novo ainda não pôde ser exercitada na prévia: `/api/sql/live/sources` informou que `LIVE_API_INTERNAL_KEY` não está configurada nesse ambiente. O carregamento inicial de muitas fontes OpenAPI pode continuar limitado pelo tamanho dos metadados e pelo despertar da instância Render. A comparação de tempos antes e depois foi dispensada pelo proprietário do projeto nesta rodada.
+
+## Pipelines em localhost
+
+- No flow operacional, o cronômetro da leitura local atualiza somente a faixa de progresso. O canvas React Flow deixa de renderizar uma vez por segundo por causa desse relógio.
+- O inventário e os detalhes usados pelos formulários de edição são consultados somente ao entrar no modo de edição; a observação do flow continua atualizando no modo operacional.
+- O cálculo dos estados locais dos jobs percorre os nomes e eventos uma vez por coleção, em vez de filtrar e ordenar os eventos para cada nó.
+- A saúde operacional consulta diretamente o cliente selecionado, eliminando a chamada prévia que apenas listava clientes habilitados. Erros de autorização continuam visíveis; cliente não habilitado recebe mensagem específica.
+- Em todas as rotas protegidas que usam `validateSession`, chamadas concorrentes da mesma instância compartilham a validação pendente do cookie e a leitura pendente do perfil no Firestore. Não há cache duradouro de perfil nem mudança no prazo de revogação de permissões.
+
+Essas mudanças reduzem requisições e trabalho de renderização, sem afirmar uma aceleração numérica: não houve medição controlada antes/depois. O fluxo LOJAJUNTOS e a saúde operacional foram abertos no Portal local autenticado; o fluxo exibiu 31 etapas e 54 ligações. O teste de autorização concorrente, a suíte de segurança, a verificação de tipos, o lint dos arquivos alterados e os 29 testes unitários de Pipelines passaram. O lint geral ainda aponta dois erros de `require()` em `scripts/fixtures/start-pipeline-auth-emulator.cjs` e avisos preexistentes em outros módulos. A ponte local, o agendamento do Windows e o repositório `_PY` não foram alterados. Não houve publicação desta rodada.
 
 Os tópicos 4, 7, 10, 13, 14, 18, 20, 24, 25 e 28 não justificam uma mudança geral agora: a busca por texto é local, não há tarefa de IA no caminho do relatório, Redis/fila/balanceamento acrescentariam infraestrutura, e as leituras principais são Firestore ou Power BI. O Next.js já pré-renderiza páginas elegíveis. A necessidade de observabilidade externa deve ser revista com medições reais antes de alterar serviços.
 

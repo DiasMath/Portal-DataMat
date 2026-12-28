@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { summarizeLocalExtractProgress } from "@/lib/pipelines/local-extract-progress";
 
@@ -20,7 +21,15 @@ function duration(from: string, to: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-export function PipelineLocalRunBanner({ run, now, flowId }: { run: LocalRunView; now: number; flowId: string }) {
+export function PipelineLocalRunBanner({ run, flowId }: { run: LocalRunView; flowId: string }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (run.state !== "running") return;
+    const tick = () => { if (!document.hidden) setNow(Date.now()); };
+    const timer = window.setInterval(tick, 1000);
+    document.addEventListener("visibilitychange", tick);
+    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", tick); };
+  }, [run.state]);
   const { planned, finished, runningJob: running } = summarizeLocalExtractProgress(run);
   const state = run.state === "running" ? "em andamento" : run.state === "succeeded" ? "encerrada" : run.state === "partial" ? "parcial: etapas ignoradas" : run.state === "failed" ? "com falha" : run.state === "cancelled" ? "cancelada" : "resultado incerto";
   return <div role="status" className="border-b border-[#8cd7ae]/25 bg-[#8cd7ae]/[.05] px-4 py-2 text-[.6875rem] text-[#d2cec7]">

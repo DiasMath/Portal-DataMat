@@ -38,39 +38,25 @@ function elapsed(seconds: number | null) {
 }
 
 export function PipelinesHealth({ tenantId, simulated }: { tenantId: string | null; simulated: boolean }) {
-  const [enabledTenants, setEnabledTenants] = useState<string[] | null>(null);
-  const [listError, setListError] = useState<string | null>(null);
   const [loadedHealth, setHealth] = useState<Health | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [unsupportedTenant, setUnsupportedTenant] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
 
   useEffect(() => {
-    if (simulated) return;
-    const controller = new AbortController();
-    async function listTenants() {
-      try {
-        const response = await fetch("/api/pipelines/health", { cache: "no-store", signal: controller.signal });
-        const payload: { tenants?: string[]; error?: string } = await response.json().catch(() => ({}));
-        if (!response.ok || !Array.isArray(payload.tenants)) throw new Error(readError(payload, "Não foi possível consultar a saúde operacional."));
-        if (!controller.signal.aborted) { setEnabledTenants(payload.tenants); setListError(null); }
-      } catch (cause) {
-        if (!controller.signal.aborted) setListError(cause instanceof Error ? cause.message : "Falha ao consultar a saúde operacional.");
-      }
-    }
-    void listTenants();
-    return () => controller.abort();
-  }, [reload, simulated]);
-
-  useEffect(() => {
-    setHealth(null); setError(null);
-    if (simulated || !tenantId || !enabledTenants?.includes(tenantId)) { setLoading(false); return; }
+    setHealth(null); setError(null); setUnsupportedTenant(null);
+    if (simulated || !tenantId) { setLoading(false); return; }
     const controller = new AbortController();
     async function load() {
       setLoading(true);
       try {
         const response = await fetch(`/api/pipelines/health?tenantId=${encodeURIComponent(tenantId!)}`, { cache: "no-store", signal: controller.signal });
         const payload: Health & { error?: string } = await response.json().catch(() => ({} as Health));
+        if (response.status === 403 && payload.error === "Tenant não habilitado para saúde operacional.") {
+          if (!controller.signal.aborted) setUnsupportedTenant(tenantId);
+          return;
+        }
         if (!response.ok || payload.tenantId !== tenantId || !payload.durationCoverage || !Array.isArray(payload.slowestJobs)) throw new Error(readError(payload, "Não foi possível carregar a saúde deste cliente."));
         if (!controller.signal.aborted) setHealth(payload);
       } catch (cause) {
@@ -79,11 +65,12 @@ export function PipelinesHealth({ tenantId, simulated }: { tenantId: string | nu
     }
     void load();
     return () => controller.abort();
-  }, [tenantId, enabledTenants, reload, simulated]);
+  }, [tenantId, reload, simulated]);
 
   const health = loadedHealth?.tenantId === tenantId ? loadedHealth : null;
   if (simulated || !tenantId) return null;
-  const supported = enabledTenants?.includes(tenantId);
+  const supported = unsupportedTenant !== tenantId;
+  const awaiting = loading || (!health && supported && !error);
   const stageCounts = health?.durationCoverage.stageCounts;
   const stages = stageCounts ? [
     ["extração", stageCounts.extraction], ["normalização", stageCounts.normalization], ["mapping", stageCounts.mapping],
@@ -95,8 +82,8 @@ export function PipelinesHealth({ tenantId, simulated }: { tenantId: string | nu
       <div className="flex items-center gap-2"><Activity className="size-4 text-[#ffb03f]" aria-hidden="true" /><h2 id="pipeline-health-title" className="text-sm font-semibold text-[#f5f0e7]">Saúde operacional · {tenantId}</h2><span className="text-[.6875rem] text-[#92918f]">evidências observadas</span></div>
       <button type="button" onClick={() => setReload((value) => value + 1)} disabled={loading} aria-label="Atualizar saúde operacional" className="rounded-lg border border-white/10 p-1.5 text-[#b9b6b1] hover:text-[#ffb03f] disabled:opacity-40"><RefreshCcw className={`size-3.5 ${loading ? "animate-spin" : ""}`} /></button>
     </div>
-    {listError || error ? <p role="alert" className="mt-3 text-xs text-[#ffb3aa]">{listError || error}</p>
-      : enabledTenants === null || loading ? <div role="status" className="mt-3 grid gap-2 sm:grid-cols-3"><div className="brand-skeleton h-12 rounded" /><div className="brand-skeleton h-12 rounded" /><div className="brand-skeleton h-12 rounded" /></div>
+    {error ? <p role="alert" className="mt-3 text-xs text-[#ffb3aa]">{error}</p>
+      : awaiting ? <div role="status" className="mt-3 grid gap-2 sm:grid-cols-3"><div className="brand-skeleton h-12 rounded" /><div className="brand-skeleton h-12 rounded" /><div className="brand-skeleton h-12 rounded" /></div>
       : !supported ? <p className="mt-2 text-xs text-[#b9b6b1]">Ponte e inventário ainda não estão habilitados juntos para este cliente.</p>
       : !health ? <p className="mt-2 text-xs text-[#b9b6b1]">Saúde ainda não disponível.</p>
       : <div className="mt-3 grid gap-4 border-t border-white/10 pt-3 text-xs lg:grid-cols-[1fr_1.2fr_1fr]">
