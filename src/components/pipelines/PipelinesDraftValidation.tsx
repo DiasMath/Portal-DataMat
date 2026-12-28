@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { LoaderCircle } from "lucide-react";
 
 export type DraftValidationItem = {
   id: string;
@@ -75,12 +76,64 @@ export function DraftValidationSummary({ result, loading, error, onRetry }: {
   const sourceObserved = jobs.filter((item) => item.prevalidation?.source === "observed").length;
   const sourceConfirmed = jobs.filter((item) => item.prevalidation?.source === "confirmed").length;
   const sourceUnverified = jobs.length - sourceObserved - sourceConfirmed;
+  const stgTables = jobs.filter((item) => item.stgTableObserved).length;
+  const stgMappings = result?.items.filter((item) => item.kind === "mapping" && item.stgColumnsObserved).length ?? 0;
+  const stgObservedAt = jobs.find((item) => item.stgTableObserved)?.stgTableObserved?.capturedAt;
   return <section aria-label="Validação dos rascunhos" className="rounded-xl border border-white/10 bg-[#202126] px-4 py-3 text-xs">
     <div className="flex flex-wrap items-center justify-between gap-2"><p className="font-semibold text-[#f5f0e7]">Referências dos rascunhos</p><span className="text-[#92918f]">Análise de metadados · não publica nem executa</span></div>
     {error ? <p role="alert" className="mt-2 text-[#ffb3aa]">{error} <button type="button" onClick={onRetry} className="font-semibold underline">Tentar novamente</button></p>
       : loading || !result ? <p role="status" className="mt-2 text-[#b9b6b1]">Verificando referências...</p>
       : <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[#b9b6b1]"><span><strong className="text-[#a7dbb9]">{result.summary.validDraft}</strong> coerentes</span><span><strong className="text-[#ffcb7f]">{result.summary.unverifiedDatabase}</strong> banco não verificado</span><span><strong className="text-[#ffb3aa]">{result.summary.missingReference}</strong> referências ausentes</span><span><strong className="text-[#ffb3aa]">{result.summary.invalidDraft}</strong> precisam correção</span><span className="text-[#92918f]">Inclui flows salvos neste cliente.</span></div>}
     {!loading && !error && jobs.length > 0 && <p className="mt-2 text-[#b9b6b1]">Campos de origem dos jobs: <strong className="text-[#a7dbb9]">{sourceObserved} observados parcialmente</strong> · <strong className="text-[#ffcb7f]">{sourceUnverified} não verificados</strong>{sourceConfirmed > 0 ? ` · ${sourceConfirmed} confirmados por metadados` : ""}. Cabeçalhos não comprovam os valores nem a carga.</p>}
+    {!loading && !error && stgTables > 0 && <p className="mt-2 text-[#b9b6b1]">Estrutura STG observada: <strong className="text-[#a7dbb9]">{stgTables} tabelas</strong> e <strong className="text-[#a7dbb9]">{stgMappings} mappings</strong>{stgObservedAt ? ` · ${new Date(stgObservedAt).toLocaleString("pt-BR")}` : ""}. Esta leitura de nomes não verifica dados nem autoriza carga.</p>}
+  </section>;
+}
+
+export function LocalStgSchemaCheck({ tenantId, onObserved }: { tenantId: string; onObserved: () => void }) {
+  const [capability, setCapability] = useState<{ tenantId: string; enabled: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    setCapability(null); setError(null); setMessage(null);
+    if (!tenantId) return;
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const response = await fetch(`/api/pipelines/local-stg-schema?tenantId=${encodeURIComponent(tenantId)}`, { cache: "no-store", signal: controller.signal });
+        const payload: { enabled?: unknown } = await response.json().catch(() => ({}));
+        if (!controller.signal.aborted) setCapability({ tenantId, enabled: response.ok && payload.enabled === true });
+      } catch { if (!controller.signal.aborted) setCapability({ tenantId, enabled: false }); }
+    }
+    void load();
+    return () => controller.abort();
+  }, [tenantId]);
+
+  if (capability?.tenantId !== tenantId || !capability.enabled) return null;
+
+  async function verify() {
+    if (busy) return;
+    setBusy(true); setError(null); setMessage(null);
+    try {
+      const response = await fetch("/api/pipelines/local-stg-schema", {
+        method: "POST", headers: { "Content-Type": "application/json" }, cache: "no-store",
+        body: JSON.stringify({ tenantId }),
+      });
+      const payload: { error?: unknown; tableCount?: unknown; capturedAt?: unknown } = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(typeof payload.error === "string" ? payload.error : "Não foi possível observar a estrutura STG.");
+      const count = typeof payload.tableCount === "number" && Number.isSafeInteger(payload.tableCount) ? payload.tableCount : null;
+      setMessage(`${count === null ? "Estrutura STG lida" : `${count} tabelas STG lidas`} sem consultar registros. A validação foi atualizada; confira as pendências abaixo.`);
+      onObserved();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Falha ao verificar a estrutura STG."); }
+    finally { setBusy(false); }
+  }
+
+  return <section aria-label="Verificação local da STG" className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#202126] px-4 py-3 text-xs">
+    <div><h2 className="font-semibold text-[#f5f0e7]">Estrutura das tabelas STG</h2><p className="mt-1 text-[#b9b6b1]">Leia explicitamente nomes de tabelas e colunas do MySQL local com a conta somente leitura. A observação é temporária; não consulta linhas, publica rascunhos ou executa cargas.</p></div>
+    <button type="button" onClick={() => void verify()} disabled={busy} className="inline-flex items-center gap-1.5 rounded-lg border border-[#ffb03f]/45 px-3 py-2 font-semibold text-[#ffcb7f] hover:bg-[#ffb03f]/10 disabled:opacity-40">{busy && <LoaderCircle className="size-3.5 animate-spin" />}{busy ? "Verificando STG..." : "Verificar tabelas STG"}</button>
+    {error && <p role="alert" className="w-full text-[#ffb3aa]">{error}</p>}
+    {message && <p role="status" className="w-full text-[#a7dbb9]">{message}</p>}
   </section>;
 }
 

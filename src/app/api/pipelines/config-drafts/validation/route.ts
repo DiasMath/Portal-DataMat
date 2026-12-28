@@ -10,6 +10,7 @@ import { localSheetsConfig } from "@/lib/pipelines/local-sheets-source";
 import { localSqlMetadataConfig } from "@/lib/pipelines/local-sql-metadata";
 import { localFileConfig } from "@/lib/pipelines/local-file-source";
 import { localDriveConfig } from "@/lib/pipelines/local-drive-source";
+import { allowedStgTables, localStgSchemaConfig, recentLocalStgSchema } from "@/lib/pipelines/local-stg-schema";
 import { recentDriveObservations, recentFileObservations, recentSheetsObservations, recentSqlObservations } from "@/lib/pipelines/source-observation-memory";
 
 export const runtime = "nodejs";
@@ -51,6 +52,13 @@ export async function GET(request: NextRequest) {
       } catch { /* Metadados opcionais inválidos não impedem a validação dos rascunhos. */ }
     }
     const local = ["localhost", "127.0.0.1", "[::1]"].includes(request.nextUrl.hostname);
+    const localSchemaConfig = local ? localStgSchemaConfig(tenantId) : null;
+    if (localSchemaConfig && candidate?.tenantId === tenantId) {
+      try {
+        const allowed = allowedStgTables(candidate, localSchemaConfig);
+        schema = recentLocalStgSchema(tenantId, allowed.identity) ?? schema;
+      } catch { /* Inventário trocado ou inválido nunca reutiliza a observação local. */ }
+    }
     const sheetsConfig = local ? localSheetsConfig(tenantId) : null;
     const sqlConfig = local ? localSqlMetadataConfig() : null;
     const fileConfig = local ? localFileConfig(tenantId) : null;
