@@ -243,15 +243,18 @@ function EditorCanvas() {
   const operationMode = tenantId !== demoTenantId && !editing;
 
   useEffect(() => {
+    setLocalRunIssue(null);
     if (!flowId || tenantId === demoTenantId) return;
     let runId: string | null = null;
     try { runId = window.sessionStorage.getItem(`pipeline-local-run:${tenantId}:${flowId}`); } catch { /* Armazenamento de sessão pode estar indisponível. */ }
     if (!runId) return;
     const controller = new AbortController();
+    let pending = false;
     async function load() {
-      if (document.hidden) return;
+      if (document.hidden || pending) return;
+      pending = true;
       try {
-        const response = await fetch(`/api/pipelines/local-extract/${encodeURIComponent(runId!)}?tenantId=${encodeURIComponent(tenantId)}`, { cache: "no-store", signal: controller.signal });
+        const response = await fetch(`/api/pipelines/local-extract/${encodeURIComponent(runId!)}?tenantId=${encodeURIComponent(tenantId)}`, { cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]) });
         if ((response.status === 404 || response.status === 403) && !controller.signal.aborted) {
           try { window.sessionStorage.removeItem(`pipeline-local-run:${tenantId}:${flowId}`); } catch { /* Sem armazenamento de sessão. */ }
           setLocalRun(null);
@@ -268,10 +271,13 @@ function EditorCanvas() {
           setLocalRunIssue("Não foi possível confirmar o estado da leitura local. O diário pode ser aberto em Comandos manuais.");
         }
       } catch { if (!controller.signal.aborted) setLocalRunIssue("Não foi possível atualizar a leitura local. O estado exibido no canvas está pausado."); }
+      finally { pending = false; }
     }
     const timer = window.setInterval(() => void load(), 2500);
+    const onVisible = () => { if (!document.hidden) void load(); };
+    document.addEventListener("visibilitychange", onVisible);
     void load();
-    return () => { controller.abort(); window.clearInterval(timer); };
+    return () => { controller.abort(); window.clearInterval(timer); document.removeEventListener("visibilitychange", onVisible); };
   }, [tenantId, flowId]);
 
   const currentLocalRun = !localRunIssue && localRun?.tenantId === tenantId && localRun.target.flowId === flowId ? localRun : null;
