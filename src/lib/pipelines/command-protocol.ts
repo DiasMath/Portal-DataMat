@@ -140,7 +140,11 @@ export function parseCommandId(value: string): string {
 export function assertCommandSameOrigin(request: Request): void {
   const origin = request.headers.get("origin");
   const site = request.headers.get("sec-fetch-site");
-  if (site === "cross-site" || (origin ? origin !== new URL(request.url).origin : site !== "same-origin")) {
+  const expected = new URL(request.url).origin;
+  const host = request.headers.get("host");
+  const localOrigin = process.env.NODE_ENV !== "production" && host !== null &&
+    /^(?:localhost|127\.0\.0\.1)(?::\d+)?$/.test(host) && origin === `http://${host}`;
+  if (site === "cross-site" || (origin ? origin !== expected && !localOrigin : site !== "same-origin")) {
     throw new CommandProtocolError(403, "Origem não permitida.");
   }
 }

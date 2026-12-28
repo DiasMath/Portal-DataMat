@@ -88,6 +88,16 @@ test("apenas transições tipadas; incerteza não libera execução", () => {
 
 test("mesma origem e corpo com limite rígido", async () => {
   assertCommandSameOrigin(new Request("https://portal.example/commands", { headers: { origin: "https://portal.example" } }));
+  const local = new Request("http://localhost:3200/api/pipelines/local-extract", { headers: {
+    host: "127.0.0.1:3200", origin: "http://127.0.0.1:3200", "sec-fetch-site": "same-origin",
+  } });
+  assert.doesNotThrow(() => assertCommandSameOrigin(local));
+  assert.throws(() => assertCommandSameOrigin(new Request(local.url, { headers: {
+    host: "127.0.0.1:3200", origin: "http://127.0.0.1:3200", "sec-fetch-site": "cross-site",
+  } })), /Origem não permitida/);
+  assert.throws(() => assertCommandSameOrigin(new Request(local.url, { headers: {
+    host: "evil.example", origin: "http://127.0.0.1:3200", "sec-fetch-site": "same-origin",
+  } })), /Origem não permitida/);
   assert.throws(() => assertCommandSameOrigin(new Request("https://portal.example/commands", { headers: { origin: "https://evil.example" } })));
   await assert.rejects(() => readCommandJson(new Request("https://portal.example", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ secret: "x".repeat(3000) }) })), /grande/);
 });
