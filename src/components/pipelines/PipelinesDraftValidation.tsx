@@ -144,7 +144,7 @@ export function DraftValidationDetails({ item }: { item: DraftValidationItem | n
   return <span className="block space-y-0.5 text-[.6875rem]">
     <span className={`block font-medium ${tone}`}>{label} · rascunho não publicado</span>
     {item.stgTableObserved && <span className="block text-[#a7dbb9]">Tabela observada: {item.stgTableObserved.schema}.{item.stgTableObserved.name}</span>}
-    {item.stgColumnsObserved && <span className={`block ${item.stgColumnsObserved.missing ? "text-[#ffcb7f]" : "text-[#a7dbb9]"}`}>
+    {item.stgColumnsObserved && <span className={`block ${item.stgColumnsObserved.missing ? "text-[#ffb3aa]" : "text-[#a7dbb9]"}`}>
       Campos STG observados: {item.stgColumnsObserved.matched}/{item.stgColumnsObserved.total}
       {item.stgColumnsObserved.missing ? ` · ${item.stgColumnsObserved.missing} ausente(s)` : ""}
     </span>}
@@ -183,8 +183,8 @@ export function MappingSchemaReview({ item }: { item: DraftValidationItem | null
   </section>;
   return <section aria-label="Campos de destino na STG" className="rounded-lg border border-white/10 bg-[#19191d] px-3 py-3 text-xs">
     <h3 className="font-semibold text-[#f5f0e7]">Campos de destino na STG observada</h3>
-    <p className="mt-1 text-[#b9b6b1]">Último rascunho salvo · {observed.schema}.{observed.table} · {observed.matched}/{observed.total} campos encontrados.</p>
-    {observed.missingTargets.length > 0 && <div className="mt-2 max-h-24 overflow-y-auto pr-1 text-[#ffcb7f]">Confira os campos ausentes: <span className="break-words font-medium">{observed.missingTargets.join(", ")}</span></div>}
+    <p className="mt-1 text-[#b9b6b1]">Estrutura observada em {new Date(observed.capturedAt).toLocaleString("pt-BR")} · {observed.schema}.{observed.table} · {observed.matched}/{observed.total} campos encontrados.</p>
+    {observed.missingTargets.length > 0 && <div className="mt-2 max-h-24 overflow-y-auto pr-1 text-[#ffb3aa]">Confira os campos ausentes: <span className="break-words font-medium">{observed.missingTargets.join(", ")}</span></div>}
     <p className="mt-1 text-[#92918f]">A leitura da estrutura não confirma a carga nem publica o mapping.</p>
   </section>;
 }
