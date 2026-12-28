@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- This CommonJS test harness loads an allowlisted local emulator path at runtime. */
 // Local test harness only. The parent runner sets this path to a local firebase-tools install.
 const path = require("node:path");
 const toolsRoot = process.env.PIPELINE_TEST_FIREBASE_TOOLS_ROOT;
