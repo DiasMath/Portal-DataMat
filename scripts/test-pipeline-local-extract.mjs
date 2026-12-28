@@ -118,6 +118,29 @@ test("cancelamento encerra o worker e não anuncia sucesso", async () => {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test("cancelamento durante espera OAuth mantém leitura cancelada", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pipeline-extract-oauth-cancel-"));
+  try {
+    const worker = join(dir, "worker.mjs");
+    writeFileSync(worker, `console.log(JSON.stringify({status:'error',errorCode:'AUTH_EXPIRED'}));`);
+    let enterRefresh;
+    const entered = new Promise((resolve) => { enterRefresh = resolve; });
+    let finishRefresh;
+    const refresh = new Promise((resolve) => { finishRefresh = resolve; });
+    const run = startExtract(input, { ...config, worker }, { jobs: ["Job A"], skippedSteps: [] }, {
+      refreshEnabled: () => true,
+      refreshOAuth: async () => { enterRefresh(); return refresh; },
+    });
+    await Promise.race([entered, new Promise((_, reject) => setTimeout(() => reject(new Error("refresh não iniciou")), 3000))]);
+    cancelExtract(input.tenantId, run.id);
+    finishRefresh("AUTH_REFRESH_READY");
+    const done = await waitTerminal(run.id);
+    assert.equal(done.state, "cancelled");
+    assert.equal(done.events.at(-1).type, "cancelled");
+    assert.equal(done.events.some((event) => event.type === "job_failed"), false);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test("flow consome no máximo 75 GETs e interrompe antes de iniciar o próximo job", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pipeline-extract-budget-"));
   try {

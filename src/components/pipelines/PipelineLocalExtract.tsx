@@ -19,6 +19,10 @@ function errorMessage(code: string | undefined): string {
   if (!code) return "Erro sem detalhe público. Confira o log local.";
   const hints: Record<string, string> = {
     UPSTREAM_ERROR: "A API não respondeu corretamente.", AUTH_EXPIRED: "O token OAuth local venceu. Renove a conexão no _PY antes de testar novamente.",
+    AUTH_REFRESH_PENDING: "Renovação OAuth em andamento no agente local. Aguarde antes de repetir a leitura.",
+    AUTH_REFRESH_READY: "Token OAuth renovado. Execute a leitura novamente.",
+    AUTH_REAUTH_REQUIRED: "A renovação não foi confirmada. Reautorize a conexão no _PY.",
+    AUTH_REFRESH_FAILED: "A renovação OAuth local falhou. Confira o agente antes de repetir.",
     UPSTREAM_UNAUTHORIZED: "A API recusou a autenticação (401). Confira o token local.",
     UPSTREAM_FORBIDDEN: "A API negou acesso a este endpoint (403). Confira permissões e restrições de IP.",
     UPSTREAM_NOT_FOUND: "Endpoint não encontrado na API (404). Confira o caminho configurado.",

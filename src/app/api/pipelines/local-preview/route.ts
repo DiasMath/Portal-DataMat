@@ -1,9 +1,11 @@
 import { execFile } from "node:child_process";
+import { join } from "node:path";
 import { promisify } from "node:util";
 import { NextRequest, NextResponse } from "next/server";
 import { validateMasterAdmin } from "@/lib/auth-helpers";
 import { assertCommandSameOrigin, CommandProtocolError, readCommandJson } from "@/lib/pipelines/command-protocol";
 import { LocalPreviewError, acquireLocalPreview, localPreviewConfig, normalizeLocalPreviewInput, parseLocalPreviewTenant, validateLocalPreviewResult } from "@/lib/pipelines/local-api-preview";
+import { localRefreshEnabled, requestLocalOAuthRefresh } from "@/lib/pipelines/local-oauth-refresh";
 
 export const runtime = "nodejs";
 const run = promisify(execFile);
@@ -70,6 +72,14 @@ export async function POST(request: NextRequest) {
     if (!output || typeof output !== "object" || Array.isArray(output)) return response({ error: "Resposta inválida do agente de prévia." }, 502);
     const data = output as Record<string, unknown>;
     if (data.status === "error" && typeof data.errorCode === "string" && /^[A-Z_]{1,50}$/.test(data.errorCode)) {
+      if (data.errorCode === "AUTH_EXPIRED" && localRefreshEnabled()) {
+        const code = await requestLocalOAuthRefresh({
+          python: config.python, root: config.root, tenantId, jobName: input.jobName,
+          worker: join(process.cwd(), "tools", "pipelines-agent", "local_oauth_refresh.py"),
+          env: childEnv,
+        });
+        return response({ error: "A autenticação local precisa ser renovada antes desta amostra.", errorCode: code }, 422);
+      }
       return response({ error: "Não foi possível consultar esta API ou montar a amostra.", errorCode: data.errorCode }, 422);
     }
     return response(validateLocalPreviewResult(data, input));

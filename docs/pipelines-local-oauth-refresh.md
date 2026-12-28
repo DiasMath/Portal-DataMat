@@ -1,0 +1,15 @@
+# Renovação OAuth na prévia local
+
+Esta opção está **desligada por padrão**. Só funciona no Portal em desenvolvimento no Windows, por loopback, para a configuração OAuth estática da LOJAJUNTOS. O endpoint de token é exatamente `https://www.bling.com.br/Api/v3/oauth/token`. Não há renovação para outras APIs, tenants ou URLs.
+
+Para habilitar em um teste local posterior, definir `PIPELINE_LOCAL_OAUTH_REFRESH_ENABLED=yes` no processo do Portal. A flag não deve ser definida em produção. Antes disso, executar apenas os testes falsos. O agente lê client ID, segredo e cache OAuth nos arquivos locais já usados pelo `_PY`; nenhum desses valores vai para a interface, argumentos de processo, resposta HTTP ou diário do Pipeline.
+
+Quando uma amostra de job ou flow encontra `AUTH_EXPIRED`, o Portal inicia `tools/pipelines-agent/local_oauth_refresh.py` como processo destacado. A requisição pode terminar ou o navegador pode fechar sem matar esse processo. A prévia já encerrada não recomeça sozinha: ela retorna `AUTH_REFRESH_PENDING`, `AUTH_REFRESH_READY`, `AUTH_REAUTH_REQUIRED` ou `AUTH_REFRESH_FAILED`; depois de `READY`, o operador repete a amostra. O timeout de 60 s continua aplicado **somente ao worker de leitura**, não ao processo de renovação.
+
+O agente aceita apenas um job API OAuth da configuração estática local. Resolve IP público, conecta ao IP numérico, valida certificado e SNI do host Bling e recusa redirecionamento. Cada POST usa prazo de até 15 s e resposta de até 64 KiB. O cliente OAuth existente do `_PY` serializa o cache com lock e substitui o arquivo atomicamente; seu código não foi alterado.
+
+Antes de permitir o POST, o agente grava e sincroniza um marcador de tentativa em `%LOCALAPPDATA%\DataMat\PipelineOAuthRefresh`. O marcador guarda somente estado, horário e um fingerprint do arquivo de cache, sem token. Se o processo morrer, o provedor responder de modo ambíguo, rejeitar o refresh token ou a persistência falhar, o marcador impede novo POST automático com o mesmo cache, inclusive após reinício do Portal. Um cache substituído por reautorização manual libera uma nova tentativa. A janela em que o sistema operacional pode falhar entre o provedor aceitar a rotação e a gravação local não pode ser eliminada por software; nesse caso a ação segura é reautorizar manualmente.
+
+Testes sem rede real: `python -B -m unittest tools/pipelines-agent/tests/test_local_oauth_refresh.py` cobre rotação simulada, `invalid_grant`, resultado ambíguo seguido de repetição, cache substituído, concorrência e transporte pinado falso. `node --experimental-strip-types --test scripts/test-pipeline-local-oauth-refresh.mjs` cobre flag desabilitada e agente destacado que conclui depois da saída do processo solicitante. **Nenhum refresh real foi executado nesta implementação.**
+
+O bloqueio é conservador: uma falha antes do POST também pode deixar o marcador ativo e exigir intervenção ou reautorização manual. Cancelar a leitura no Portal não mata o agente OAuth destacado; a leitura fica como cancelada e o agente conclui a atualização do cache em separado.

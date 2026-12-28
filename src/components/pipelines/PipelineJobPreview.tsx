@@ -180,6 +180,10 @@ function displayCell(value: unknown): string {
 
 const localPreviewIssues: Record<string, string> = {
   AUTH_EXPIRED: "O token OAuth local venceu. Renove a conexão no _PY antes de testar novamente.",
+  AUTH_REFRESH_PENDING: "A renovação OAuth está em andamento no agente local. Aguarde e tente novamente; fechar esta tela não interrompe a gravação do token.",
+  AUTH_REFRESH_READY: "O token OAuth foi renovado. Clique novamente para consultar a amostra.",
+  AUTH_REAUTH_REQUIRED: "O provedor rejeitou a renovação ou o novo token não pôde ser confirmado. Reautorize a conexão no _PY antes de testar novamente.",
+  AUTH_REFRESH_FAILED: "A renovação OAuth local não foi confirmada. Confira o agente e a conexão antes de repetir.",
   AUTH_UNAVAILABLE: "A credencial local desta API não está disponível.",
   AUTH_UNSUPPORTED: "Este tipo de autenticação ainda não é compatível com a prévia local.",
   BUDGET_EXCEEDED: "A prévia atingiu o limite de tempo ou de requisições. Tente menos linhas.",

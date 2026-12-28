@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "
 import { join } from "node:path";
 import type { FlowDraft } from "./flow-draft.ts";
 import { LocalPreviewError, acquireLocalPreview, type LocalPreviewConfig, type ParentCoverage, validateLocalPreviewResult } from "./local-api-preview.ts";
+import { localRefreshEnabled, requestLocalOAuthRefresh } from "./local-oauth-refresh.ts";
 
 export type ExtractTarget = { type: "job"; jobName: string } | { type: "flow"; flowId: string };
 export type ExtractInput = { tenantId: string; target: ExtractTarget; operation: "preflight" | "run"; rows: number };
@@ -178,7 +179,10 @@ function runWorker(config: LocalPreviewConfig, input: ExtractInput, jobName: str
   });
 }
 
-export function startExtract(input: ExtractInput, config: LocalPreviewConfig, plan: { jobs: string[]; skippedSteps: string[] }): ExtractRecord {
+export function startExtract(input: ExtractInput, config: LocalPreviewConfig, plan: { jobs: string[]; skippedSteps: string[] }, options: {
+  refreshEnabled?: () => boolean;
+  refreshOAuth?: typeof requestLocalOAuthRefresh;
+} = {}): ExtractRecord {
   if ([...store.runs.values()].some((run) => run.tenantId === input.tenantId && run.state === "running")) throw new LocalPreviewError(409, "Já existe uma leitura em andamento para este cliente.");
   const release = acquireLocalPreview(input.tenantId);
   const run: ExtractRecord = { id: randomUUID(), tenantId: input.tenantId, target: input.target, operation: input.operation, rows: input.rows, state: "running", createdAt: new Date().toISOString(), finishedAt: null, skippedSteps: plan.skippedSteps, events: [] };
@@ -197,7 +201,27 @@ export function startExtract(input: ExtractInput, config: LocalPreviewConfig, pl
         event(run, { type: "job_started", jobName });
         const result = await runWorker(config, input, jobName, Math.min(MAX_JOB_REQUESTS, remainingRequests), () => active.cancelled, (child) => { active.child = child; });
         if (active.cancelled) break;
-        if (!result.ok) { event(run, { type: "job_failed", jobName, errorCode: result.errorCode }); end(run, "failed", { type: "finished" }); return; }
+        if (!result.ok) {
+          let errorCode = result.errorCode;
+          if (errorCode === "AUTH_EXPIRED" && (options.refreshEnabled ?? localRefreshEnabled)()) {
+            errorCode = await (options.refreshOAuth ?? requestLocalOAuthRefresh)({
+              python: config.python, root: config.root, tenantId: input.tenantId,
+              jobName, worker: join(process.cwd(), "tools", "pipelines-agent", "local_oauth_refresh.py"),
+              env: {
+                NODE_ENV: "development", PATH: process.env.PATH, Path: process.env.Path,
+                SystemRoot: process.env.SystemRoot, SYSTEMROOT: process.env.SYSTEMROOT,
+                TEMP: process.env.TEMP, TMP: process.env.TMP, USERPROFILE: process.env.USERPROFILE,
+                APPDATA: process.env.APPDATA, LOCALAPPDATA: process.env.LOCALAPPDATA,
+                PYTHONDONTWRITEBYTECODE: "1", PYTHONNOUSERSITE: "1",
+                PYTHONIOENCODING: "utf-8",
+              },
+            });
+          }
+          if (active.cancelled) break;
+          event(run, { type: "job_failed", jobName, errorCode });
+          end(run, "failed", { type: "finished" });
+          return;
+        }
         remainingRequests -= result.requestsUsed;
         event(run, { type: "job_finished", jobName, rowCount: result.rowCount, requestsUsed: result.requestsUsed, timingsMs: result.timingsMs, ...(result.sourcePrevalidation ? { sourcePrevalidation: result.sourcePrevalidation } : {}), ...(result.coverage ? { coverage: result.coverage } : {}) });
       }
