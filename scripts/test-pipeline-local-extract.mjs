@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LocalPreviewError } from "../src/lib/pipelines/local-api-preview.ts";
-import { cancelExtract, getExtract, normalizeExtractInput, planExtractJobs, startExtract } from "../src/lib/pipelines/local-extract.ts";
+import { cancelExtract, getExtract, normalizeExtractInput, normalizeExtractState, planExtractJobs, startExtract } from "../src/lib/pipelines/local-extract.ts";
 
 const config = { root: "C:\\fixture", python: process.execPath, worker: "", allowedJobs: ["Job A", "Job B"] };
 const input = { tenantId: "TEST_LOCAL_EXTRACT", target: { type: "job", jobName: "Job A" }, operation: "run", rows: 3 };
@@ -25,6 +25,14 @@ test("pedido fechado exige job autorizado e limite pequeno", () => {
     { ...input, token: "secret" },
     { ...input, target: { type: "flow", flowId: "../x" } },
   ]) assert.throws(() => normalizeExtractInput(bad, config), LocalPreviewError);
+});
+
+test("histórico antigo de flow com etapas ignoradas é exibido como parcial", () => {
+  const flow = { type: "flow", flowId: "antigo" };
+  assert.equal(normalizeExtractState({ state: "succeeded", target: flow, skippedSteps: ["stg: STG"] }), "partial");
+  assert.equal(normalizeExtractState({ state: "succeeded", target: flow, skippedSteps: [] }), "succeeded");
+  assert.equal(normalizeExtractState({ state: "failed", target: flow, skippedSteps: ["stg: STG"] }), "failed");
+  assert.equal(normalizeExtractState({ state: "succeeded", target: input.target, skippedSteps: ["stg: STG"] }), "succeeded");
 });
 
 test("flow só planeja jobs de fontes API explícitas e lista etapas ignoradas", () => {
@@ -81,6 +89,22 @@ test("worker fake gera eventos reais, sem salvar linhas, e bloqueia concorrênci
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test("flow com etapas ignoradas termina parcial mesmo após todos os jobs API", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pipeline-extract-partial-"));
+  try {
+    const worker = join(dir, "worker.mjs");
+    writeFileSync(worker, `const a=process.argv;const job=a[a.indexOf('--job')+1];console.log(JSON.stringify({status:'ok',mode:'preview',jobName:job,sourceType:'api',columns:[],rows:[],rowCount:0,truncated:false,requestsUsed:1,timingsMs:{total:1}}));`);
+    const flow = { ...input, target: { type: "flow", flowId: "flow-partial" } };
+    const run = startExtract(flow, { ...config, worker }, { jobs: ["Job A", "Job B"], skippedSteps: ["stg: STG"] });
+    const done = await waitTerminal(run.id);
+    assert.equal(done.state, "partial");
+    assert.deepEqual(done.skippedSteps, ["stg: STG"]);
+    assert.deepEqual(done.events.filter((event) => event.type === "job_finished").map((event) => event.jobName), ["Job A", "Job B"]);
+    assert.equal(done.events.at(-1).type, "finished");
+    assert.equal(cancelExtract(input.tenantId, run.id).state, "partial");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test("cancelamento encerra o worker e não anuncia sucesso", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pipeline-extract-test-"));
   try {
@@ -100,7 +124,7 @@ test("flow consome no máximo 75 GETs e interrompe antes de iniciar o próximo j
     const worker = join(dir, "worker.mjs");
     writeFileSync(worker, `const a=process.argv;const job=a[a.indexOf('--job')+1];const budget=Number(a[a.indexOf('--request-budget')+1]);console.log(JSON.stringify({status:'ok',mode:'preview',jobName:job,sourceType:'api',columns:[],rows:[],rowCount:0,truncated:false,requestsUsed:budget,timingsMs:{total:1}}));`);
     const flow = { ...input, target: { type: "flow", flowId: "flow-budget" } };
-    const run = startExtract(flow, { ...config, worker }, { jobs: ["Job A", "Job B", "Job C", "Job D"], skippedSteps: [] });
+    const run = startExtract(flow, { ...config, worker }, { jobs: ["Job A", "Job B", "Job C", "Job D"], skippedSteps: ["stg: STG"] });
     const done = await waitTerminal(run.id);
     assert.equal(done.state, "failed");
     assert.deepEqual(done.events.filter((event) => event.type === "job_finished").map((event) => event.requestsUsed), [25, 25, 25]);

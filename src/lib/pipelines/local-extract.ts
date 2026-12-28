@@ -8,10 +8,10 @@ import { LocalPreviewError, acquireLocalPreview, type LocalPreviewConfig, type P
 export type ExtractTarget = { type: "job"; jobName: string } | { type: "flow"; flowId: string };
 export type ExtractInput = { tenantId: string; target: ExtractTarget; operation: "preflight" | "run"; rows: number };
 export type ExtractEvent = { seq: number; at: string; type: "started" | "job_started" | "job_finished" | "job_failed" | "finished" | "cancelled" | "unknown"; jobName?: string; rowCount?: number; requestsUsed?: number; timingsMs?: { total: number; extraction?: number; mapping?: number }; sourcePrevalidation?: { state: "observed" | "unverified"; sourceFields: string[]; missingSource: string[]; nullableTargets: string[] }; coverage?: ParentCoverage; errorCode?: string };
-export type ExtractRecord = { id: string; tenantId: string; target: ExtractTarget; operation: ExtractInput["operation"]; rows: number; state: "running" | "succeeded" | "failed" | "cancelled" | "unknown"; createdAt: string; finishedAt: string | null; skippedSteps: string[]; events: ExtractEvent[] };
+export type ExtractRecord = { id: string; tenantId: string; target: ExtractTarget; operation: ExtractInput["operation"]; rows: number; state: "running" | "succeeded" | "partial" | "failed" | "cancelled" | "unknown"; createdAt: string; finishedAt: string | null; skippedSteps: string[]; events: ExtractEvent[] };
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
-const TERMINAL = new Set<ExtractRecord["state"]>(["succeeded", "failed", "cancelled", "unknown"]);
+const TERMINAL = new Set<ExtractRecord["state"]>(["succeeded", "partial", "failed", "cancelled", "unknown"]);
 const MAX_JOBS = 30;
 const MAX_JOB_REQUESTS = 25;
 const MAX_FLOW_REQUESTS = 75;
@@ -22,6 +22,10 @@ const stateFile = join(stateDir, "runs.json");
 type Store = { runs: Map<string, ExtractRecord>; active: Map<string, { child: ChildProcess | null; cancelled: boolean }> };
 const globalStore = globalThis as typeof globalThis & { __pipelineLocalExtract?: Store };
 
+export function normalizeExtractState(run: Pick<ExtractRecord, "state" | "target" | "skippedSteps">): ExtractRecord["state"] {
+  return run.state === "succeeded" && run.target?.type === "flow" && Array.isArray(run.skippedSteps) && run.skippedSteps.length > 0 ? "partial" : run.state;
+}
+
 function restore(): Store {
   const runs = new Map<string, ExtractRecord>();
   if (existsSync(stateFile)) {
@@ -31,6 +35,7 @@ function restore(): Store {
         if (!value || typeof value !== "object") continue;
         const item = value as ExtractRecord;
         if (typeof item.id !== "string" || !ID.test(item.id) || typeof item.tenantId !== "string" || !ID.test(item.tenantId) || !Array.isArray(item.events)) continue;
+        item.state = normalizeExtractState(item);
         if (item.state === "running") {
           item.state = "unknown";
           item.finishedAt = new Date().toISOString();
@@ -197,7 +202,7 @@ export function startExtract(input: ExtractInput, config: LocalPreviewConfig, pl
         event(run, { type: "job_finished", jobName, rowCount: result.rowCount, requestsUsed: result.requestsUsed, timingsMs: result.timingsMs, ...(result.sourcePrevalidation ? { sourcePrevalidation: result.sourcePrevalidation } : {}), ...(result.coverage ? { coverage: result.coverage } : {}) });
       }
       if (active.cancelled) end(run, "cancelled", { type: "cancelled" });
-      else end(run, "succeeded", { type: "finished" });
+      else end(run, input.target.type === "flow" && plan.skippedSteps.length > 0 ? "partial" : "succeeded", { type: "finished" });
     } catch { end(run, "unknown", { type: "unknown", errorCode: "LOCAL_ORCHESTRATION_FAILED" }); }
     finally { store.active.delete(run.id); release(); }
   })();
@@ -208,6 +213,7 @@ export function getExtract(tenantId: string, runId: string): ExtractRecord {
   if (!ID.test(tenantId) || !ID.test(runId)) throw new LocalPreviewError(400, "Identificador inválido.");
   const run = store.runs.get(runId);
   if (!run || run.tenantId !== tenantId) throw new LocalPreviewError(404, "Leitura não encontrada.");
+  run.state = normalizeExtractState(run);
   return run;
 }
 export function cancelExtract(tenantId: string, runId: string): ExtractRecord {
