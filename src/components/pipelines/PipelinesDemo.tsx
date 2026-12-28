@@ -31,6 +31,7 @@ import { PipelineNodeInspector, createDraftData, validateDraftData, type DraftKi
 import { PipelineSimulationContext, type SimulatedNodeState } from "./PipelineSimulationContext";
 import { PipelineObservationContext } from "./PipelineObservationContext";
 import { PipelineLocalRunContext, type LocalJobState } from "./PipelineLocalRunContext";
+import { PipelineLocalRunBanner, type LocalRunView } from "./PipelineLocalRunBanner";
 import { projectJobObservations } from "./flow-observation";
 import { SimulationHistoryDialog, SimulationResultPanel, SimulationSetupDialog, type SimulatedRun, type SimulatedRunSummary, type SimulationScenario } from "./PipelineSimulationUI";
 import { usePipelineTenant } from "./usePipelineTenant";
@@ -53,7 +54,6 @@ type StoredFlow = FlowSummary & {
   nodes: Array<{ id: string; kind: DraftKind; label: string; position: { x: number; y: number }; config: Record<string, string>; mappings: DraftNodeData["mappings"] }>;
   edges: Array<{ id: string; source: string; target: string }>;
 };
-type LocalRunView = { id: string; tenantId: string; target: { type: string; flowId?: string }; operation: string; state: string; events: Array<{ seq: number; type: string; jobName?: string }> };
 
 function readError(value: unknown, fallback: string): string {
   if (value && typeof value === "object" && "error" in value && typeof value.error === "string") return value.error;
@@ -196,6 +196,7 @@ function EditorCanvas() {
   const [observationIssue, setObservationIssue] = useState<string | null>(null);
   const [localRun, setLocalRun] = useState<LocalRunView | null>(null);
   const [localRunIssue, setLocalRunIssue] = useState<string | null>(null);
+  const [localClock, setLocalClock] = useState(() => Date.now());
   const [observationReload, setObservationReload] = useState(0);
   const { getNodes, setViewport } = useReactFlow<PipelineDraftNode, Edge>();
   const nodesInitialized = useNodesInitialized();
@@ -281,6 +282,13 @@ function EditorCanvas() {
   }, [tenantId, flowId]);
 
   const currentLocalRun = !localRunIssue && localRun?.tenantId === tenantId && localRun.target.flowId === flowId ? localRun : null;
+  useEffect(() => {
+    if (currentLocalRun?.state !== "running") return;
+    const tick = () => { if (!document.hidden) setLocalClock(Date.now()); };
+    const timer = window.setInterval(tick, 1000);
+    document.addEventListener("visibilitychange", tick);
+    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", tick); };
+  }, [currentLocalRun?.state]);
   const localJobStates = useMemo(() => {
     const states = new Map<string, LocalJobState>();
     if (!currentLocalRun) return states;
@@ -291,7 +299,7 @@ function EditorCanvas() {
       if (!name || names.filter((candidate) => candidate === name).length !== 1) continue;
       const events = currentLocalRun.events.filter((event) => event.jobName === name).sort((left, right) => left.seq - right.seq);
       const last = events.at(-1);
-      if (last?.type === "job_started") states.set(node.id, "running");
+      if (last?.type === "job_started" && currentLocalRun.state === "running") states.set(node.id, "running");
       else if (last?.type === "job_finished") states.set(node.id, "finished");
       else if (last?.type === "job_failed") states.set(node.id, "failed");
     }
@@ -861,7 +869,7 @@ function EditorCanvas() {
           <span className="hidden text-[#92918f] md:inline">Fins observados; não indica percentual de tempo.</span>
         </div>}
       </div>}
-      {currentLocalRun && <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-[#8cd7ae]/25 bg-[#8cd7ae]/[.05] px-4 py-2 text-[.6875rem] text-[#d2cec7]"><strong className="text-[#a9e5c2]">Leitura local de amostra · {currentLocalRun.state === "running" ? "em andamento" : currentLocalRun.state === "succeeded" ? "encerrada" : currentLocalRun.state === "partial" ? "parcial: etapas ignoradas" : currentLocalRun.state === "failed" ? "com falha" : currentLocalRun.state === "cancelled" ? "cancelada" : "resultado incerto"}</strong><span>{localJobStates.size} jobs com evento recebido</span><span>Somente eventos do agente; sem percentual estimado.</span><Link href={`/pipelines/manual?tenantId=${encodeURIComponent(tenantId)}&flowId=${encodeURIComponent(flowId ?? "")}`} className="ml-auto text-[#ffcb7f] hover:underline">Abrir diário da leitura</Link></div>}
+      {currentLocalRun && flowId && <PipelineLocalRunBanner run={currentLocalRun} now={localClock} flowId={flowId} />}
       {localRunIssue && <div role="alert" className="border-b border-[#ff9186]/25 bg-[#ff9186]/[.05] px-4 py-2 text-xs text-[#ffb3aa]">{localRunIssue}</div>}
       <section className="relative min-h-0 flex-1 bg-[#18191d]" aria-label="Canvas do flow">
         <div ref={canvasRef} className="absolute inset-0">

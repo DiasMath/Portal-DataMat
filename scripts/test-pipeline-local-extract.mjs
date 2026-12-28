@@ -77,6 +77,7 @@ test("worker fake gera eventos reais, sem salvar linhas, e bloqueia concorrênci
     const worker = join(dir, "worker.mjs");
     writeFileSync(worker, `setTimeout(() => console.log(JSON.stringify({status:'ok',mode:'preview',jobName:'Job A',sourceType:'api',columns:[{name:'id',dtype:'int'}],rows:[{id:123}],rowCount:1,truncated:false,requestsUsed:2,timingsMs:{total:120,extraction:100,mapping:20},sourcePrevalidation:{state:'observed',sourceFields:['id'],missingSource:[],nullableTargets:[]}})),150);`);
     const run = startExtract(input, { ...config, worker }, { jobs: ["Job A"], skippedSteps: [] });
+    assert.deepEqual(run.plannedJobs, ["Job A"]);
     assert.throws(() => startExtract(input, { ...config, worker }, { jobs: ["Job A"], skippedSteps: [] }), (error) => error instanceof LocalPreviewError && error.status === 409);
     const done = await waitTerminal(run.id);
     assert.equal(done.state, "succeeded");
@@ -98,6 +99,7 @@ test("flow com etapas ignoradas termina parcial mesmo após todos os jobs API", 
     const run = startExtract(flow, { ...config, worker }, { jobs: ["Job A", "Job B"], skippedSteps: ["stg: STG"] });
     const done = await waitTerminal(run.id);
     assert.equal(done.state, "partial");
+    assert.deepEqual(done.plannedJobs, ["Job A", "Job B"]);
     assert.deepEqual(done.skippedSteps, ["stg: STG"]);
     assert.deepEqual(done.events.filter((event) => event.type === "job_finished").map((event) => event.jobName), ["Job A", "Job B"]);
     assert.equal(done.events.at(-1).type, "finished");

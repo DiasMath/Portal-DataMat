@@ -66,6 +66,8 @@ A fila usa `pipelineCommandQueues/<tenantId>` com um comando ativo por tenant, l
 
 O agente local `queue_bridge.py --once` aceita apenas projeto Python sintético marcado fora do `_PY`, com ledger SQLite local, allowlist e marcador de janela noturna. A execução real é bloqueada em código. A tela mostra impacto futuro de cada modo, histórico recente, estado incerto e confirmação personalizada antes do POST. Não há serviço de fila instalado, execução periódica ou publicação de configurações no `_PY`.
 
+Decisão operacional atual: manter o Agendador de Tarefas do Windows para a carga diária e adiar qualquer serviço residente de monitoramento/execução. A leitura de amostra em `/pipelines/manual` roda apenas sob pedido no Portal local; não substitui a tarefa agendada. O diário dessa leitura agora guarda os jobs API planejados e mostra quantos terminaram e o tempo do job em andamento. A barra é contagem de jobs da amostra, sem previsão de duração e sem representar as etapas STG/DW ignoradas.
+
 Testes: `node --experimental-strip-types scripts/test-pipeline-command-protocol.mjs`, `node scripts/test-proxy.mjs` e, dentro de `tools/pipelines-agent`, `python -m unittest discover -s tests -v`. `scripts/test-pipeline-command-http-emulator.mjs` exercita autenticação por tenant, claim, lease, estados e expiração contra Next e Firestore Emulator locais nas portas 3499/8092. Para este último, defina `FIRESTORE_EMULATOR_HOST=127.0.0.1:8092`, `NEXT_PUBLIC_FIREBASE_PROJECT_ID` e as variáveis sintéticas acima, e inicie os dois serviços no mesmo ambiente isolado.
 
 ## Inventário local sanitizado

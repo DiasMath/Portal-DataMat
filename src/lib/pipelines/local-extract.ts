@@ -9,7 +9,7 @@ import { localRefreshEnabled, requestLocalOAuthRefresh } from "./local-oauth-ref
 export type ExtractTarget = { type: "job"; jobName: string } | { type: "flow"; flowId: string };
 export type ExtractInput = { tenantId: string; target: ExtractTarget; operation: "preflight" | "run"; rows: number };
 export type ExtractEvent = { seq: number; at: string; type: "started" | "job_started" | "job_finished" | "job_failed" | "finished" | "cancelled" | "unknown"; jobName?: string; rowCount?: number; requestsUsed?: number; timingsMs?: { total: number; extraction?: number; mapping?: number }; sourcePrevalidation?: { state: "observed" | "unverified"; sourceFields: string[]; missingSource: string[]; nullableTargets: string[] }; coverage?: ParentCoverage; errorCode?: string };
-export type ExtractRecord = { id: string; tenantId: string; target: ExtractTarget; operation: ExtractInput["operation"]; rows: number; state: "running" | "succeeded" | "partial" | "failed" | "cancelled" | "unknown"; createdAt: string; finishedAt: string | null; skippedSteps: string[]; events: ExtractEvent[] };
+export type ExtractRecord = { id: string; tenantId: string; target: ExtractTarget; operation: ExtractInput["operation"]; rows: number; state: "running" | "succeeded" | "partial" | "failed" | "cancelled" | "unknown"; createdAt: string; finishedAt: string | null; plannedJobs: string[]; skippedSteps: string[]; events: ExtractEvent[] };
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/;
 const TERMINAL = new Set<ExtractRecord["state"]>(["succeeded", "partial", "failed", "cancelled", "unknown"]);
@@ -36,6 +36,8 @@ function restore(): Store {
         if (!value || typeof value !== "object") continue;
         const item = value as ExtractRecord;
         if (typeof item.id !== "string" || !ID.test(item.id) || typeof item.tenantId !== "string" || !ID.test(item.tenantId) || !Array.isArray(item.events)) continue;
+        // Journals written before the plan was recorded still display their events.
+        if (!Array.isArray(item.plannedJobs) || item.plannedJobs.length > MAX_JOBS || !item.plannedJobs.every((job) => typeof job === "string" && job.length <= 160)) item.plannedJobs = [];
         item.state = normalizeExtractState(item);
         if (item.state === "running") {
           item.state = "unknown";
@@ -185,7 +187,7 @@ export function startExtract(input: ExtractInput, config: LocalPreviewConfig, pl
 } = {}): ExtractRecord {
   if ([...store.runs.values()].some((run) => run.tenantId === input.tenantId && run.state === "running")) throw new LocalPreviewError(409, "Já existe uma leitura em andamento para este cliente.");
   const release = acquireLocalPreview(input.tenantId);
-  const run: ExtractRecord = { id: randomUUID(), tenantId: input.tenantId, target: input.target, operation: input.operation, rows: input.rows, state: "running", createdAt: new Date().toISOString(), finishedAt: null, skippedSteps: plan.skippedSteps, events: [] };
+  const run: ExtractRecord = { id: randomUUID(), tenantId: input.tenantId, target: input.target, operation: input.operation, rows: input.rows, state: "running", createdAt: new Date().toISOString(), finishedAt: null, plannedJobs: [...plan.jobs], skippedSteps: plan.skippedSteps, events: [] };
   store.runs.set(run.id, run);
   while (store.runs.size > MAX_RUNS) store.runs.delete(store.runs.keys().next().value!);
   const active = { child: null as ChildProcess | null, cancelled: false };
