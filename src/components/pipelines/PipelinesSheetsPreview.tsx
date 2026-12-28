@@ -28,11 +28,11 @@ function cell(value: unknown): string {
   return String(value);
 }
 
-export function PipelinesSheetsPreview({ tenantId, compact = false }: { tenantId: string; compact?: boolean }) {
-  return <SheetsPreviewForTenant key={tenantId} tenantId={tenantId} compact={compact} />;
+export function PipelinesSheetsPreview({ tenantId, compact = false, onObserved }: { tenantId: string; compact?: boolean; onObserved?: () => void }) {
+  return <SheetsPreviewForTenant key={tenantId} tenantId={tenantId} compact={compact} onObserved={onObserved} />;
 }
 
-function SheetsPreviewForTenant({ tenantId, compact }: { tenantId: string; compact: boolean }) {
+function SheetsPreviewForTenant({ tenantId, compact, onObserved }: { tenantId: string; compact: boolean; onObserved?: () => void }) {
   const [capabilityState, setCapability] = useState<{ tenantId: string; value: Capability } | null>(null);
   const [source, setSource] = useState("");
   const [rows, setRows] = useState(5);
@@ -82,7 +82,10 @@ function SheetsPreviewForTenant({ tenantId, compact }: { tenantId: string; compa
       const response = await fetch("/api/pipelines/local-sheets-preview", { method: "POST", cache: "no-store", signal: controller.signal, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tenantId: requested.tenantId, sourceName: requested.source, rows: requested.rows }) });
       const payload: Result & { error?: string } = await response.json().catch(() => ({} as Result));
       if (!response.ok || payload.status !== "ok" || payload.sourceName !== requested.source || payload.sourceType !== "google_sheets" || !Array.isArray(payload.columns) || !Array.isArray(payload.rows)) throw new Error(payload.error ?? `Amostra indisponível (HTTP ${response.status}).`);
-      if (!controller.signal.aborted && id === requestId.current) setResult({ selection: requested, value: payload });
+      if (!controller.signal.aborted && id === requestId.current) {
+        setResult({ selection: requested, value: payload });
+        onObserved?.();
+      }
     } catch (cause) { if (!controller.signal.aborted && id === requestId.current) setIssue({ selection: requested, value: cause instanceof Error ? cause.message : "Falha ao ler a planilha." }); }
     finally { if (id === requestId.current) { previewController.current = null; setBusy(null); } }
   }

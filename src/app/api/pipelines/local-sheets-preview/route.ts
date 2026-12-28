@@ -3,6 +3,8 @@ import { validateMasterAdmin } from "@/lib/auth-helpers";
 import { assertCommandSameOrigin, CommandProtocolError, readCommandJson } from "@/lib/pipelines/command-protocol";
 import { acquireLocalPreview, parseLocalPreviewTenant, LocalPreviewError } from "@/lib/pipelines/local-api-preview";
 import { LocalSheetsPreviewError, localSheetsPreviewConfig, normalizeSheetsPreviewInput, runLocalSheetsPreview } from "@/lib/pipelines/local-sheets-preview";
+import { boundSheetsSourceDraft } from "@/lib/pipelines/sheets-draft-binding";
+import { forgetSheetsObservation, rememberSheetsObservation } from "@/lib/pipelines/source-observation-memory";
 
 export const runtime = "nodejs";
 const headers = { "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" };
@@ -35,7 +37,19 @@ export async function POST(request: NextRequest) {
     if (!config) throw new LocalSheetsPreviewError(503, "Prévia local Sheets desabilitada.");
     const input = normalizeSheetsPreviewInput(raw, config);
     const release = acquireLocalPreview(tenantId);
-    try { return response(await runLocalSheetsPreview(config, input)); }
+    try {
+      const result = await runLocalSheetsPreview(config, input);
+      forgetSheetsObservation(input.tenantId, input.sourceName);
+      try {
+        const draft = await boundSheetsSourceDraft(input.tenantId, input.sourceName);
+        if (draft) rememberSheetsObservation({
+          schemaVersion: 1, tenantId: input.tenantId, sourceName: input.sourceName,
+          sourceType: "google_sheets", evidence: "sheets_header", capturedAt: new Date().toISOString(),
+          fields: result.sourcePrevalidation.sourceFields, complete: false,
+        }, config, draft);
+      } catch { /* A prévia continua disponível se o vínculo do rascunho estiver indisponível. */ }
+      return response(result);
+    }
     finally { release(); }
   } catch (error) { return failure(error); }
 }
