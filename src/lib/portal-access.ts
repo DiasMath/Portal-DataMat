@@ -1,4 +1,4 @@
-export type PortalModule = "admin" | "dashboard" | "resources" | "sql-workbench" | "studio" | "crm";
+export type PortalModule = "admin" | "dashboard" | "resources" | "pipelines" | "sql-workbench" | "studio" | "crm";
 
 export type PortalAccessUser = {
   role?: "user" | "admin" | "master_admin";
@@ -33,6 +33,7 @@ export function canAccessPortalModule(user: PortalAccessUser | null | undefined,
     case "crm":
       return permissions?.canAccessCrm === true;
     case "sql-workbench":
+    case "pipelines":
     case "studio":
       // As APIs desses módulos exigem master_admin.
       return false;

@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+snapshot.json
+sample_snapshot.json
+monitor_state.json
+*.log
