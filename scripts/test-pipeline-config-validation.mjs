@@ -31,6 +31,11 @@ test("pré-validação de origem e STG distingue amostra de metadados completos"
   const complete = { ...sample, evidence: "openapi_schema", fields: ["id"], complete: true };
   const completeResult = validateConfigDrafts(tenantId, [source, mapping, job], [], inventory, schema, now, [complete]);
   assert.equal(completeResult.items.find((item) => item.id === "j1").prevalidation.state, "confirmed");
+  const completeMissing = validateConfigDrafts(tenantId, [source, mapping, job], [], inventory, schema, now,
+    [{ ...complete, fields: ["outro_campo"] }]);
+  assert.equal(completeMissing.items.find((item) => item.id === "j1").status, "invalid_draft");
+  assert.deepEqual(completeMissing.items.find((item) => item.id === "j1").prevalidation.issues,
+    [{ code: "source_field_missing", severity: "error" }]);
 });
 
 test("refs órfãs, duplicatas NFKC/casefold e grafo inválido são apontados", () => {
@@ -98,7 +103,7 @@ test("tabela STG observada informa só a existência recente e não valida a car
   assert.equal(differentCase.items[0].stgTableObserved, undefined);
 });
 
-test("mapping avisa campo de destino ausente apenas quando a tabela STG é inequívoca e recente", () => {
+test("mapping e job ficam inválidos por destino ausente apenas com STG inequívoca e recente", () => {
   const capturedAt = "2030-01-02T11:00:00.000Z";
   const now = Date.parse("2030-01-02T12:00:00.000Z");
   const table = { schema: "stg_demo", name: "stg_pedidos", columns: [{ name: "pedido_id", type: "bigint", nullable: false, ordinal: 1 }] };
@@ -107,8 +112,14 @@ test("mapping avisa campo de destino ausente apenas quando a tabela STG é inequ
   const current = validateConfigDrafts(tenantId, [source, changed, job], [], null, schema, now).items.find((item) => item.id === "m1");
   assert.deepEqual(current.stgColumnsObserved, { schema: "stg_demo", table: "stg_pedidos", capturedAt, matched: 0, missing: 1, total: 1, missingTargets: ["id_inexistente"] });
   assert.deepEqual(current.issues.map((entry) => entry.code), ["mapping_targets_not_in_stg"]);
-  assert.equal(current.status, "unverified_database");
+  assert.equal(current.status, "invalid_draft");
   assert.equal(current.databaseVerified, false);
+  const invalidJob = validateConfigDrafts(tenantId, [source, changed, job], [], null, schema, now).items.find((item) => item.id === "j1");
+  assert.equal(invalidJob.status, "invalid_draft");
+  assert.deepEqual(invalidJob.prevalidation.issues, [
+    { code: "source_unavailable", severity: "info" },
+    { code: "stg_target_missing", severity: "error" },
+  ]);
   const stale = validateConfigDrafts(tenantId, [source, changed, job], [], null, schema, now + 25 * 60 * 60 * 1000).items.find((item) => item.id === "m1");
   assert.equal(stale.stgColumnsObserved, undefined);
   assert.deepEqual(stale.issues, []);

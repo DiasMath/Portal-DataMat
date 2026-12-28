@@ -132,6 +132,8 @@ export function validateConfigDrafts(tenantId: string, drafts: ConfigDraft[], fl
     }
     const status: ValidationStatus = issues.some((entry) => entry.code === "duplicate_name") || invalidMappingReferences.length ? "invalid_draft"
       : issues.some((entry) => entry.code.endsWith("_missing")) ? "missing_reference"
+      : issues.some((entry) => entry.code === "mapping_targets_not_in_stg")
+        || prevalidation?.issues.some((entry) => entry.severity === "error") ? "invalid_draft"
       : draft.kind === "tenant" || draft.kind === "mapping" && issues.length === 0 ? "valid_draft" : "unverified_database";
     return { id: draft.id, kind: draft.kind, name: draft.name, status, databaseVerified: false, ...(stgTableObserved ? { stgTableObserved } : {}), ...(stgColumnsObserved ? { stgColumnsObserved } : {}), ...(prevalidation ? { prevalidation } : {}), issues, review: projectConfigReview(draft) };
   });
