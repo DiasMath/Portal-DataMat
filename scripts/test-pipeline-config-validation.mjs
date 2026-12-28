@@ -44,6 +44,29 @@ test("refs órfãs, duplicatas NFKC/casefold e grafo inválido são apontados", 
   assert.equal(result.items.find((item) => item.id === "f2").status, "invalid_draft");
 });
 
+test("mapping aponta chaves, comparação, data e regras para colunas produzidas", () => {
+  const valid = { ...mapping, config: {
+    fields: [{ source: "id", target: "Pedido_ID" }, { source: "data", target: "Data" }],
+    keyCols: ["pedido_id", "ItemLinha"], compareCols: ["data"], dateCol: "Data",
+    lineNumberColumn: "ItemLinha", lineNumberParentCol: "Pedido_ID",
+    validationRules: [{ field: "Pedido_ID", nullable: false }],
+  } };
+  const validItem = validateConfigDrafts(tenantId, [valid], [], null).items[0];
+  assert.equal(validItem.status, "valid_draft");
+  assert.deepEqual(validItem.issues, []);
+
+  const broken = { ...valid, config: { ...valid.config,
+    keyCols: ["NaoExiste"], compareCols: ["NaoCompara"], dateCol: "DataErrada",
+    lineNumberParentCol: "PaiErrado", validationRules: [{ field: "NaoValida", nullable: false }],
+  } };
+  const item = validateConfigDrafts(tenantId, [broken], [], null).items[0];
+  assert.equal(item.status, "invalid_draft");
+  assert.deepEqual(item.issues.map((entry) => entry.code), [
+    "mapping_key_missing", "mapping_compare_missing", "mapping_date_missing", "mapping_rule_missing", "mapping_parent_missing",
+  ]);
+  assert.equal(item.databaseVerified, false);
+});
+
 test("inventário alheio é ignorado e divergências viram aviso, não confirmação de banco", () => {
   const mismatch = { ...inventory, jobs: [{ ...inventory.jobs[0], stgTable: "stg_outro" }], mappings: [{ ...inventory.mappings[0], targetFields: ["id_outro"] }] };
   const result = validateConfigDrafts(tenantId, [source, mapping, job], [], mismatch);

@@ -6,7 +6,7 @@ import { schemaStatus, type PipelineSchemaInventory } from "./schema-inventory";
 import { projectPrevalidation, type Prevalidation, type SourceObservation } from "./source-prevalidation";
 
 export type ValidationStatus = "valid_draft" | "unverified_database" | "missing_reference" | "invalid_draft";
-export type ValidationIssueCode = "duplicate_name" | "source_ref_missing" | "mapping_ref_missing" | "table_mismatch" | "mapping_fields_mismatch" | "mapping_targets_not_in_stg" | "flow_invalid";
+export type ValidationIssueCode = "duplicate_name" | "source_ref_missing" | "mapping_ref_missing" | "table_mismatch" | "mapping_fields_mismatch" | "mapping_targets_not_in_stg" | "mapping_key_missing" | "mapping_compare_missing" | "mapping_date_missing" | "mapping_rule_missing" | "mapping_parent_missing" | "flow_invalid";
 export type ValidationItem = { id: string; kind: ConfigDraftKind | "flow"; name: string; status: ValidationStatus; databaseVerified: false; stgTableObserved?: { schema: string; name: string; capturedAt: string }; stgColumnsObserved?: { schema: string; table: string; capturedAt: string; matched: number; missing: number; total: number; missingTargets: string[] }; prevalidation?: Prevalidation; issues: Array<{ code: ValidationIssueCode; message: string }>; review?: ConfigReview };
 export type ValidationView = { tenantId: string; summary: { validDraft: number; unverifiedDatabase: number; missingReference: number; invalidDraft: number; needsRuntimeReview: number; runtimeIssues: number }; items: ValidationItem[] };
 export type FlowCandidate = { id: string; tenantId: string; name: string; nodes: unknown; edges: unknown };
@@ -20,6 +20,11 @@ function issue(code: ValidationIssueCode): ValidationItem["issues"][number] {
     table_mismatch: "A tabela STG do rascunho difere do inventário observado; confirme antes de usar.",
     mapping_fields_mismatch: "Os campos de destino diferem do inventário observado; confirme antes de usar.",
     mapping_targets_not_in_stg: "Alguns campos de destino não aparecem na estrutura STG observada; confira a tabela antes de usar.",
+    mapping_key_missing: "Uma coluna chave não é produzida pelo mapping; confira keyCols.",
+    mapping_compare_missing: "Uma coluna de comparação não é produzida pelo mapping; confira compareCols.",
+    mapping_date_missing: "A coluna de data não é produzida pelo mapping; confira dateCol.",
+    mapping_rule_missing: "Uma regra de validação aponta para coluna que não é produzida pelo mapping.",
+    mapping_parent_missing: "A coluna do registro pai não é produzida pelo mapping; confira lineNumberParentCol.",
     flow_invalid: "O grafo salvo não passou na validação de etapas e ligações.",
   };
   return { code, message: messages[code] };
@@ -28,6 +33,24 @@ function countByName(items: Array<{ name: string }>): Map<string, number> {
   const counts = new Map<string, number>();
   items.forEach((item) => counts.set(key(item.name), (counts.get(key(item.name)) ?? 0) + 1));
   return counts;
+}
+
+function mappingReferenceIssues(config: Record<string, unknown>): ValidationIssueCode[] {
+  if (!Array.isArray(config.fields)) return [];
+  const targets = new Set(config.fields.map((field) => key(String((field as { target?: unknown }).target ?? ""))));
+  const generated = typeof config.lineNumberColumn === "string" ? key(config.lineNumberColumn) : null;
+  const produced = (name: string) => targets.has(key(name)) || generated !== null && generated === key(name);
+  const missing = (names: unknown, has: (name: string) => boolean) => Array.isArray(names) && names.some((name) => typeof name === "string" && !has(name));
+  const issues: ValidationIssueCode[] = [];
+  if (missing(config.keyCols, produced)) issues.push("mapping_key_missing");
+  if (missing(config.compareCols, produced)) issues.push("mapping_compare_missing");
+  if (typeof config.dateCol === "string" && !produced(config.dateCol)) issues.push("mapping_date_missing");
+  if (Array.isArray(config.validationRules) && config.validationRules.some((rule) => {
+    const field = (rule as { field?: unknown }).field;
+    return typeof field === "string" && !produced(field);
+  })) issues.push("mapping_rule_missing");
+  if (typeof config.lineNumberParentCol === "string" && !produced(config.lineNumberParentCol)) issues.push("mapping_parent_missing");
+  return issues;
 }
 
 export function validateConfigDrafts(tenantId: string, drafts: ConfigDraft[], flows: FlowCandidate[], inventory: PipelineInventory | null, schema: PipelineSchemaInventory | null = null, now = Date.now(), sourceObservations: SourceObservation[] = []): ValidationView {
@@ -52,6 +75,8 @@ export function validateConfigDrafts(tenantId: string, drafts: ConfigDraft[], fl
     let stgColumnsObserved: ValidationItem["stgColumnsObserved"];
     let prevalidation: Prevalidation | undefined;
     if ((namesByKind.get(draft.kind)?.get(key(draft.name)) ?? 0) > 1) issues.push(issue("duplicate_name"));
+    const invalidMappingReferences = draft.kind === "mapping" ? mappingReferenceIssues(draft.config) : [];
+    for (const code of invalidMappingReferences) issues.push(issue(code));
     if (draft.kind === "job") {
       const sourceRef = String(draft.config.sourceRef ?? "");
       const mappingRef = String(draft.config.mappingRef ?? "");
@@ -105,7 +130,7 @@ export function validateConfigDrafts(tenantId: string, drafts: ConfigDraft[], fl
         }
       }
     }
-    const status: ValidationStatus = issues.some((entry) => entry.code === "duplicate_name") ? "invalid_draft"
+    const status: ValidationStatus = issues.some((entry) => entry.code === "duplicate_name") || invalidMappingReferences.length ? "invalid_draft"
       : issues.some((entry) => entry.code.endsWith("_missing")) ? "missing_reference"
       : draft.kind === "tenant" || draft.kind === "mapping" && issues.length === 0 ? "valid_draft" : "unverified_database";
     return { id: draft.id, kind: draft.kind, name: draft.name, status, databaseVerified: false, ...(stgTableObserved ? { stgTableObserved } : {}), ...(stgColumnsObserved ? { stgColumnsObserved } : {}), ...(prevalidation ? { prevalidation } : {}), issues, review: projectConfigReview(draft) };
