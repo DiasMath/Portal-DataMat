@@ -30,6 +30,7 @@ try {
   const validationPath = `${collection}/validation?tenantId=${tenantId}`;
   assert.ok([401, 403].includes((await call(listPath)).status));
   assert.ok([401, 403].includes((await call(validationPath)).status));
+  assert.ok([401, 403].includes((await call(validationPath, { method: "POST", body, headers: { Origin: base, "Sec-Fetch-Site": "same-origin" } })).status));
   const signup = await fetch("http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=fake", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password: "synthetic-test-only-123456", returnSecureToken: true }), signal: AbortSignal.timeout(10_000),
   });
@@ -59,6 +60,12 @@ try {
   assert.equal(validation.response.headers.get("cache-control"), "private, no-store");
   assert.equal(validation.data.items.find((item) => item.id === itemId).status, "unverified_database");
   assert.equal((await call(validationPath.replace(tenantId, "NOT_ALLOWED"))).status, 403);
+  assert.equal((await call(validationPath, { method: "POST", body, headers: { Origin: "https://other.example", "Sec-Fetch-Site": "cross-site" } })).status, 403);
+  assert.equal((await call(validationPath, { method: "POST", body: { ...body, tenantId: "NOT_ALLOWED" }, headers: { Origin: base, "Sec-Fetch-Site": "same-origin" } })).status, 403);
+  const proposedSource = await call(validationPath, { method: "POST", body: { ...body, name: "Fonte Proposta" }, headers: { Origin: base, "Sec-Fetch-Site": "same-origin" } });
+  assert.equal(proposedSource.status, 200, JSON.stringify(proposedSource.data));
+  assert.equal(proposedSource.data.item.name, "Fonte Proposta");
+  assert.equal((await call(listPath)).data.items.length, 1, "Pré-validação não pode salvar a proposta");
   const badJobBody = { tenantId, kind: "job", name: "Job Orfao", config: { mode: "full", sourceRef: "Inexistente", mappingRef: "Inexistente", stgTable: "stg_orfa" } };
   const badJob = await call(collection, { method: "POST", body: badJobBody, headers: { Origin: base, "Sec-Fetch-Site": "same-origin" } });
   assert.equal(badJob.status, 201);
@@ -82,6 +89,14 @@ try {
   assert.deepEqual(observedMapping.stgColumnsObserved, { schema: "stg_demo", table: "stg_orfa", capturedAt, matched: 0, missing: 1, total: 1, missingTargets: ["id_ausente"] });
   assert.ok(observedMapping.issues.some((entry) => entry.code === "mapping_targets_not_in_stg"));
   assert.equal(observedMapping.databaseVerified, false);
+  const proposedMapping = await call(validationPath, { method: "POST", body: { ...mappingBody, id: mappingId, revision: 1, config: { fields: [{ source: "id", target: "id" }] } }, headers: { Origin: base, "Sec-Fetch-Site": "same-origin" } });
+  assert.equal(proposedMapping.status, 200, JSON.stringify(proposedMapping.data));
+  assert.equal(proposedMapping.data.item.stgColumnsObserved.matched, 1);
+  assert.equal(proposedMapping.data.item.stgColumnsObserved.missing, 0);
+  assert.equal((await call(`${collection}/${mappingId}?tenantId=${tenantId}`)).data.item.config.fields[0].target, "id_ausente", "Pré-validação não pode alterar o mapping salvo");
+  assert.equal((await call(validationPath, { method: "POST", body: { ...mappingBody, id: mappingId }, headers: { Origin: base, "Sec-Fetch-Site": "same-origin" } })).status, 428);
+  assert.equal((await call(validationPath, { method: "POST", body: { ...mappingBody, id: mappingId, revision: 99 }, headers: { Origin: base, "Sec-Fetch-Site": "same-origin" } })).status, 409);
+  assert.equal((await call(validationPath, { method: "POST", body: { ...mappingBody, id: "nao_existe", revision: 1 }, headers: { Origin: base, "Sec-Fetch-Site": "same-origin" } })).status, 404);
   assert.equal((await call(`${collection}/${mappingId}?tenantId=${tenantId}`, { method: "DELETE", headers: { Origin: base, "Sec-Fetch-Site": "same-origin", "If-Match": '"rev-1"' } })).status, 200);
   mappingId = null;
   assert.equal((await call(`${collection}/${badJob.data.item.id}?tenantId=${tenantId}`, { method: "DELETE", headers: { Origin: base, "Sec-Fetch-Site": "same-origin", "If-Match": '"rev-1"' } })).status, 200);
