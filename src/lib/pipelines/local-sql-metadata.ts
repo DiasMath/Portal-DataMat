@@ -102,6 +102,7 @@ export async function readLocalSqlMetadata(value: unknown, config: LocalSqlMetad
     const timer = setTimeout(() => { child.kill(); finish(new LocalSqlMetadataError(503, "Leitura SQL excedeu o tempo.")); }, 15_000);
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk: string) => { output += chunk; if (Buffer.byteLength(output, "utf8") > 128 * 1024) { child.kill(); finish(new LocalSqlMetadataError(502, "Metadados SQL excederam o limite.")); } });
+    child.stdin.on("error", () => { child.kill(); finish(new LocalSqlMetadataError(503, "Não foi possível enviar a fonte ao leitor SQL.")); });
     child.on("error", () => finish(new LocalSqlMetadataError(503, "Leitor SQL indisponível.")));
     child.on("close", (code) => { if (code === 0) finish(); else finish(new LocalSqlMetadataError(502, "Metadados SQL indisponíveis para esta fonte.")); });
     child.stdin.end(input);

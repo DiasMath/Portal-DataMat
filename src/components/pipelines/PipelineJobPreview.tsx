@@ -145,15 +145,16 @@ function QueuedJobPreview({ tenantId, jobName }: { tenantId: string; jobName: st
 }
 
 export function PipelineJobPreview({ tenantId, jobName }: { tenantId: string; jobName: string }) {
-  const [local, setLocal] = useState<{ enabled: boolean; allowedJobs: string[] } | null>(null);
+  const [local, setLocal] = useState<{ tenantId: string; enabled: boolean; allowedJobs: string[] } | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     fetch(`/api/pipelines/local-preview?tenantId=${encodeURIComponent(tenantId)}`, { cache: "no-store", signal: controller.signal })
       .then(async (response) => response.ok ? response.json() : null)
-      .then((value) => { if (!controller.signal.aborted) setLocal(value); })
-      .catch(() => { if (!controller.signal.aborted) setLocal(null); });
+      .then((value) => { if (!controller.signal.aborted) setLocal({ tenantId, enabled: value?.enabled === true, allowedJobs: Array.isArray(value?.allowedJobs) ? value.allowedJobs : [] }); })
+      .catch(() => { if (!controller.signal.aborted) setLocal({ tenantId, enabled: false, allowedJobs: [] }); });
     return () => controller.abort();
   }, [tenantId]);
+  if (local?.tenantId !== tenantId) return <p role="status" className="border-t border-white/10 pt-3 text-xs text-[#b9b6b1]">Verificando modo de prévia...</p>;
   if (local?.enabled) return <LocalApiPreview tenantId={tenantId} jobName={jobName} allowedJobs={local.allowedJobs} />;
   return <QueuedJobPreview tenantId={tenantId} jobName={jobName} />;
 }
@@ -179,10 +180,10 @@ function displayCell(value: unknown): string {
 }
 
 const localPreviewIssues: Record<string, string> = {
-  AUTH_EXPIRED: "O token OAuth local venceu. Renove a conexão no _PY antes de testar novamente.",
+  AUTH_EXPIRED: "O token OAuth local venceu. Confira se esta autorização é independente da produção antes de renová-la.",
   AUTH_REFRESH_PENDING: "A renovação OAuth está em andamento no agente local. Aguarde e tente novamente; fechar esta tela não interrompe a gravação do token.",
   AUTH_REFRESH_READY: "O token OAuth foi renovado. Clique novamente para consultar a amostra.",
-  AUTH_REAUTH_REQUIRED: "O provedor rejeitou a renovação ou o novo token não pôde ser confirmado. Reautorize a conexão no _PY antes de testar novamente.",
+  AUTH_REAUTH_REQUIRED: "A renovação local foi bloqueada. Confira a autorização OAuth e seu possível uso em produção antes de reautorizar.",
   AUTH_REFRESH_FAILED: "A renovação OAuth local não foi confirmada. Confira o agente e a conexão antes de repetir.",
   AUTH_UNAVAILABLE: "A credencial local desta API não está disponível.",
   AUTH_UNSUPPORTED: "Este tipo de autenticação ainda não é compatível com a prévia local.",
@@ -236,6 +237,6 @@ function LocalApiPreview({ tenantId, jobName, allowedJobs }: { tenantId: string;
     <div className="flex flex-wrap gap-2"><button type="button" onClick={() => void runLocal("probe")} disabled={!selectedJob || !!busy} className="rounded-lg border border-[#ffb03f]/40 px-3 py-2 font-semibold text-[#ffb03f] disabled:opacity-40">{busy === "probe" ? "Testando..." : "Testar conexão"}</button><button type="button" onClick={() => setConfirm(true)} disabled={!selectedJob || !!busy} className="rounded-lg bg-[#ffb03f] px-3 py-2 font-semibold text-[#242326] disabled:opacity-40">{busy === "preview" ? "Montando..." : "Ver DataFrame"}</button></div>
     {issue && <p role="alert" className="rounded-lg border border-[#ff9186]/30 bg-[#ff9186]/[.05] p-2 text-[#ffb3aa]">{issue}</p>}
     {result && <div role="status" className="space-y-2 rounded-lg border border-white/10 bg-[#24252a] p-3"><p className="font-semibold text-[#f5f0e7]">{result.mode === "probe" ? "Conexão com a API respondeu" : result.rowCount === 0 ? "Amostra vazia após o mapping" : "DataFrame criado após o mapping"}</p><p className="text-[#b9b6b1]">{result.rowCount} {result.rowCount === 1 ? "linha" : "linhas"} na amostra · {result.columns.length} colunas{result.timingsMs?.total != null ? ` · ${(result.timingsMs.total / 1000).toFixed(2)} s` : ""}</p>{result.coverage ? <PipelineParentCoverage coverage={result.coverage} /> : result.truncated && <p className="text-[#e2c79c]">Limite da amostra atingido; podem existir mais registros na API.</p>}{encodingColumns.length > 0 && <p className="text-[#ffcb7f]">Possível problema de codificação: a amostra contém “�” em {encodingColumns.join(", ")}. Confira a origem e o mapping; nenhum valor foi corrigido automaticamente.</p>}{result.sourcePrevalidation?.missingSource.length ? <p className="text-[#ffcb7f]">Campos não observados nesta amostra: {result.sourcePrevalidation.missingSource.join(", ")}. Eles podem existir em outros registros.</p> : null}{result.sourcePrevalidation?.nullableTargets.length ? <p className="text-[#b9b6b1]">Colunas que podem ficar vazias: {result.sourcePrevalidation.nullableTargets.join(", ")}</p> : null}{result.mode === "preview" && result.columns.length > 0 && <div className="max-h-80 max-w-full overflow-auto rounded-lg border border-white/10"><table className="min-w-max text-left"><thead className="sticky top-0 bg-[#191a1e]"><tr>{result.columns.map((column) => <th key={column.name} scope="col" title={column.dtype} className="max-w-48 border-b border-white/10 px-3 py-2 font-semibold text-[#f5f0e7]">{column.name}</th>)}</tr></thead><tbody>{result.rows.map((row, index) => <tr key={index} className="border-b border-white/[.06]">{result.columns.map((column) => <td key={column.name} title={displayCell(row[column.name])} className="max-w-48 truncate px-3 py-2 text-[#d2cec7]">{displayCell(row[column.name])}</td>)}</tr>)}</tbody></table></div>}</div>}
-    <Dialog open={confirm} onOpenChange={setConfirm}><DialogContent showCloseButton={false} className="max-w-md border-white/15 bg-[#202126] text-[#f5f0e7]"><DialogTitle>Montar DataFrame de prévia?</DialogTitle><DialogDescription className="text-sm text-[#b9b6b1]">Consultar até {rows} {rows === 1 ? "linha" : "linhas"} do job “{selectedJob}” na API e aplicar o mapping atual? A consulta usa apenas o token OAuth já válido; se estiver vencido, será preciso renová-lo fora desta prévia. Não enviará linhas à STG. Esta prévia pode fazer até 25 GETs; jobs com pais consultam também os filhos.</DialogDescription><div className="flex justify-end gap-2"><button type="button" onClick={() => setConfirm(false)} className="rounded-lg border border-white/15 px-3 py-2 text-xs">Cancelar</button><button type="button" onClick={() => void runLocal("preview")} className="rounded-lg bg-[#ffb03f] px-3 py-2 text-xs font-semibold text-[#242326]">Confirmar</button></div></DialogContent></Dialog>
+    <Dialog open={confirm} onOpenChange={setConfirm}><DialogContent showCloseButton={false} className="max-w-md border-white/15 bg-[#202126] text-[#f5f0e7]"><DialogTitle>Montar DataFrame de prévia?</DialogTitle><DialogDescription className="text-sm text-[#b9b6b1]">Consultar até {rows} {rows === 1 ? "linha" : "linhas"} do job “{selectedJob}” na API e aplicar o mapping atual? A consulta usa o token OAuth local; se estiver vencido, a prévia será interrompida. A renovação automática local está desligada por padrão. Não enviará linhas à STG. Esta prévia pode fazer até 25 GETs; jobs com pais consultam também os filhos.</DialogDescription><div className="flex justify-end gap-2"><button type="button" onClick={() => setConfirm(false)} className="rounded-lg border border-white/15 px-3 py-2 text-xs">Cancelar</button><button type="button" onClick={() => void runLocal("preview")} className="rounded-lg bg-[#ffb03f] px-3 py-2 text-xs font-semibold text-[#242326]">Confirmar</button></div></DialogContent></Dialog>
   </section>;
 }

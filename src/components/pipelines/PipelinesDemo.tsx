@@ -195,6 +195,7 @@ function EditorCanvas() {
   const [observationLoading, setObservationLoading] = useState(false);
   const [observationIssue, setObservationIssue] = useState<string | null>(null);
   const [localRun, setLocalRun] = useState<LocalRunView | null>(null);
+  const [localRunIssue, setLocalRunIssue] = useState<string | null>(null);
   const [observationReload, setObservationReload] = useState(0);
   const { getNodes, setViewport } = useReactFlow<PipelineDraftNode, Edge>();
   const nodesInitialized = useNodesInitialized();
@@ -243,26 +244,37 @@ function EditorCanvas() {
 
   useEffect(() => {
     if (!flowId || tenantId === demoTenantId) return;
-    const runId = window.sessionStorage.getItem(`pipeline-local-run:${tenantId}:${flowId}`);
+    let runId: string | null = null;
+    try { runId = window.sessionStorage.getItem(`pipeline-local-run:${tenantId}:${flowId}`); } catch { /* Armazenamento de sessão pode estar indisponível. */ }
     if (!runId) return;
     const controller = new AbortController();
     async function load() {
       if (document.hidden) return;
       try {
         const response = await fetch(`/api/pipelines/local-extract/${encodeURIComponent(runId!)}?tenantId=${encodeURIComponent(tenantId)}`, { cache: "no-store", signal: controller.signal });
+        if ((response.status === 404 || response.status === 403) && !controller.signal.aborted) {
+          try { window.sessionStorage.removeItem(`pipeline-local-run:${tenantId}:${flowId}`); } catch { /* Sem armazenamento de sessão. */ }
+          setLocalRun(null);
+          setLocalRunIssue("O diário da leitura local não está mais disponível para este flow.");
+          window.clearInterval(timer);
+          return;
+        }
         const payload: { run?: LocalRunView } = await response.json();
         if (response.ok && payload.run?.id === runId && payload.run.tenantId === tenantId && payload.run.target.flowId === flowId && payload.run.operation === "run" && !controller.signal.aborted) {
           setLocalRun(payload.run);
+          setLocalRunIssue(null);
           if (payload.run.state !== "running") window.clearInterval(timer);
+        } else if (!controller.signal.aborted) {
+          setLocalRunIssue("Não foi possível confirmar o estado da leitura local. O diário pode ser aberto em Comandos manuais.");
         }
-      } catch { /* Mantém a última leitura até o próximo polling. */ }
+      } catch { if (!controller.signal.aborted) setLocalRunIssue("Não foi possível atualizar a leitura local. O estado exibido no canvas está pausado."); }
     }
     const timer = window.setInterval(() => void load(), 2500);
     void load();
     return () => { controller.abort(); window.clearInterval(timer); };
   }, [tenantId, flowId]);
 
-  const currentLocalRun = localRun?.tenantId === tenantId && localRun.target.flowId === flowId ? localRun : null;
+  const currentLocalRun = !localRunIssue && localRun?.tenantId === tenantId && localRun.target.flowId === flowId ? localRun : null;
   const localJobStates = useMemo(() => {
     const states = new Map<string, LocalJobState>();
     if (!currentLocalRun) return states;
@@ -844,6 +856,7 @@ function EditorCanvas() {
         </div>}
       </div>}
       {currentLocalRun && <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-[#8cd7ae]/25 bg-[#8cd7ae]/[.05] px-4 py-2 text-[.6875rem] text-[#d2cec7]"><strong className="text-[#a9e5c2]">Leitura local de amostra · {currentLocalRun.state === "running" ? "em andamento" : currentLocalRun.state === "succeeded" ? "encerrada" : currentLocalRun.state === "partial" ? "parcial: etapas ignoradas" : currentLocalRun.state === "failed" ? "com falha" : currentLocalRun.state === "cancelled" ? "cancelada" : "resultado incerto"}</strong><span>{localJobStates.size} jobs com evento recebido</span><span>Somente eventos do agente; sem percentual estimado.</span><Link href={`/pipelines/manual?tenantId=${encodeURIComponent(tenantId)}&flowId=${encodeURIComponent(flowId ?? "")}`} className="ml-auto text-[#ffcb7f] hover:underline">Abrir diário da leitura</Link></div>}
+      {localRunIssue && <div role="alert" className="border-b border-[#ff9186]/25 bg-[#ff9186]/[.05] px-4 py-2 text-xs text-[#ffb3aa]">{localRunIssue}</div>}
       <section className="relative min-h-0 flex-1 bg-[#18191d]" aria-label="Canvas do flow">
         <div ref={canvasRef} className="absolute inset-0">
           {loading ? <div className="h-full p-5" role="status" aria-label="Carregando flow"><div className="brand-skeleton h-full rounded-xl" /></div>

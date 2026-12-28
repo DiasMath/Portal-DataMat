@@ -14,14 +14,46 @@ type Capability = { tenantId: string; enabled: boolean; allowedJobs: string[] };
 type Flow = { id: string; name: string };
 type FlowPlan = { tenantId: string; flowId: string; jobs: string[]; skippedSteps: string[]; loading: boolean; issue: string | null };
 const active = new Set(["running", "queued", "cancelling"]);
+const runIdPattern = /^[A-Za-z0-9_-]{1,64}$/;
+const localRunKey = (tenantId: string) => `pipeline-local-extract:last:${tenantId}`;
+type StoredRun = Pick<Run, "id" | "tenantId" | "target" | "operation">;
+
+function isStoredRun(value: unknown, tenantId: string): value is StoredRun {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const saved = value as Partial<StoredRun>;
+  return saved.tenantId === tenantId && typeof saved.id === "string" && runIdPattern.test(saved.id)
+    && (saved.operation === "run" || saved.operation === "preflight") && !!saved.target
+    && (saved.target.type === "job" && typeof saved.target.jobName === "string"
+      || saved.target.type === "flow" && typeof saved.target.flowId === "string" && runIdPattern.test(saved.target.flowId));
+}
+
+function sameTarget(left: Target, right: Target): boolean {
+  return left.type === right.type && (left.type === "job"
+    ? right.type === "job" && left.jobName === right.jobName
+    : right.type === "flow" && left.flowId === right.flowId);
+}
+
+function matchesRun(value: unknown, expected: Pick<Run, "id" | "tenantId" | "target" | "operation">): value is Run {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const run = value as Partial<Run>;
+  return run.id === expected.id && run.tenantId === expected.tenantId
+    && !!run.target && sameTarget(run.target, expected.target)
+    && run.operation === expected.operation && typeof run.createdAt === "string"
+    && (run.finishedAt === null || typeof run.finishedAt === "string")
+    && typeof run.state === "string" && Array.isArray(run.events) && Array.isArray(run.skippedSteps);
+}
+
+function forgetRun(tenantId: string): void {
+  try { window.sessionStorage.removeItem(localRunKey(tenantId)); } catch { /* A sessão pode bloquear armazenamento. */ }
+}
 
 function errorMessage(code: string | undefined): string {
   if (!code) return "Erro sem detalhe público. Confira o log local.";
   const hints: Record<string, string> = {
-    UPSTREAM_ERROR: "A API não respondeu corretamente.", AUTH_EXPIRED: "O token OAuth local venceu. Renove a conexão no _PY antes de testar novamente.",
+    UPSTREAM_ERROR: "A API não respondeu corretamente.", AUTH_EXPIRED: "O token OAuth local venceu. Confira se esta autorização é independente da produção antes de renová-la.",
     AUTH_REFRESH_PENDING: "Renovação OAuth em andamento no agente local. Aguarde antes de repetir a leitura.",
     AUTH_REFRESH_READY: "Token OAuth renovado. Execute a leitura novamente.",
-    AUTH_REAUTH_REQUIRED: "A renovação não foi confirmada. Reautorize a conexão no _PY.",
+    AUTH_REAUTH_REQUIRED: "Renovação local bloqueada. Verifique se a autorização também é usada em produção antes de reautorizar.",
     AUTH_REFRESH_FAILED: "A renovação OAuth local falhou. Confira o agente antes de repetir.",
     UPSTREAM_UNAUTHORIZED: "A API recusou a autenticação (401). Confira o token local.",
     UPSTREAM_FORBIDDEN: "A API negou acesso a este endpoint (403). Confira permissões e restrições de IP.",
@@ -64,12 +96,19 @@ export function PipelineLocalExtract({ tenantId }: { tenantId: string }) {
   const [kind, setKind] = useState<"job" | "flow">("job");
   const [selection, setSelection] = useState("");
   const [rows, setRows] = useState(5);
-  const [run, setRun] = useState<Run | null>(null);
+  const [storedRun, setRun] = useState<Run | null>(null);
+  const run = storedRun?.tenantId === tenantId ? storedRun : null;
   const [busy, setBusy] = useState(false);
   const [issue, setIssue] = useState<string | null>(null);
+  const [pollIssue, setPollIssue] = useState<string | null>(null);
+  const [recovering, setRecovering] = useState(true);
   const [confirm, setConfirm] = useState(false);
   const [probeConfirm, setProbeConfirm] = useState(false);
   const [clock, setClock] = useState(() => Date.now());
+
+  useEffect(() => {
+    setRun(null); setIssue(null); setPollIssue(null); setRecovering(true);
+  }, [tenantId]);
 
   useEffect(() => {
     if (!tenantId) return;
@@ -102,12 +141,39 @@ export function PipelineLocalExtract({ tenantId }: { tenantId: string }) {
   const currentPlan = kind === "flow" && flowPlan?.tenantId === tenantId && flowPlan.flowId === selection ? flowPlan : null;
   const planReady = kind === "job" || Boolean(currentPlan && !currentPlan.loading && !currentPlan.issue && currentPlan.jobs.length);
   const target: Target = kind === "job" ? { type: "job", jobName: selection } : { type: "flow", flowId: selection };
-  const isRunning = Boolean(run && active.has(run.state));
-  const canRun = Boolean(enabled && selected && planReady && !busy && !isRunning);
-  const runId = run?.id;
-  const runState = run?.state;
-  const completedGetEvents = run?.events.filter((event) => event.type === "job_finished" && Number.isSafeInteger(event.requestsUsed)) ?? [];
+  const isRunning = Boolean(run?.tenantId === tenantId && active.has(run.state));
+  const canRun = Boolean(enabled && selected && planReady && !busy && !recovering && !pollIssue && !isRunning);
+  const runId = run?.tenantId === tenantId ? run.id : undefined;
+  const runState = run?.tenantId === tenantId ? run.state : undefined;
+  const completedGetEvents = run?.tenantId === tenantId ? run.events.filter((event) => event.type === "job_finished" && Number.isSafeInteger(event.requestsUsed)) : [];
   const completedGets = completedGetEvents.reduce((total, event) => total + (event.requestsUsed ?? 0), 0);
+
+  useEffect(() => {
+    if (!enabled) return;
+    let saved: unknown = null;
+    try {
+      const raw = window.sessionStorage.getItem(localRunKey(tenantId));
+      if (raw) saved = JSON.parse(raw);
+    } catch { forgetRun(tenantId); }
+    if (!saved) { setRecovering(false); return; }
+    if (!isStoredRun(saved, tenantId)) { forgetRun(tenantId); setRecovering(false); return; }
+    const expected = saved;
+    const controller = new AbortController();
+    async function recover() {
+      try {
+        const response = await fetch(`/api/pipelines/local-extract/${encodeURIComponent(expected.id)}?tenantId=${encodeURIComponent(tenantId)}`, { cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]) });
+        if (response.status === 404) { if (!controller.signal.aborted) { forgetRun(tenantId); setPollIssue("O último diário não foi encontrado no agente local."); } return; }
+        if (!response.ok) throw new Error("O último diário não pôde ser recuperado. Atualize a página para tentar novamente.");
+        const payload: { run?: unknown } = await response.json();
+        if (!matchesRun(payload.run, expected)) { if (!controller.signal.aborted) { forgetRun(tenantId); setPollIssue("O último diário apresentou dados inconsistentes e foi descartado."); } return; }
+        if (!controller.signal.aborted) { setRun(payload.run); setClock(Date.now()); setPollIssue(null); }
+      } catch {
+        if (!controller.signal.aborted) setPollIssue("O último diário não pôde ser recuperado. Atualize a página para tentar novamente.");
+      } finally { if (!controller.signal.aborted) setRecovering(false); }
+    }
+    void recover();
+    return () => controller.abort();
+  }, [enabled, tenantId]);
 
   useEffect(() => {
     if (!enabled || kind !== "flow" || !selection || !selected) return;
@@ -130,35 +196,55 @@ export function PipelineLocalExtract({ tenantId }: { tenantId: string }) {
 
   useEffect(() => {
     if (!runId || !runState || !active.has(runState)) return;
-    const timer = window.setInterval(() => { if (!document.hidden) setClock(Date.now()); }, 1000);
+    const expected = run;
+    if (!expected || expected.tenantId !== tenantId) return;
+    let pending = false;
+    const controller = new AbortController();
+    const timer = window.setInterval(() => { if (!document.hidden && !pollIssue) setClock(Date.now()); }, 1000);
     const poll = window.setInterval(async () => {
-      if (document.hidden) return;
+      if (document.hidden || pending) return;
+      pending = true;
       try {
-        const response = await fetch(`/api/pipelines/local-extract/${encodeURIComponent(runId)}?tenantId=${encodeURIComponent(tenantId)}`, { cache: "no-store" });
-        const payload: { run?: Run } = await response.json();
-        if (response.ok && payload.run?.id === runId && payload.run.tenantId === tenantId) {
-          setRun((current) => current?.id === runId ? payload.run! : current);
+        const response = await fetch(`/api/pipelines/local-extract/${encodeURIComponent(runId)}?tenantId=${encodeURIComponent(tenantId)}`, { cache: "no-store", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]) });
+        if (controller.signal.aborted) return;
+        if (response.status === 404) {
+          forgetRun(tenantId);
+          setRun((current) => current?.id === runId ? null : current);
+          setPollIssue("O diário não foi encontrado no agente local. O estado desta leitura não pôde ser confirmado.");
+          return;
         }
-      } catch { /* A próxima leitura pode recuperar o estado. */ }
+        if (!response.ok) throw new Error("poll failed");
+        const payload: { run?: unknown } = await response.json();
+        if (!matchesRun(payload.run, expected)) throw new Error("invalid run");
+        const confirmedRun = payload.run;
+        setRun((current) => current?.id === runId ? confirmedRun : current);
+        setPollIssue(null);
+        setClock(Date.now());
+      } catch {
+        if (!controller.signal.aborted) setPollIssue("Não foi possível atualizar o diário. O tempo está pausado até confirmar o estado no agente local.");
+      } finally { pending = false; }
     }, 2500);
-    return () => { window.clearInterval(timer); window.clearInterval(poll); };
-  }, [runId, runState, tenantId]);
+    return () => { controller.abort(); window.clearInterval(timer); window.clearInterval(poll); };
+  }, [run, runId, runState, tenantId, pollIssue]);
 
   async function start(operation: "preflight" | "run") {
-    if (!enabled || !selected || !planReady || busy || isRunning || operation === "run" && !canRun) return;
-    setBusy(true); setIssue(null); setConfirm(false); setProbeConfirm(false);
+    if (!enabled || !selected || !planReady || busy || recovering || pollIssue || isRunning || operation === "run" && !canRun) return;
+    setBusy(true); setIssue(null); setPollIssue(null); setConfirm(false); setProbeConfirm(false);
     try {
       const response = await fetch("/api/pipelines/local-extract", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tenantId, target, operation, rows }) });
       const payload: { runId?: string; state?: string; error?: string } = await response.json();
       if (!response.ok || !payload.runId) throw new Error(payload.error ?? `Não foi possível iniciar (HTTP ${response.status}).`);
-      if (operation === "run" && target.type === "flow") window.sessionStorage.setItem(`pipeline-local-run:${tenantId}:${target.flowId}`, payload.runId);
+      if (operation === "run" && target.type === "flow") {
+        try { window.sessionStorage.setItem(`pipeline-local-run:${tenantId}:${target.flowId}`, payload.runId); } catch { /* A leitura continua mesmo sem armazenamento de sessão. */ }
+      }
+      try { window.sessionStorage.setItem(localRunKey(tenantId), JSON.stringify({ id: payload.runId, tenantId, target, operation })); } catch { /* A leitura continua mesmo sem armazenamento de sessão. */ }
       setRun({ id: payload.runId, tenantId, target, operation, rows, state: payload.state ?? "running", createdAt: "", finishedAt: null, skippedSteps: [], events: [] });
     } catch (cause) { setIssue(cause instanceof Error ? cause.message : "Falha ao iniciar a leitura."); }
     finally { setBusy(false); }
   }
 
   async function cancel() {
-    if (!run || !isRunning || busy) return;
+    if (!run || run.tenantId !== tenantId || !isRunning || busy) return;
     setBusy(true); setIssue(null);
     try {
       const response = await fetch(`/api/pipelines/local-extract/${encodeURIComponent(run.id)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ tenantId }) });
@@ -175,9 +261,11 @@ export function PipelineLocalExtract({ tenantId }: { tenantId: string }) {
       <div className="grid gap-3 sm:grid-cols-[8rem_minmax(0,1fr)_8rem]"><label className="space-y-1 text-xs text-[#b9b6b1]">Alvo<select value={kind} onChange={(event) => { setKind(event.target.value as typeof kind); setSelection(""); }} className="mt-1 w-full rounded-lg border border-white/15 bg-[#17181c] px-2 py-2 text-sm text-[#f5f0e7]"><option value="job">Job</option><option value="flow">Flow</option></select></label><label className="space-y-1 text-xs text-[#b9b6b1]">{kind === "job" ? "Job autorizado" : "Flow salvo"}<select value={selection} onChange={(event) => setSelection(event.target.value)} className="mt-1 w-full rounded-lg border border-white/15 bg-[#17181c] px-2 py-2 text-sm text-[#f5f0e7]"><option value="">Selecione...</option>{kind === "job" ? (choices as string[]).map((name) => <option key={name} value={name}>{name}</option>) : flows.map((flow) => <option key={flow.id} value={flow.id}>{flow.name}</option>)}</select></label><label className="space-y-1 text-xs text-[#b9b6b1]">Linhas por job<select value={rows} onChange={(event) => setRows(Number(event.target.value))} className="mt-1 w-full rounded-lg border border-white/15 bg-[#17181c] px-2 py-2 text-sm text-[#f5f0e7]"><option value={5}>5</option><option value={10}>10</option><option value={20}>20</option></select></label></div>
       {kind === "flow" && !flows.length && <p className="text-xs text-[#ffcb7f]">Nenhum flow salvo disponível para este cliente.</p>}
       {kind === "flow" && selected && <div role="status" className="rounded-lg border border-white/10 bg-[#19191d] p-3 text-xs text-[#d2cec7]">{!currentPlan || currentPlan.loading ? "Validando plano do flow, sem chamar a API..." : currentPlan.issue ? <span className="text-[#ffb3aa]">{currentPlan.issue}</span> : <><p><strong className="text-[#a9e5c2]">{currentPlan.jobs.length} jobs API</strong> na amostra · {currentPlan.skippedSteps.length} etapas ignoradas. Esta é uma leitura parcial sem escrita, limitada a 25 GETs por job e 75 GETs no flow; pode parar antes dos jobs restantes.</p><details className="mt-2"><summary className="cursor-pointer text-[#ffcb7f]">Ver jobs e etapas ignoradas</summary><div className="mt-2 grid max-h-40 gap-3 overflow-y-auto sm:grid-cols-2"><div><strong>Jobs de amostra</strong><ul className="mt-1 space-y-1">{currentPlan.jobs.map((job) => <li key={job}>{job}</li>)}</ul></div><div><strong>Etapas ignoradas</strong><ul className="mt-1 space-y-1">{currentPlan.skippedSteps.map((step) => <li key={step}>{step}</li>)}</ul></div></div></details></>}</div>}
-      <div className="flex flex-wrap gap-2"><button type="button" onClick={() => kind === "flow" ? setProbeConfirm(true) : void start("preflight")} disabled={!selected || !planReady || busy || isRunning} className="rounded-lg border border-[#ffb03f]/45 px-3 py-2 text-xs font-semibold text-[#ffcb7f] disabled:opacity-40">{busy ? "Aguarde..." : "Testar conexão"}</button><button type="button" onClick={() => setConfirm(true)} disabled={!canRun} className="rounded-lg bg-[#ffb03f] px-3 py-2 text-xs font-semibold text-[#242326] disabled:opacity-40">Executar amostra</button>{isRunning && <button type="button" onClick={() => void cancel()} disabled={busy} className="rounded-lg border border-[#ff9186]/40 px-3 py-2 text-xs text-[#ffb3aa] disabled:opacity-40">Cancelar leitura</button>}</div>
+      <div className="flex flex-wrap gap-2"><button type="button" onClick={() => kind === "flow" ? setProbeConfirm(true) : void start("preflight")} disabled={!selected || !planReady || busy || recovering || !!pollIssue || isRunning} className="rounded-lg border border-[#ffb03f]/45 px-3 py-2 text-xs font-semibold text-[#ffcb7f] disabled:opacity-40">{busy ? "Aguarde..." : "Testar conexão"}</button><button type="button" onClick={() => setConfirm(true)} disabled={!canRun} className="rounded-lg bg-[#ffb03f] px-3 py-2 text-xs font-semibold text-[#242326] disabled:opacity-40">Executar amostra</button>{isRunning && <button type="button" onClick={() => void cancel()} disabled={busy} className="rounded-lg border border-[#ff9186]/40 px-3 py-2 text-xs text-[#ffb3aa] disabled:opacity-40">Cancelar leitura</button>}</div>
       {selected && !isRunning && <p className="text-xs text-[#92918f]">O teste de conexão é opcional; executar a amostra verifica conexão e mapping em uma única leitura.</p>}
+      {recovering && <p role="status" className="text-xs text-[#b9b6b1]">Recuperando o último diário deste cliente...</p>}
       {issue && <p role="alert" className="rounded-lg border border-[#ff9186]/30 bg-[#ff9186]/[.05] p-3 text-xs text-[#ffb3aa]">{issue}</p>}
+      {pollIssue && <p role="alert" className="rounded-lg border border-[#ff9186]/30 bg-[#ff9186]/[.05] p-3 text-xs text-[#ffb3aa]">{pollIssue}</p>}
       {run && <div role="status" className="rounded-lg border border-white/10 bg-[#19191d] p-3 text-xs"><div className="flex flex-wrap items-center justify-between gap-2"><p className="font-semibold text-[#f5f0e7]">{run.operation === "preflight" ? "Teste de conexão" : "Leitura da amostra"} · {run.state === "succeeded" ? "concluída" : run.state === "partial" ? "parcial" : run.state === "failed" ? "com falha" : run.state === "cancelled" ? "cancelada" : run.state === "unknown" ? "resultado incerto" : "em andamento"}</p><p className="font-mono tabular-nums text-[#ffcb7f]">{elapsed(run.createdAt, run.finishedAt, clock)}</p></div><p className="mt-1 text-[#92918f]">{run.events.length} eventos recebidos do agente. Sem estimativa de percentual.</p>{run.state === "partial" && <p className="mt-1 text-[#ffcb7f]">{run.operation === "preflight" ? "Conexão testada nos jobs API planejados; mapping e etapas ignoradas não foram testados. O flow permanece parcial." : "Os jobs API planejados terminaram; as etapas ignoradas impedem considerar o flow completo."}</p>}{run.skippedSteps.length > 0 && <p className="mt-1 text-[#b9b6b1]">Etapas não executadas: {run.skippedSteps.join(", ")}</p>}{completedGetEvents.length > 0 && <p className="mt-1 text-[#b9b6b1]">GETs registrados nos jobs concluídos: <strong className="font-mono tabular-nums text-[#f5f0e7]">{completedGets}</strong>{run.state === "succeeded" || run.state === "partial" ? " no total desta leitura." : ". O total pode ser maior: um job interrompido pode não ter contagem confiável."}</p>}<ol className="mt-3 max-h-64 space-y-2 overflow-y-auto border-l border-white/15 pl-3">{run.events.map((event) => <li key={event.seq} className="relative text-[#d2cec7]"><span className="absolute -left-[.98rem] top-1 size-1.5 rounded-full bg-[#ffb03f]" /><span className="font-mono text-[#92918f]">{new Date(event.at).toLocaleTimeString("pt-BR")}</span> · {eventLabel(event)}{event.timingsMs && <span className="mt-0.5 block text-[#92918f]">{Object.entries(event.timingsMs).filter(([, value]) => Number.isFinite(value)).map(([stage, value]) => `${stage}: ${(value / 1000).toFixed(2)} s`).join(" · ")}</span>}{event.sourcePrevalidation?.missingSource.length ? <span className="mt-0.5 block text-[#ffcb7f]">Campos não observados nesta amostra: {event.sourcePrevalidation.missingSource.join(", ")}. Podem existir em outros registros.</span> : null}{event.sourcePrevalidation?.nullableTargets.length ? <span className="mt-0.5 block text-[#b9b6b1]">Colunas que podem ficar vazias: {event.sourcePrevalidation.nullableTargets.join(", ")}</span> : null}{event.coverage && <div className="mt-2"><PipelineParentCoverage coverage={event.coverage} /></div>}</li>)}</ol>{run.operation === "preflight" && run.state === "succeeded" && !run.events.some((event) => event.type === "job_failed") && <p className="mt-3 text-[#a7dbb9]">Conexão testada nesta seleção. O mapping será testado apenas na leitura da amostra.</p>}</div>}
       {kind === "job" && selected && <div className="rounded-lg border border-white/10 bg-[#19191d] p-3"><p className="mb-2 text-xs text-[#b9b6b1]">Para ver as células do DataFrame deste job, use a prévia abaixo. O diário acima registra apenas metadados da leitura.</p><PipelineJobPreview key={`${tenantId}:${selection}`} tenantId={tenantId} jobName={selection} /></div>}
       {kind === "flow" && run?.target.type === "flow" && run.operation === "run" && <Link href="/pipelines/flows" className="inline-block text-xs font-semibold text-[#ffcb7f] hover:underline">Acompanhar jobs desta leitura no canvas do flow</Link>}

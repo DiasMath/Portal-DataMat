@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { LocalSqlMetadataError, localSqlMetadataConfig, parseSqlSourceDraft, validateLocalSqlMetadata } from "../src/lib/pipelines/local-sql-metadata.ts";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { LocalSqlMetadataError, localSqlMetadataConfig, parseSqlSourceDraft, readLocalSqlMetadata, validateLocalSqlMetadata } from "../src/lib/pipelines/local-sql-metadata.ts";
 
 const draft = { tenantId: "DEMO", kind: "source", name: "Pedidos SQL",
   config: { type: "database", connectionRef: "OLTP_RO", objectRef: "oltp.pedidos" } };
@@ -33,4 +36,18 @@ test("configuração fica desligada sem opt-in e credenciais próprias", () => {
   assert.equal(localSqlMetadataConfig({ NODE_ENV: "development", PIPELINE_SQL_SOURCE_METADATA_ENABLED: "no" }), null);
   assert.equal(localSqlMetadataConfig({ NODE_ENV: "production", PIPELINE_SQL_SOURCE_METADATA_ENABLED: "yes" }), null);
   assert.equal(localSqlMetadataConfig({ NODE_ENV: "development", PIPELINE_SQL_SOURCE_METADATA_ENABLED: "yes" }), null);
+});
+
+test("worker que encerra antes de ler stdin retorna erro controlado", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "pipeline-sql-worker-"));
+  try {
+    const worker = join(dir, "exit-early.cjs");
+    writeFileSync(worker, "process.exit(7);\n", "utf8");
+    await assert.rejects(
+      readLocalSqlMetadata(draft, { python: process.execPath, worker, env: process.env }),
+      (error) => error instanceof LocalSqlMetadataError && [502, 503].includes(error.status),
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
