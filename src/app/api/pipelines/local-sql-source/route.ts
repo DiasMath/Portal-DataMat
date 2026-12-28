@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { validateMasterAdmin } from "@/lib/auth-helpers";
 import { adminDb } from "@/lib/firebase-admin";
 import { assertFlowSameOrigin, FlowRequestError, readFlowJson } from "@/lib/pipelines/flow-http";
-import { CONFIG_DRAFT_MAX_ITEMS, storedConfigDraft, type ConfigDraft, type ConfigDraftInput } from "@/lib/pipelines/config-draft";
+import { CONFIG_DRAFT_MAX_ITEMS, ConfigDraftError, storedConfigDraft, type ConfigDraft, type ConfigDraftInput } from "@/lib/pipelines/config-draft";
 import { LocalSqlMetadataError, localSqlMetadataConfig, parseSqlSourceDraft, readLocalSqlMetadata } from "@/lib/pipelines/local-sql-metadata";
 import { runSqlSourceRead, SqlSourceReadBusyError } from "@/lib/pipelines/source-observation-memory";
 
@@ -28,7 +28,7 @@ async function boundSqlDraft(input: ConfigDraftInput): Promise<ConfigDraft | nul
 }
 function failure(error: unknown) {
   if (error instanceof SqlSourceReadBusyError) return response({ error: "Já existe uma leitura SQL em andamento para este cliente." }, 409);
-  if (error instanceof LocalSqlMetadataError || error instanceof FlowRequestError) return response({ error: error.message }, error.status);
+  if (error instanceof LocalSqlMetadataError || error instanceof FlowRequestError || error instanceof ConfigDraftError) return response({ error: error.message }, error.status);
   return response({ error: "Não foi possível ler os metadados desta fonte SQL." }, 503);
 }
 
