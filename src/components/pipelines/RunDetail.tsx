@@ -26,6 +26,9 @@ export function RunDetail({ runId, initialTenantId }: { runId: string; initialTe
   const [tenantId, setTenantId] = useState(initialTenantId ?? "");
   const [reloadToken, setReloadToken] = useState(0);
   const displayedRunStatus = run ? runStatusLabel(run, simulated) : null;
+  const failedJobs = run?.jobs.filter((job) => job.status === "failed") ?? [];
+  const timedJobs = run?.jobs.filter((job) => job.endedAt && job.totalSeconds != null && Number.isFinite(job.totalSeconds) && job.totalSeconds >= 0) ?? [];
+  const longestJob = timedJobs.reduce<JobTimingView | null>((longest, job) => !longest || (job.totalSeconds ?? 0) > (longest.totalSeconds ?? 0) ? job : longest, null);
   const observedStages = selected ? stages.flatMap(({ key, label }) => {
     const timing = selected.stages?.find((stage) => stage.stage === key);
     const fallbackExtraction = key === "extraction" && !timing ? selected.extractSeconds : null;
@@ -114,6 +117,10 @@ export function RunDetail({ runId, initialTenantId }: { runId: string; initialTe
               <div className="grid gap-4 xl:grid-cols-[minmax(15rem,1fr)_minmax(0,2fr)]">
                 <section className="brand-admin-panel p-4" aria-label="Jobs da execução">
                   <h2 className="text-lg font-semibold">Jobs</h2>
+                  {(failedJobs.length > 0 || longestJob) && <div className="mt-3 flex flex-wrap gap-2" aria-label="Atalhos de análise dos jobs">
+                    {failedJobs.length > 0 && <button type="button" onClick={() => setSelected(failedJobs[0])} className="rounded-lg border border-[#ff9186]/35 bg-[#ff9186]/[.07] px-2.5 py-1.5 text-xs text-[#ffd0ca] transition hover:border-[#ff9186]/70">Ver primeira falha ({failedJobs.length})</button>}
+                    {longestJob && <button type="button" onClick={() => setSelected(longestJob)} className="rounded-lg border border-[#ffb03f]/30 bg-[#ffb03f]/[.06] px-2.5 py-1.5 text-xs text-[#ffcb7f] transition hover:border-[#ffb03f]/65">Maior duração registrada · {formatDuration(longestJob.totalSeconds)}</button>}
+                  </div>}
                   <div className="mt-3 max-h-[min(70vh,42rem)] space-y-2 overflow-y-auto pr-1">
                     {run.jobs.map((job, index) => <button key={job.id ?? `${job.name}-${index}`} onClick={() => setSelected(job)} aria-pressed={selected === job} className={`w-full rounded-lg border px-3 py-2 text-left text-sm transition ${selected === job ? "border-[#ffb03f] bg-[#ffb03f]/10" : "border-white/10 bg-[#1c1d21] hover:border-white/25"}`}><span className="block font-medium">{job.name}</span><span className="mt-0.5 block text-xs text-[#b9b6b1]">{statusLabel(job.status)} · {formatDuration(job.totalSeconds)}</span></button>)}
                   </div>
