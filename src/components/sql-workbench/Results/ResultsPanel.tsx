@@ -347,7 +347,8 @@ export function ResultsPanel() {
   const handleFilterByValue = () => {
     if (!cellContextMenu || !activeTab) return;
     const table = sourceTable || 'table_name';
-    const sql = buildWhereEqualsQuery(table, cellContextMenu.column, cellContextMenu.value);
+    const dialect = activeTab.connectionId.startsWith('api:') ? 'duckdb' : 'mysql';
+    const sql = buildWhereEqualsQuery(table, cellContextMenu.column, cellContextMenu.value, 100, dialect);
     newTab(`${table} filtrado`, sql, activeTab.connectionId);
     setTimeout(() => executeQuery(sql), 100);
     closeCellContextMenu();
@@ -355,7 +356,8 @@ export function ResultsPanel() {
 
   const handleDrillDown = () => {
     if (!cellContextMenu || !activeTab || !drillTarget) return;
-    const sql = buildWhereEqualsQuery(drillTarget.table, drillTarget.column, cellContextMenu.value);
+    const dialect = activeTab.connectionId.startsWith('api:') ? 'duckdb' : 'mysql';
+    const sql = buildWhereEqualsQuery(drillTarget.table, drillTarget.column, cellContextMenu.value, 100, dialect);
     newTab(drillTarget.table, sql, activeTab.connectionId);
     setTimeout(() => executeQuery(sql), 100);
     closeCellContextMenu();

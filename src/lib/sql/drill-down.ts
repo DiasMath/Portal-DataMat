@@ -93,14 +93,33 @@ export function findDrillTarget(
   return null;
 }
 
-/** Formata um valor de célula como literal SQL seguro para uma cláusula WHERE. */
-export function formatSqlLiteral(value: unknown): string {
-  if (value === null || value === undefined) return 'NULL';
-  if (typeof value === 'number' || typeof value === 'bigint') return String(value);
-  if (typeof value === 'boolean') return value ? '1' : '0';
-  return `'${String(value).replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`;
+export type SqlDialect = 'mysql' | 'duckdb';
+
+function quoteIdentifier(identifier: string, dialect: SqlDialect): string {
+  const quote = dialect === 'duckdb' ? '"' : '`';
+  return `${quote}${identifier.replaceAll(quote, quote + quote)}${quote}`;
 }
 
-export function buildWhereEqualsQuery(table: string, column: string, value: unknown, limit = 100): string {
-  return `SELECT\n    *\nFROM \`${table}\`\nWHERE \`${column}\` = ${formatSqlLiteral(value)}\nLIMIT ${limit};`;
+/** Formata um valor de célula como literal SQL para uma cláusula WHERE. */
+export function formatSqlLiteral(value: unknown, dialect: SqlDialect = 'mysql'): string {
+  if (value === null || value === undefined) return 'NULL';
+  if (typeof value === 'number' || typeof value === 'bigint') return String(value);
+  if (typeof value === 'boolean') return dialect === 'duckdb' ? (value ? 'TRUE' : 'FALSE') : (value ? '1' : '0');
+  const escaped = dialect === 'duckdb'
+    ? String(value).replace(/'/g, "''")
+    : String(value).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  return `'${escaped}'`;
+}
+
+export function buildWhereEqualsQuery(
+  table: string,
+  column: string,
+  value: unknown,
+  limit = 100,
+  dialect: SqlDialect = 'mysql'
+): string {
+  const predicate = value === null || value === undefined
+    ? `${quoteIdentifier(column, dialect)} IS NULL`
+    : `${quoteIdentifier(column, dialect)} = ${formatSqlLiteral(value, dialect)}`;
+  return `SELECT\n    *\nFROM ${quoteIdentifier(table, dialect)}\nWHERE ${predicate}\nLIMIT ${limit};`;
 }
