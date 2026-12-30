@@ -95,7 +95,21 @@ export function findDrillTarget(
 
 export type SqlDialect = 'mysql' | 'duckdb';
 
+// Keep common SQL keywords quoted even when they contain only letters.
+const SQL_KEYWORDS = new Set(`
+  ALL ALTER AND AS ASC BETWEEN BY CASE CAST CHECK COLUMN CONSTRAINT CREATE CROSS
+  CURRENT_DATE CURRENT_TIME CURRENT_TIMESTAMP DATABASE DEFAULT DELETE DESC DISTINCT
+  DROP ELSE END EXCEPT EXISTS FALSE FETCH FOREIGN FROM FULL GROUP HAVING IF IN
+  INDEX INNER INSERT INTERSECT INTO IS JOIN KEY LATERAL LEFT LIKE LIMIT NATURAL
+  NOT NULL OFFSET ON OR ORDER OUTER OVER PARTITION PIVOT PRIMARY QUALIFY RANGE
+  RECURSIVE REFERENCES RETURNING RIGHT ROW ROWS SCHEMA SELECT SET TABLE THEN
+  TRUE UNION UNIQUE UNPIVOT UPDATE USER USING VALUE VALUES VIEW WHEN WHERE WINDOW WITH
+`.trim().split(/\s+/));
+
 function quoteIdentifier(identifier: string, dialect: SqlDialect): string {
+  if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(identifier) && !SQL_KEYWORDS.has(identifier.toUpperCase())) {
+    return identifier;
+  }
   const quote = dialect === 'duckdb' ? '"' : '`';
   return `${quote}${identifier.replaceAll(quote, quote + quote)}${quote}`;
 }
